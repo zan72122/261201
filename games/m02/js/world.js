@@ -53,6 +53,8 @@
       this.activeBallPos = { x: L.workSpot.x, y: L.workSpot.y };
       this.ballBounceY = 0;
       this.autoNewBallTimer = 0;
+      this.autoShelfTimer = 0;
+      this.toolSweepAnim = null; // animated cloth/brush sweep across ball on tap!
 
       // 18 Shelf slots (starts partially populated with 6 starter balls so player grows it toward m02.jpg's full glory!)
       this.shelf = new Array(L.shelfSlots.length).fill(null);
@@ -459,27 +461,27 @@
       }
 
       // Generous target radius around active work spot so dragging soil toward the ball always lands!
-      if (M02.dist(x, y, L.workSpot.x, L.workSpot.y) < 160) {
+      if (M02.dist(x, y, L.workSpot.x, L.workSpot.y) < 165) {
         const created = this.ensureActiveBall(pig);
         if (!created) {
-          this.activeBall.addPigment(pig, mode === 'dust' ? 0.38 : 0.46, mode);
+          this.activeBall.addPigment(pig, mode === 'dust' ? 0.65 : 0.72, mode);
         }
-        this.ballBounceY = -12;
+        this.ballBounceY = -14;
         this.audio.playMudPlop(0.5);
-        this.spawnParticles('dust', L.workSpot.x, L.workSpot.y - 12, 14, {
+        this.spawnParticles('dust', L.workSpot.x, L.workSpot.y - 12, 16, {
           color: M02.rgb(pig.light || pig.color),
-          minR: 4,
-          maxR: 10,
+          minR: 5,
+          maxR: 12,
         });
-        this.spawnParticles('crumb', L.workSpot.x, L.workSpot.y + 8, 9, {
+        this.spawnParticles('crumb', L.workSpot.x, L.workSpot.y + 8, 10, {
           color: M02.rgb(pig.color),
           minR: 2.5,
-          maxR: 5,
+          maxR: 5.5,
           stampOnLand: true,
           landY: L.workSpot.y + M02.rand(22, 48),
         });
         this.mole.targetX = M02.clamp(L.workSpot.x - 165, 360, 740);
-        this.setMoleMood('happy', 2.0);
+        this.setMoleMood('amazed', 2.2);
       } else if (M02.pointInPoly(x, y, L.tablePoly) || y > 720) {
         // Dropped onto table or ground -> leaves persistent crumbs!
         for (let i = 0; i < 11; i++) {
@@ -611,13 +613,16 @@
       }
     }
 
-    rubActiveBall(speedPx, dt, tool, px, py) {
-      if (!this.activeBall) return;
-      const res = this.activeBall.applyRub(speedPx, dt, tool);
-      this.audio.updateRub(M02.clamp(speedPx / 450, 0, 1), this.activeBall.polish, this.activeBall.moisture, tool === 'cloth');
+    rubActiveBall(speedPx, dt, tool, px, py, distPx) {
+      if (!this.activeBall || this.autoShelfTimer > 0) return;
+      const res = this.activeBall.applyRub(speedPx, dt, tool, distPx);
+      this.audio.updateRub(M02.clamp(speedPx / 420, 0, 1), this.activeBall.polish, this.activeBall.moisture, tool === 'cloth');
 
-      // Subtle mole tracking & excited leaning
-      this.mole.targetX = M02.clamp(L.workSpot.x - 160, 380, 720);
+      // Enthusiastic bear/mole tracking & rhythmic cheering while player rubs!
+      this.mole.targetX = M02.clamp(L.workSpot.x - 155, 380, 720);
+      if (this.mole.mood === 'curious' && Math.random() < dt * 2.2) {
+        this.mole.hopVy = Math.min(this.mole.hopVy, -110);
+      }
 
       if (res.tooWet) {
         // Squishy wet mud drips & splashes while rubbing!
@@ -639,13 +644,12 @@
           this.audio.playMudPlop(0.8);
         }
         if (this.mole.mood !== 'worried' && this.mole.mood !== 'sad') {
-          this.setMoleMood('worried', 2.6, { x: L.mounds[0].x, y: L.mounds[0].y });
+          this.setMoleMood('worried', 2.4, { x: L.mounds[0].x, y: L.mounds[0].y });
         }
-        return;
       }
 
       // Dust & sparkle feedback based on material stage!
-      if (res.dustAmount > 0.2 && Math.random() < dt * 14 * res.dustAmount) {
+      if (res.dustAmount > 0.2 && Math.random() < dt * 15 * res.dustAmount) {
         const isRough = this.activeBall.polish < 0.35;
         this.spawnParticles(isRough ? 'crumb' : 'dust', px, py, 1, {
           color: M02.rgb(M02.shadeColor(this.activeBall.color, isRough ? -0.1 : 0.25)),
@@ -657,19 +661,42 @@
         });
       }
 
-      if (this.activeBall.polish > 0.68 && Math.random() < dt * 9) {
-        this.spawnParticles('sparkle', px + M02.rand(-25, 25), py + M02.rand(-25, 25), 1, {
+      if (this.activeBall.polish > 0.48 && Math.random() < dt * 12) {
+        this.spawnParticles('sparkle', px + M02.rand(-28, 28), py + M02.rand(-28, 28), 1, {
           color: '#fffbe0',
-          minR: 4,
-          maxR: 9,
-          lift: 28,
+          minR: 5,
+          maxR: 11,
+          lift: 32,
           gravity: -18,
           minLife: 0.4,
           maxLife: 0.85,
         });
       }
 
-      if (res.cracked) {
+      if (res.completed) {
+        // MAX MIRROR GLOSS REACHED! Big joyful celebration -> automatically flies onto the shelf!
+        this.autoShelfTimer = 0.72;
+        this.ballBounceY = -18;
+        this.audio.playStageUp(2);
+        this.spawnParticles('sparkle', L.workSpot.x, L.workSpot.y - 16, 24, {
+          color: '#fff8cf',
+          minR: 7,
+          maxR: 16,
+          lift: 85,
+          gravity: -14,
+        });
+        this.spawnParticles('petal', L.workSpot.x, L.workSpot.y - 20, 12, {
+          color: '#ffe5ec',
+          minR: 5,
+          maxR: 9,
+          lift: 90,
+        });
+        this.setMoleMood('overjoyed', 4.5);
+        if (this.butterflies.length > 0) {
+          this.butterflies[0].tx = L.workSpot.x + M02.rand(-35, 35);
+          this.butterflies[0].ty = L.workSpot.y - 72;
+        }
+      } else if (res.cracked) {
         this.audio.playCrack();
         this.spawnParticles('crumb', L.workSpot.x, L.workSpot.y, 9, {
           color: M02.rgb(this.activeBall.color),
@@ -692,20 +719,18 @@
         } else if (res.stageCrossed === 2) {
           this.setMoleMood('amazed', 3.4);
         } else if (res.stageCrossed === 3) {
-          this.setMoleMood('overjoyed', 4.5);
-          // Celebrate mirror-gem finish with petals & butterflies swooping down!
-          this.spawnParticles('petal', L.workSpot.x, L.workSpot.y - 24, 10, {
-            color: '#ffe5ec',
-            minR: 5,
-            maxR: 8,
-            lift: 80,
-          });
-          if (this.butterflies.length > 0) {
-            this.butterflies[0].tx = L.workSpot.x + M02.rand(-40, 40);
-            this.butterflies[0].ty = L.workSpot.y - 75;
-          }
+          this.setMoleMood('overjoyed', 4.2);
         }
       }
+    }
+
+    // Animated tool sweep when child taps the cloth or brush directly!
+    triggerToolSweep(tool) {
+      if (!this.activeBall || this.autoShelfTimer > 0) return;
+      this.toolSweepAnim = { tool, t: 0, dur: 0.42 };
+      this.rubActiveBall(520, 0.36, tool, L.workSpot.x, L.workSpot.y, 260);
+      if (tool === 'brush') this.audio.playBrush();
+      else this.audio.playSparkle(0.95);
     }
 
     findNearestEmptyShelfSlot(x, y) {
@@ -865,12 +890,23 @@
           this.moundAmount[k] = Math.min(1.0, this.moundAmount[k] + dt * 0.008);
         }
       }
+      // Auto-place completed mirror-glossy dorodango onto the wooden shelf after its brief celebration beat!
+      if (this.activeBall && this.autoShelfTimer > 0) {
+        this.autoShelfTimer -= dt;
+        if (this.autoShelfTimer <= 0) {
+          this.placeActiveBallOnShelf();
+        }
+      }
       if (!this.activeBall && this.autoNewBallTimer > 0) {
         this.autoNewBallTimer -= dt;
         if (this.autoNewBallTimer <= 0) {
           this.bucketBounce = 1.0;
           this.tossSoilToBall('cocoa', L.bucket.x, L.bucket.y - 18, 'bucket');
         }
+      }
+      if (this.toolSweepAnim) {
+        this.toolSweepAnim.t += dt / this.toolSweepAnim.dur;
+        if (this.toolSweepAnim.t >= 1) this.toolSweepAnim = null;
       }
       this.bucketBounce = Math.max(0, this.bucketBounce - dt * 3.5);
       for (let i = 0; i < this.dandelionState.length; i++) {
@@ -1424,6 +1460,12 @@
           shadowAlpha: 0.36,
           isShelf: false,
         });
+      }
+      if (this.toolSweepAnim) {
+        const sw = this.toolSweepAnim;
+        const sx = L.workSpot.x + Math.sin(sw.t * Math.PI * 2) * 42;
+        const sy = L.workSpot.y - 10 + Math.cos(sw.t * Math.PI * 2) * 16;
+        this._drawDragCursor(ctx, { kind: sw.tool, x: sx, y: sy });
       }
 
       // 12. Flying items (tossed soil, water splash orb, dorodango arcing up to shelf!)
