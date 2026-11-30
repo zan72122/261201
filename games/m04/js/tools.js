@@ -168,13 +168,20 @@
 
       for (let i = 0; i < this.drops.length; i++) {
         const d = this.drops[i];
-        ctx.fillStyle = 'rgba(202, 238, 255, 0.90)';
-        ctx.strokeStyle = 'rgba(84, 146, 186, 0.58)';
+        ctx.fillStyle = 'rgba(206, 240, 255, 0.92)';
+        ctx.strokeStyle = 'rgba(78, 144, 188, 0.58)';
         ctx.lineWidth = 0.85;
         ctx.beginPath();
-        ctx.ellipse(d.x, d.y, d.r * 0.72, d.r * 1.55, Math.atan2(d.vy, d.vx) - Math.PI * 0.5, 0, Math.PI * 2);
+        ctx.ellipse(d.x, d.y, d.r * 0.72, d.r * 1.58, Math.atan2(d.vy, d.vx) - Math.PI * 0.5, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
+        // Tiny golden-white sunlight sparkle on select falling water drops (exact m04.jpg magic!)
+        if (i % 5 === 0) {
+          ctx.fillStyle = 'rgba(255, 253, 232, 0.92)';
+          ctx.beginPath();
+          ctx.arc(d.x, d.y, d.r * 0.55, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
       ctx.restore();
     }
