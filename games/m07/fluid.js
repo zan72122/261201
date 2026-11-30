@@ -15,7 +15,7 @@
       this.width = Math.max(1, width);
       this.height = Math.max(1, height);
 
-      // Liquid/dissolving watercolor traces
+      // Liquid/dissolving watercolor traces & persistent seabed stains
       this.dyePlumes = [];
       this.seabedStains = [];
       this.waveRibbons = [];
@@ -33,7 +33,7 @@
     }
 
     addForce(px, py, fx, fy, radius) {
-      const rPx = radius || Math.min(this.width, this.height) * 0.14;
+      const rPx = radius || Math.min(this.width, this.height) * 0.16;
       const cellW = this.width / this.cols;
       const cellH = this.height / this.rows;
       const minC = Math.max(0, Math.floor((px - rPx) / cellW));
@@ -50,17 +50,17 @@
           const dx = cx - px;
           const d2 = dx * dx + dy * dy;
           if (d2 < rPx * rPx) {
-            const w = Math.pow(1 - d2 * invR2, 1.5);
+            const w = Math.pow(1 - d2 * invR2, 1.35);
             const idx = this._idx(c, r);
-            this.vx[idx] = Math.max(-420, Math.min(420, this.vx[idx] + fx * w));
-            this.vy[idx] = Math.max(-420, Math.min(420, this.vy[idx] + fy * w));
+            this.vx[idx] = Math.max(-460, Math.min(460, this.vx[idx] + fx * w));
+            this.vy[idx] = Math.max(-460, Math.min(460, this.vy[idx] + fy * w));
           }
         }
       }
     }
 
     addSwirl(px, py, strength, radius) {
-      const rPx = radius || Math.min(this.width, this.height) * 0.18;
+      const rPx = radius || Math.min(this.width, this.height) * 0.2;
       const cellW = this.width / this.cols;
       const cellH = this.height / this.rows;
       const minC = Math.max(0, Math.floor((px - rPx) / cellW));
@@ -80,12 +80,11 @@
             const w = t * t * strength;
             const tx = -dy / dist;
             const ty = dx / dist;
-            // Slight inward pull so swirls gently gather jellies together!
-            const ix = -dx / dist * 0.25;
-            const iy = -dy / dist * 0.25;
+            const ix = -dx / dist * 0.28;
+            const iy = -dy / dist * 0.28;
             const idx = this._idx(c, r);
-            this.vx[idx] = Math.max(-420, Math.min(420, this.vx[idx] + (tx + ix) * w));
-            this.vy[idx] = Math.max(-420, Math.min(420, this.vy[idx] + (ty + iy) * w));
+            this.vx[idx] = Math.max(-460, Math.min(460, this.vx[idx] + (tx + ix) * w));
+            this.vy[idx] = Math.max(-460, Math.min(460, this.vy[idx] + (ty + iy) * w));
           }
         }
       }
@@ -110,8 +109,8 @@
           if (dist > 2 && dist < rPx) {
             const w = (1 - dist / rPx) * strength;
             const idx = this._idx(c, r);
-            this.vx[idx] = Math.max(-420, Math.min(420, this.vx[idx] + (dx / dist) * w));
-            this.vy[idx] = Math.max(-420, Math.min(420, this.vy[idx] + (dy / dist) * w));
+            this.vx[idx] = Math.max(-460, Math.min(460, this.vx[idx] + (dx / dist) * w));
+            this.vy[idx] = Math.max(-460, Math.min(460, this.vy[idx] + (dy / dist) * w));
           }
         }
       }
@@ -137,12 +136,12 @@
       const vyTop = this.vy[i00] * (1 - tx) + this.vy[i10] * tx;
       const vyBot = this.vy[i01] * (1 - tx) + this.vy[i11] * tx;
 
-      // Ambient gentle underwater tide (ensures constant graceful drift even with zero input)
+      // Gentle ambient tide (noticeable living drift, never overpowering player waves)
       const nx = px / this.width;
       const ny = py / this.height;
       const t = this.time;
-      const tideX = Math.sin(t * 0.27 + ny * 3.8) * 14 + Math.cos(t * 0.14 + nx * 2.1) * 9;
-      const tideY = Math.cos(t * 0.22 + nx * 4.2) * 8 + Math.sin(t * 0.31 - ny * 2.5) * 5;
+      const tideX = Math.sin(t * 0.25 + ny * 3.6) * 11 + Math.cos(t * 0.14 + nx * 2.1) * 7;
+      const tideY = Math.cos(t * 0.21 + nx * 4.0) * 6.5 + Math.sin(t * 0.29 - ny * 2.4) * 4;
 
       return {
         vx: vxTop * (1 - ty) + vxBot * ty + tideX,
@@ -151,7 +150,7 @@
     }
 
     addDyePlume(x, y, color, radius, vx, vy) {
-      if (this.dyePlumes.length > 75) {
+      if (this.dyePlumes.length > 85) {
         this.dyePlumes.shift();
       }
       this.dyePlumes.push({
@@ -159,46 +158,44 @@
         y: y,
         vx: vx || 0,
         vy: vy || 0,
-        r: radius || 18,
-        maxR: (radius || 18) * (2.6 + Math.random() * 1.4),
+        r: radius || 22,
+        maxR: (radius || 22) * (2.8 + Math.random() * 1.4),
         h: color.h,
-        s: color.s,
-        l: color.l,
-        alpha: 0.34,
+        s: Math.min(86, (color.s || 65) + 6),
+        l: color.l || 80,
+        alpha: 0.42,
         life: 0,
-        maxLife: 4.5 + Math.random() * 3.5,
+        maxLife: 5.5 + Math.random() * 3.5,
         stained: false
       });
     }
 
     addSeabedStain(nx, ny, color, radiusNorm) {
-      // Blend into an existing nearby stain if close, otherwise add a new persistent stain
       for (let i = 0; i < this.seabedStains.length; i++) {
         const st = this.seabedStains[i];
         const d = Math.hypot(st.nx - nx, st.ny - ny);
-        if (d < 0.065) {
-          // Smooth hue blend
+        if (d < 0.075) {
           const dh = ((color.h - st.h + 540) % 360) - 180;
-          st.h = (st.h + dh * 0.35 + 360) % 360;
-          st.s = Math.min(78, st.s * 0.7 + color.s * 0.3 + 3);
-          st.l = st.l * 0.7 + color.l * 0.3;
-          st.r = Math.min(0.16, st.r + 0.008);
-          st.strength = Math.min(0.65, st.strength + 0.12);
+          st.h = (st.h + dh * 0.42 + 360) % 360;
+          st.s = Math.min(86, st.s * 0.65 + (color.s || 68) * 0.35 + 5);
+          st.l = st.l * 0.65 + (color.l || 78) * 0.35;
+          st.r = Math.min(0.20, st.r + 0.012);
+          st.strength = Math.min(0.84, st.strength + 0.16);
           st.pulse = 1;
           return;
         }
       }
-      if (this.seabedStains.length >= 28) {
+      if (this.seabedStains.length >= 34) {
         this.seabedStains.shift();
       }
       this.seabedStains.push({
         nx: Math.max(0.03, Math.min(0.97, nx)),
-        ny: Math.max(0.62, Math.min(0.96, ny)),
-        r: radiusNorm || 0.075,
+        ny: Math.max(0.60, Math.min(0.96, ny)),
+        r: radiusNorm || 0.095,
         h: color.h,
-        s: color.s,
-        l: color.l,
-        strength: 0.28,
+        s: Math.min(86, (color.s || 66) + 6),
+        l: color.l || 78,
+        strength: 0.42,
         pulse: 1
       });
     }
@@ -212,7 +209,7 @@
         }
       }
       if (!ribbon) {
-        if (this.waveRibbons.length > 14) {
+        if (this.waveRibbons.length > 16) {
           this.waveRibbons.shift();
         }
         ribbon = {
@@ -226,12 +223,12 @@
       ribbon.points.push({
         x: x,
         y: y,
-        vx: vx * 0.12,
-        vy: vy * 0.12,
+        vx: vx * 0.14,
+        vy: vy * 0.14,
         age: 0,
-        maxAge: 2.1
+        maxAge: 3.1
       });
-      if (ribbon.points.length > 36) {
+      if (ribbon.points.length > 42) {
         ribbon.points.shift();
       }
     }
@@ -245,30 +242,29 @@
     }
 
     addRipple(x, y, color, maxRadius) {
-      if (this.ripples.length > 26) {
+      if (this.ripples.length > 30) {
         this.ripples.shift();
       }
       this.ripples.push({
         x: x,
         y: y,
         r: 8,
-        maxR: maxRadius || Math.min(this.width, this.height) * 0.14,
+        maxR: maxRadius || Math.min(this.width, this.height) * 0.15,
         h: color ? color.h : 195,
-        s: color ? color.s : 55,
+        s: color ? color.s : 65,
         l: color ? color.l : 88,
         life: 0,
-        maxLife: 1.35
+        maxLife: 1.55
       });
     }
 
     step(dt) {
       this.time += dt;
 
-      // Diffuse + damp velocity grid
       const cols = this.cols;
       const rows = this.rows;
-      const damp = Math.pow(0.28, dt);
-      const diff = Math.min(0.45, dt * 3.8);
+      const damp = Math.pow(0.42, dt); // Longer-lasting silky current momentum
+      const diff = Math.min(0.45, dt * 3.6);
 
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
@@ -290,7 +286,6 @@
       const swapX = this.vx; this.vx = this.vxTmp; this.vxTmp = swapX;
       const swapY = this.vy; this.vy = this.vyTmp; this.vyTmp = swapY;
 
-      // Update dissolving watercolor dye plumes
       for (let i = this.dyePlumes.length - 1; i >= 0; i--) {
         const p = this.dyePlumes[i];
         p.life += dt;
@@ -299,39 +294,36 @@
           continue;
         }
         const f = this.sample(p.x, p.y);
-        p.vx = p.vx * Math.pow(0.2, dt) + f.vx * 0.45 * dt;
-        p.vy = p.vy * Math.pow(0.2, dt) + (f.vy * 0.45 + 6) * dt;
+        p.vx = p.vx * Math.pow(0.22, dt) + f.vx * 0.45 * dt;
+        p.vy = p.vy * Math.pow(0.22, dt) + (f.vy * 0.45 + 7) * dt;
         p.x += p.vx * dt;
         p.y += p.vy * dt;
         const progress = p.life / p.maxLife;
-        p.r = p.r + (p.maxR - p.r) * dt * 0.7;
-        p.alpha = 0.34 * Math.sin(Math.min(1, progress * 3.5) * Math.PI * 0.5) * Math.pow(1 - progress, 1.3);
+        p.r = p.r + (p.maxR - p.r) * dt * 0.65;
+        p.alpha = 0.42 * Math.sin(Math.min(1, progress * 3.5) * Math.PI * 0.5) * Math.pow(1 - progress, 1.25);
 
-        // If a watercolor cloud drifts down to the seabed hills, it permanently stains them!
-        if (!p.stained && p.y > this.height * 0.67) {
+        if (!p.stained && p.y > this.height * 0.64) {
           p.stained = true;
-          this.addSeabedStain(p.x / this.width, p.y / this.height, p, 0.085);
+          this.addSeabedStain(p.x / this.width, p.y / this.height, p, 0.095);
         }
       }
 
-      // Pulse decay on seabed stains
       for (let i = 0; i < this.seabedStains.length; i++) {
         if (this.seabedStains[i].pulse > 0) {
-          this.seabedStains[i].pulse = Math.max(0, this.seabedStains[i].pulse - dt * 1.4);
+          this.seabedStains[i].pulse = Math.max(0, this.seabedStains[i].pulse - dt * 1.2);
         }
       }
 
-      // Update silky wave ribbons
       for (let i = this.waveRibbons.length - 1; i >= 0; i--) {
         const rib = this.waveRibbons[i];
         for (let j = rib.points.length - 1; j >= 0; j--) {
           const pt = rib.points[j];
           pt.age += dt;
           const f = this.sample(pt.x, pt.y);
-          pt.x += (pt.vx + f.vx * 0.28) * dt;
-          pt.y += (pt.vy + f.vy * 0.28 - 4) * dt;
-          pt.vx *= Math.pow(0.35, dt);
-          pt.vy *= Math.pow(0.35, dt);
+          pt.x += (pt.vx + f.vx * 0.25) * dt;
+          pt.y += (pt.vy + f.vy * 0.25 - 3) * dt;
+          pt.vx *= Math.pow(0.4, dt);
+          pt.vy *= Math.pow(0.4, dt);
           if (pt.age >= pt.maxAge) {
             rib.points.splice(j, 1);
           }
@@ -341,7 +333,6 @@
         }
       }
 
-      // Update expanding ripples
       for (let i = this.ripples.length - 1; i >= 0; i--) {
         const rp = this.ripples[i];
         rp.life += dt;
