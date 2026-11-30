@@ -4,44 +4,89 @@
   const JellySea = (window.JellySea = window.JellySea || {});
   const hsl = JellySea.hsl;
 
-  // Four rich luminous pastel moods faithfully anchored to assets/m07.jpg's jewel-like depth + warm sunlit glow
+  // Base ambient pastel moods anchored to assets/m07.jpg
   const MOODS = [
-    { // 0: Golden Morning Pastel (signature assets/m07.jpg look)
+    {
       sunH: 40, sunS: 96, sunL: 92,
       skyTop: [204, 54, 73],
       skyMid: [212, 48, 63],
       skyDeep: [236, 36, 54],
+      hillShift: 0,
       rayAlpha: 0.32
     },
-    { // 1: Luminous Mint-Aqua Pearl
+    {
       sunH: 46, sunS: 92, sunL: 93,
       skyTop: [188, 52, 74],
       skyMid: [200, 48, 64],
       skyDeep: [224, 38, 55],
+      hillShift: -8,
       rayAlpha: 0.30
     },
-    { // 2: Opalescent Rose-Lavender Dream
+    {
       sunH: 34, sunS: 94, sunL: 91,
       skyTop: [256, 44, 75],
       skyMid: [228, 44, 65],
       skyDeep: [262, 36, 54],
+      hillShift: 12,
       rayAlpha: 0.32
     },
-    { // 3: Bioluminescent Opal Lagoon
+    {
       sunH: 44, sunS: 92, sunL: 90,
       skyTop: [214, 52, 71],
       skyMid: [232, 44, 60],
       skyDeep: [248, 38, 50],
+      hillShift: 6,
       rayAlpha: 0.34
     }
   ];
+
+  // Distinct persistent sea palette targets driven by player's zone & order choices!
+  const SEA_THEMES = {
+    sun: { // Sunlit Honey-Apricot Morning
+      sunH: 38, sunS: 98, sunL: 93,
+      skyTop: [44, 64, 82],
+      skyMid: [192, 48, 70],
+      skyDeep: [218, 42, 58],
+      hillHueA: 42, hillHueB: 162,
+      rayAlpha: 0.42
+    },
+    kelp: { // Luminous Emerald-Turquoise Lagoon
+      sunH: 54, sunS: 92, sunL: 92,
+      skyTop: [164, 56, 76],
+      skyMid: [182, 54, 64],
+      skyDeep: [206, 48, 52],
+      hillHueA: 152, hillHueB: 188,
+      rayAlpha: 0.34
+    },
+    reef: { // Opalescent Sakura-Rose Coral Dream
+      sunH: 22, sunS: 96, sunL: 91,
+      skyTop: [338, 56, 80],
+      skyMid: [306, 44, 69],
+      skyDeep: [268, 42, 56],
+      hillHueA: 342, hillHueB: 28,
+      rayAlpha: 0.38
+    },
+    deep: { // Starlit Violet-Opal Deep Sea
+      sunH: 48, sunS: 94, sunL: 90,
+      skyTop: [252, 52, 74],
+      skyMid: [242, 48, 60],
+      skyDeep: [266, 46, 46],
+      hillHueA: 266, hillHueB: 214,
+      rayAlpha: 0.36
+    }
+  };
 
   function lerp(a, b, t) {
     return a + (b - a) * t;
   }
 
-  function lerpTriple(a, b, t) {
-    return [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+  function lerpHue(h1, h2, t) {
+    const d = ((h2 - h1 + 540) % 360) - 180;
+    return (h1 + d * t + 360) % 360;
+  }
+
+  function lerpHslTriple(a, b, t) {
+    return [lerpHue(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
   }
 
   class SeaRenderer {
@@ -76,7 +121,6 @@
         data[i + 3] = 255;
       }
       octx.putImageData(img, 0, 0);
-      // Cold-press watercolor granulation & delicate paper grain
       octx.strokeStyle = 'rgba(170, 156, 144, 0.16)';
       octx.lineWidth = 1;
       for (let i = 0; i < 85; i++) {
@@ -101,7 +145,7 @@
       this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
 
-    _getMood(time) {
+    _getMood(time, seaTint) {
       const cycle = (time / 34) % MOODS.length;
       const i0 = Math.floor(cycle);
       const i1 = (i0 + 1) % MOODS.length;
@@ -109,15 +153,35 @@
       const smooth = t * t * (3 - 2 * t);
       const m0 = MOODS[i0];
       const m1 = MOODS[i1];
-      return {
-        sunH: lerp(m0.sunH, m1.sunH, smooth),
+
+      let mood = {
+        sunH: lerpHue(m0.sunH, m1.sunH, smooth),
         sunS: lerp(m0.sunS, m1.sunS, smooth),
         sunL: lerp(m0.sunL, m1.sunL, smooth),
-        skyTop: lerpTriple(m0.skyTop, m1.skyTop, smooth),
-        skyMid: lerpTriple(m0.skyMid, m1.skyMid, smooth),
-        skyDeep: lerpTriple(m0.skyDeep, m1.skyDeep, smooth),
-        rayAlpha: lerp(m0.rayAlpha, m1.rayAlpha, smooth)
+        skyTop: lerpHslTriple(m0.skyTop, m1.skyTop, smooth),
+        skyMid: lerpHslTriple(m0.skyMid, m1.skyMid, smooth),
+        skyDeep: lerpHslTriple(m0.skyDeep, m1.skyDeep, smooth),
+        rayAlpha: lerp(m0.rayAlpha, m1.rayAlpha, smooth),
+        hillTintHue: null,
+        hillTintMix: 0
       };
+
+      // Blend visibly and persistently toward player's accumulated zone & sequence theme!
+      if (seaTint && seaTint.strength > 0.01) {
+        const th = SEA_THEMES[seaTint.dominantZone] || SEA_THEMES.sun;
+        const mix = Math.min(0.76, seaTint.strength);
+        mood.sunH = lerpHue(mood.sunH, th.sunH, mix);
+        mood.sunS = lerp(mood.sunS, th.sunS, mix);
+        mood.sunL = lerp(mood.sunL, th.sunL, mix);
+        mood.skyTop = lerpHslTriple(mood.skyTop, th.skyTop, mix);
+        mood.skyMid = lerpHslTriple(mood.skyMid, th.skyMid, mix);
+        mood.skyDeep = lerpHslTriple(mood.skyDeep, th.skyDeep, mix);
+        mood.rayAlpha = lerp(mood.rayAlpha, th.rayAlpha, mix);
+        mood.hillTintHue = seaTint.hue;
+        mood.hillTintMix = Math.min(0.68, seaTint.strength * 0.85);
+      }
+
+      return mood;
     }
 
     render(world) {
@@ -125,52 +189,46 @@
       const W = this.width;
       const H = this.height;
       const t = world.time;
-      const mood = this._getMood(t);
+      const mood = this._getMood(t, world.seaTint);
 
-      // 1. Sunlit pastel backdrop with jewel-like periwinkle depth at the edges
       this._drawBackdrop(ctx, W, H, t, mood);
-
-      // 2. Volumetric golden god-rays radiating from top-left-center sun opening
       this._drawGodRays(ctx, W, H, t, mood);
 
-      // 3. Distant Whale silhouette & far background misty jellies
       if (world.whale.active) {
         this._drawWhale(ctx, world.whale, W, H);
       }
       this._drawDistantJellies(ctx, world.distantJellies, W, H, t);
 
-      // 4. Sculpted rolling translucent jelly-wave background hills
-      this._drawJellyHillLayer(ctx, W, H, t, world, 0, 0.50, [210, 48, 72], [250, 38, 74], [228, 36, 56], 0.032);
-      this._drawJellyHillLayer(ctx, W, H, t, world, 1, 0.59, [196, 46, 74], [274, 38, 76], [226, 38, 58], 0.038);
+      // Sculpted rolling translucent jelly-wave background hills (visibly tinted by player's sea palette!)
+      this._drawJellyHillLayer(ctx, W, H, t, world, mood, 0, 0.50, [210, 48, 72], [250, 38, 74], [228, 36, 56], 0.032);
+      this._drawJellyHillLayer(ctx, W, H, t, world, mood, 1, 0.59, [196, 46, 74], [274, 38, 76], [226, 38, 58], 0.038);
 
-      // 5. Iconic right-side Elder Jelly Reef Mound (echoing assets/m07.jpg)
       this._drawElderReefMound(ctx, W, H, t, world.reef, world.gardenStage);
 
-      // 6. Midground undulating jelly-wave hill + permanent watercolor seabed stains
-      this._drawJellyHillLayer(ctx, W, H, t, world, 2, 0.69, [162, 42, 76], [34, 62, 81], [228, 36, 60], 0.042);
+      this._drawJellyHillLayer(ctx, W, H, t, world, mood, 2, 0.69, [162, 42, 76], [34, 62, 81], [228, 36, 60], 0.042);
       this._drawSeabedStains(ctx, W, H, world.fluid.seabedStains, t);
 
-      // 7. Back flora (wavy kelp & branching pastel coral)
       for (let i = 0; i < world.flora.length; i++) {
         if (world.flora[i].ny < 0.78) {
           this._drawFlora(ctx, world.flora[i], W, H, t);
         }
       }
 
-      // 8. Dissolving watercolor dye plumes, silky wave current ribbons & ripples
       this._drawDyePlumes(ctx, world.fluid.dyePlumes);
       this._drawWaveRibbons(ctx, world.fluid.waveRibbons);
       this._drawRipples(ctx, world.fluid.ripples);
 
-      // 9. Ocean Residents: Schooling pastel ribbon fish & Sea-Bunnies
+      // Ocean Residents: Ribbon fish, Sea-Bunnies, and unlocked Sea-Sprites!
       for (let i = 0; i < world.fish.length; i++) {
         this._drawFish(ctx, world.fish[i], t);
+      }
+      for (let i = 0; i < world.sprites.length; i++) {
+        this._drawSeaSprite(ctx, world.sprites[i], t);
       }
       for (let i = 0; i < world.bunnies.length; i++) {
         this._drawSeaBunny(ctx, world.bunnies[i], t);
       }
 
-      // 10. Hero Interactive Jelly Creatures (sorted by size for luminous depth layering)
       const sortedJellies = world.jellies.slice().sort(function (a, b) {
         return a.radius - b.radius;
       });
@@ -178,26 +236,20 @@
         this._drawJelly(ctx, sortedJellies[i], t, world);
       }
 
-      // 11. Sculpted foreground undulating jelly-wave hills + foreground flora
-      this._drawJellyHillLayer(ctx, W, H, t, world, 3, 0.80, [206, 48, 72], [342, 46, 78], [234, 38, 56], 0.042);
+      this._drawJellyHillLayer(ctx, W, H, t, world, mood, 3, 0.80, [206, 48, 72], [342, 46, 78], [234, 38, 56], 0.042);
       for (let i = 0; i < world.flora.length; i++) {
         if (world.flora[i].ny >= 0.78) {
           this._drawFlora(ctx, world.flora[i], W, H, t);
         }
       }
-      this._drawJellyHillLayer(ctx, W, H, t, world, 4, 0.90, [176, 42, 72], [28, 62, 79], [224, 38, 54], 0.036);
+      this._drawJellyHillLayer(ctx, W, H, t, world, mood, 4, 0.90, [176, 42, 72], [28, 62, 79], [224, 38, 54], 0.036);
 
-      // 12. Dissolving liquid jelly droplets & rising iridescent bubbles
       this._drawDroplets(ctx, world.droplets);
       this._drawBubbles(ctx, world.bubbles);
 
-      // 13. Sculpted billowing top water-surface canopy + glowing golden caustics
       this._drawSurfaceCanopy(ctx, W, H, t, mood);
-
-      // 14. Brilliant four-point golden/white star sparkles & bokeh plankton
       this._drawSparkles(ctx, world.sparkles, t);
 
-      // 15. Subtle cold-press watercolor paper grain overlay for authentic storybook finish
       if (this.paperPattern) {
         ctx.save();
         ctx.globalCompositeOperation = 'multiply';
@@ -350,14 +402,12 @@
       ctx.restore();
     }
 
-    // Sculpted, billowing, 3D-shaded translucent jelly-wave hills (closely matching assets/m07.jpg!)
-    _drawJellyHillLayer(ctx, W, H, t, world, idx, baseYNorm, hslLeft, hslRight, hslShadow, ampNorm) {
+    _drawJellyHillLayer(ctx, W, H, t, world, mood, idx, baseYNorm, hslLeft, hslRight, hslShadow, ampNorm) {
       const steps = 22;
       const pts = [];
       for (let i = 0; i <= steps; i++) {
         const nx = i / steps;
         const x = nx * W;
-        // Dramatic organic rolling jelly swells (high sculpted mounds on left & right, flowing swells across center)
         const valley = Math.sin(nx * Math.PI) * (idx < 2 ? 0.06 : 0.035);
         const rightRise = idx <= 2 ? Math.pow(Math.max(0, nx - 0.42), 1.65) * 0.22 : Math.pow(Math.max(0, nx - 0.65), 1.6) * 0.12;
         const leftRise = Math.pow(Math.max(0, 0.38 - nx), 1.65) * (idx <= 2 ? 0.18 : 0.11);
@@ -365,10 +415,16 @@
         const wave1 = Math.sin(nx * (4.6 + idx * 0.8) + t * (0.38 + idx * 0.06) + idx * 1.9) * ampNorm;
         const wave2 = Math.cos(nx * (9.2 - idx * 0.5) - t * 0.26 + idx * 2.5) * (ampNorm * 0.48);
         const flow = world.fluid.sample(x, baseYNorm * H);
-        const fluidBump = Math.max(-20, Math.min(20, flow.vy * 0.11));
+        const fluidBump = Math.max(-22, Math.min(22, flow.vy * 0.12));
         const y = (baseYNorm + valley - rightRise - leftRise + mound + wave1 + wave2) * H + fluidBump;
         pts.push({ x: x, y: y });
       }
+
+      // Shift hill colors toward player's accumulated sea palette!
+      const hm = mood.hillTintMix || 0;
+      const hL = hm > 0 ? lerpHue(hslLeft[0], (mood.hillTintHue + idx * 14) % 360, hm) : hslLeft[0];
+      const hR = hm > 0 ? lerpHue(hslRight[0], (mood.hillTintHue + 34 + idx * 18) % 360, hm) : hslRight[0];
+      const hS = hm > 0 ? lerpHue(hslShadow[0], (mood.hillTintHue + 20) % 360, hm * 0.7) : hslShadow[0];
 
       ctx.save();
       ctx.beginPath();
@@ -383,18 +439,16 @@
       ctx.lineTo(W, H + 24);
       ctx.closePath();
 
-      // Luminous top-lit to deeper-periwinkle vertical-diagonal translucent gradient
       const topY = baseYNorm * H - H * 0.16;
       const botY = Math.min(H, baseYNorm * H + H * 0.28);
       const grad = ctx.createLinearGradient(0, topY, W * 0.35, botY);
-      grad.addColorStop(0.0, hsl(hslLeft[0], hslLeft[1], Math.min(92, hslLeft[2] + 12), 0.90));
-      grad.addColorStop(0.38, hsl((hslLeft[0] + hslRight[0]) * 0.5, 48, 79, 0.88));
-      grad.addColorStop(0.76, hsl(hslRight[0], hslRight[1], hslRight[2], 0.90));
-      grad.addColorStop(1.0, hsl(hslShadow[0], hslShadow[1], hslShadow[2], 0.92));
+      grad.addColorStop(0.0, hsl(hL, hslLeft[1] + hm * 12, Math.min(92, hslLeft[2] + 12), 0.90));
+      grad.addColorStop(0.38, hsl(lerpHue(hL, hR, 0.5), 50 + hm * 10, 79, 0.88));
+      grad.addColorStop(0.76, hsl(hR, hslRight[1] + hm * 12, hslRight[2], 0.90));
+      grad.addColorStop(1.0, hsl(hS, hslShadow[1] + hm * 8, hslShadow[2], 0.92));
       ctx.fillStyle = grad;
       ctx.fill();
 
-      // Secondary inner fluid-fold shadow ribbon inside the jelly swell for genuine 3D thickness!
       ctx.save();
       ctx.clip();
       ctx.beginPath();
@@ -409,13 +463,12 @@
       ctx.lineTo(0, H + 24);
       ctx.closePath();
       const foldGrad = ctx.createLinearGradient(0, topY + 20, W, botY);
-      foldGrad.addColorStop(0, hsl(hslShadow[0], hslShadow[1] + 6, hslShadow[2] + 4, 0.26));
-      foldGrad.addColorStop(0.5, hsl(hslRight[0], hslRight[1] + 6, hslRight[2] - 8, 0.24));
-      foldGrad.addColorStop(1, hsl(hslShadow[0], hslShadow[1] + 8, hslShadow[2], 0.32));
+      foldGrad.addColorStop(0, hsl(hS, hslShadow[1] + 6, hslShadow[2] + 4, 0.26));
+      foldGrad.addColorStop(0.5, hsl(hR, hslRight[1] + 6, hslRight[2] - 8, 0.24));
+      foldGrad.addColorStop(1, hsl(hS, hslShadow[1] + 8, hslShadow[2], 0.32));
       ctx.fillStyle = foldGrad;
       ctx.fill();
 
-      // Glossy milky-pearl fluid streaks curving inside the translucent jelly ridge
       for (let s = 0; s < 3; s++) {
         const startIdx = 2 + s * 6;
         if (startIdx + 3 >= pts.length) break;
@@ -432,7 +485,6 @@
       }
       ctx.restore();
 
-      // Thick luminous milky-cream sunlit rim highlight along the wave crest
       ctx.beginPath();
       ctx.moveTo(pts[0].x, pts[0].y + 1.5);
       for (let i = 0; i < pts.length - 1; i++) {
@@ -445,7 +497,6 @@
       ctx.lineWidth = 5.5 - idx * 0.45;
       ctx.stroke();
 
-      // Crisp delicate hand-inked mauve-sepia storybook contour line
       ctx.beginPath();
       ctx.moveTo(pts[0].x, pts[0].y);
       for (let i = 0; i < pts.length - 1; i++) {
@@ -458,7 +509,6 @@
       ctx.lineWidth = 1.45;
       ctx.stroke();
 
-      // Glossy translucent jelly dewdrop beads nestled along the rolling hills
       if (idx >= 1) {
         const beadCount = 5 + idx * 2;
         for (let b = 0; b < beadCount; b++) {
@@ -497,18 +547,17 @@
         const y = st.ny * H;
         const r = st.r * Math.min(W, H) * (1 + st.pulse * 0.18 + Math.sin(t * 1.1 + i) * 0.04);
         const grad = ctx.createRadialGradient(x, y, r * 0.08, x, y, r);
-        grad.addColorStop(0, hsl(st.h, st.s + 12, Math.min(90, st.l + 3), st.strength * 0.85));
-        grad.addColorStop(0.58, hsl(st.h, st.s + 4, st.l, st.strength * 0.48));
+        grad.addColorStop(0, hsl(st.h, st.s + 12, Math.min(90, st.l + 2), st.strength * 0.88));
+        grad.addColorStop(0.58, hsl(st.h, st.s + 4, st.l, st.strength * 0.52));
         grad.addColorStop(1, hsl(st.h, st.s, st.l, 0));
         ctx.fillStyle = grad;
         ctx.beginPath();
-        ctx.ellipse(x, y, r * 1.4, r * 0.82, 0, 0, Math.PI * 2);
+        ctx.ellipse(x, y, r * 1.45, r * 0.85, 0, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
     }
 
-    // Iconic right-side Elder Jelly Reef Mound (lush bulbous domes + curving ribbon tentacles like assets/m07.jpg!)
     _drawElderReefMound(ctx, W, H, t, reef, stage) {
       const g = reef.growth;
       const scale = (0.58 + g * 0.50) * (Math.min(W, H) / 760);
@@ -522,8 +571,8 @@
       if (reef.glow > 0.14 || stage >= 1) {
         const auraR = 250 * scale;
         const aura = ctx.createRadialGradient(0, -30 * scale, 10, 0, -20 * scale, auraR);
-        aura.addColorStop(0, hsl(reef.tintTop.h, 76, 92, 0.30 * reef.glow + stage * 0.045));
-        aura.addColorStop(0.6, hsl(reef.tintLeft.h, 62, 86, 0.15 * reef.glow));
+        aura.addColorStop(0, hsl(reef.tintTop.h, 78, 92, 0.34 * reef.glow + stage * 0.045));
+        aura.addColorStop(0.6, hsl(reef.tintLeft.h, 64, 86, 0.16 * reef.glow));
         aura.addColorStop(1, 'rgba(255,255,255,0)');
         ctx.fillStyle = aura;
         ctx.beginPath();
@@ -531,11 +580,8 @@
         ctx.fill();
       }
 
-      // 1) Left rose-lavender dome
       this._drawReefDome(ctx, -118 * scale, -14 * scale, 92 * scale * pulse, 84 * scale / pulse, reef.tintLeft, t, -0.18, 6);
-      // 2) Top-right monumental seafoam-aqua crown dome
       this._drawReefDome(ctx, 28 * scale, -104 * scale, 114 * scale * pulse, 98 * scale / pulse, reef.tintTop, t + 1.1, 0.06, 7);
-      // 3) Center-lower glowing mint-aqua dome
       this._drawReefDome(ctx, -44 * scale, 64 * scale, 82 * scale * pulse, 74 * scale / pulse, reef.tintLow, t + 2.3, -0.08, 6);
 
       ctx.restore();
@@ -546,7 +592,6 @@
       ctx.translate(x, y);
       ctx.rotate(tilt + Math.sin(t * 0.75 + x * 0.01) * 0.025);
 
-      // Rich curving S-wavy translucent silk-veil tentacles melting down into the jelly hills!
       for (let i = 0; i < tentacleCount; i++) {
         const frac = tentacleCount === 1 ? 0.5 : i / (tentacleCount - 1);
         const ax = (frac - 0.5) * rx * 1.48;
@@ -570,7 +615,6 @@
         ctx.closePath();
         ctx.fill();
 
-        // Pearl sheen thread inside tentacle
         ctx.strokeStyle = 'rgba(255, 253, 245, 0.42)';
         ctx.lineWidth = Math.max(1.2, w * 0.18);
         ctx.beginPath();
@@ -583,7 +627,6 @@
         ctx.stroke();
       }
 
-      // Plump hemispherical translucent reef dome path
       const dome = new Path2D();
       dome.moveTo(-rx, ry * 0.16);
       dome.bezierCurveTo(-rx * 1.06, -ry * 1.08, rx * 1.06, -ry * 1.08, rx, ry * 0.16);
@@ -604,7 +647,6 @@
       ctx.fillStyle = domeGrad;
       ctx.fill(dome);
 
-      // Clipped raised glossy pearl-dewdrop blisters cleanly nested on the dome
       ctx.save();
       ctx.clip(dome);
       const spots = [
@@ -658,7 +700,6 @@
       ctx.restore();
     }
 
-    // Painterly curvy wavy-edged kelp & organic branching storybook coral (echoing assets/m07.jpg!)
     _drawFlora(ctx, fl, W, H, t) {
       const x = fl.nx * W;
       const y = fl.ny * H;
@@ -716,7 +757,6 @@
           ctx.lineWidth = 1.3;
           ctx.stroke();
 
-          // Soft pale central vein
           ctx.strokeStyle = 'rgba(255, 253, 240, 0.56)';
           ctx.lineWidth = 1.25;
           ctx.beginPath();
@@ -725,7 +765,6 @@
           ctx.stroke();
         }
       } else {
-        // Organic curvy branching pastel coral with rounded bulbous tips
         const count = fl.branches + 1;
         for (let b = 0; b < count; b++) {
           const frac = count === 1 ? 0.5 : b / (count - 1);
@@ -740,7 +779,6 @@
           const strokeW = 9.5 * fl.growth + 3.5;
 
           ctx.lineCap = 'round';
-          // Outer ink outline
           ctx.strokeStyle = 'rgba(92, 78, 110, 0.50)';
           ctx.lineWidth = strokeW + 2.8;
           ctx.beginPath();
@@ -750,7 +788,6 @@
           ctx.quadraticCurveTo((ctrlX + subX) * 0.5, (ctrlY + subY) * 0.5, subX, subY);
           ctx.stroke();
 
-          // Warm pastel coral body
           ctx.strokeStyle = hsl(fl.hue + b * 7, fl.sat + 12, Math.min(90, fl.light + 4 + fl.glow * 10), 0.95);
           ctx.lineWidth = strokeW;
           ctx.beginPath();
@@ -760,7 +797,6 @@
           ctx.quadraticCurveTo((ctrlX + subX) * 0.5, (ctrlY + subY) * 0.5, subX, subY);
           ctx.stroke();
 
-          // Sunlit highlight pearl tip
           ctx.fillStyle = hsl(fl.hue + 14, 74, 94, 0.9);
           ctx.beginPath();
           ctx.arc(tipX, tipY, 3.8 + fl.glow * 3.2, 0, Math.PI * 2);
@@ -802,18 +838,18 @@
           const p1 = pts[j];
           const lifeFrac = 1 - p1.age / p1.maxAge;
           const taper = Math.sin((j / pts.length) * Math.PI);
-          const alpha = Math.max(0, lifeFrac * taper * 0.56);
+          const alpha = Math.max(0, lifeFrac * taper * 0.62);
           if (alpha < 0.01) continue;
 
-          ctx.strokeStyle = hsl(ribbons[i].hue, 68, 92, alpha);
-          ctx.lineWidth = 4.5 + taper * 13 * lifeFrac;
+          ctx.strokeStyle = hsl(ribbons[i].hue, 72, 92, alpha);
+          ctx.lineWidth = 5 + taper * 14 * lifeFrac;
           ctx.beginPath();
           ctx.moveTo(p0.x, p0.y);
           ctx.lineTo(p1.x, p1.y);
           ctx.stroke();
 
           ctx.strokeStyle = `rgba(255, 255, 255, ${(alpha * 0.96).toFixed(3)})`;
-          ctx.lineWidth = 1.6 + taper * 2.6;
+          ctx.lineWidth = 1.8 + taper * 2.8;
           ctx.beginPath();
           ctx.moveTo(p0.x, p0.y - 2);
           ctx.lineTo(p1.x, p1.y - 2);
@@ -828,9 +864,9 @@
       ctx.save();
       for (let i = 0; i < ripples.length; i++) {
         const rp = ripples[i];
-        const a = Math.pow(1 - rp.life / rp.maxLife, 1.5) * 0.66;
+        const a = Math.pow(1 - rp.life / rp.maxLife, 1.45) * 0.72;
         ctx.strokeStyle = hsl(rp.h, rp.s, 95, a);
-        ctx.lineWidth = 2.8 * (1 - rp.life / rp.maxLife) + 0.8;
+        ctx.lineWidth = 3.2 * (1 - rp.life / rp.maxLife) + 0.9;
         ctx.beginPath();
         ctx.ellipse(rp.x, rp.y, rp.r, rp.r * 0.72, 0, 0, Math.PI * 2);
         ctx.stroke();
@@ -838,19 +874,19 @@
       ctx.restore();
     }
 
-    // Hero Storybook Watercolor Jelly Creature renderer (plump 3D translucent bell + clipped glossy blisters + curly silk tentacles!)
+    // Hero Jelly Renderer: clear at-a-glance distinction between untouched (soft misty) vs awakened/touched (luminous aura + orbiting stars + rich jewel-pastel marbling + ornaments)!
     _drawJelly(ctx, j, t, world) {
-      const popScale = 1 + Math.sin(j.birthPop * Math.PI) * 0.16;
+      const popScale = 1 + Math.sin(j.birthPop * Math.PI) * 0.18;
       const r = j.radius * popScale;
       const scaleX = 1 + j.squash * 0.34;
       const scaleY = 1 - j.squash * 0.26;
+      const isAwakened = j.awakened > 0;
 
       ctx.save();
 
-      // 0. Elastic drag jelly-tether visual if child is pulling this jelly
       if (j.draggedBy && (Math.abs(j.stretchX) > 4 || Math.abs(j.stretchY) > 4)) {
         ctx.save();
-        ctx.strokeStyle = hsl(j.color.h, j.color.s + 10, 92, 0.58);
+        ctx.strokeStyle = hsl(j.color.h, j.color.s + 10, 92, 0.62);
         ctx.lineWidth = Math.max(4, r * 0.22);
         ctx.lineCap = 'round';
         ctx.beginPath();
@@ -860,55 +896,74 @@
         ctx.restore();
       }
 
-      // 1. Soft bioluminescent aura for big merged jellies (Tier 3-5 or spin glow)
-      if (j.tier >= 3 || j.spinGlow > 0.05) {
-        const auraR = r * (1.85 + j.spinGlow * 0.45);
-        const aura = ctx.createRadialGradient(j.x, j.y, r * 0.2, j.x, j.y, auraR);
-        const aAlpha = (j.tier >= 4 ? 0.28 : j.tier === 3 ? 0.14 : 0) + j.spinGlow * 0.26;
-        aura.addColorStop(0, hsl(j.color.h, 82, 94, Math.min(0.50, aAlpha)));
-        aura.addColorStop(0.6, hsl((j.color.h + 36) % 360, 74, 88, Math.min(0.24, aAlpha * 0.5)));
+      // 1. Unmistakable permanent luminous pearlescent halo + soft aura ring on TOUCHED/AWAKENED jellies!
+      if (isAwakened || j.tier >= 3 || j.spinGlow > 0.05) {
+        const pulse = 1 + Math.sin(t * 2.6 + j.id) * 0.06;
+        const auraR = r * (1.78 + j.spinGlow * 0.42) * pulse;
+        const aura = ctx.createRadialGradient(j.x, j.y, r * 0.25, j.x, j.y, auraR);
+        const aAlpha = (isAwakened ? 0.38 : 0.14) + j.spinGlow * 0.26;
+        aura.addColorStop(0, hsl(j.color.h, 90, 94, Math.min(0.62, aAlpha)));
+        aura.addColorStop(0.58, hsl((j.color.h + 36) % 360, 82, 88, Math.min(0.32, aAlpha * 0.55)));
         aura.addColorStop(1, 'rgba(255,255,255,0)');
         ctx.fillStyle = aura;
         ctx.beginPath();
         ctx.arc(j.x, j.y, auraR, 0, Math.PI * 2);
         ctx.fill();
+
+        if (isAwakened) {
+          // Delicate shimmering pearl-ring halo around touched jellies
+          ctx.strokeStyle = hsl(j.color.h, 88, 96, 0.48 + Math.sin(t * 3 + j.id) * 0.14);
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(j.x, j.y - r * 0.04, r * 1.24 * pulse, 0, Math.PI * 2);
+          ctx.stroke();
+        }
       }
 
-      // 2. Curly Flowing Wavy Ribbon Tentacles (drawn in world coordinates from Verlet chain)
+      // 2. Flowing wavy ribbon tentacles
       this._drawJellyTentacles(ctx, j, r, t);
 
-      // 3. Transform to jelly dome local coordinates
+      // 3. Jelly bell dome
       ctx.translate(j.x, j.y);
       ctx.rotate(j.tilt);
       ctx.scale(scaleX, scaleY);
 
-      // Build plump, round storybook jelly bell dome path
       const domePath = this._buildDomePath(r, j.wobblePhase, j.wobbleAmp);
 
-      // Under-skirt translucent ruffled petticoat
+      // Untouched jellies look softer & mistier; touched/awakened jellies glow with vibrant jewel-pastel saturation!
+      const satBoost = isAwakened ? 14 : -18;
+      const lightShift = isAwakened ? -2 : 5;
+      const cMain = {
+        h: j.color.h,
+        s: Math.max(24, Math.min(92, j.color.s + satBoost)),
+        l: Math.max(68, Math.min(89, j.color.l + lightShift))
+      };
+      const cSecRaw = j.colorHistory[1] || { h: (cMain.h + 24) % 360, s: cMain.s, l: cMain.l };
+      const cSec = {
+        h: cSecRaw.h,
+        s: Math.max(24, Math.min(92, cSecRaw.s + satBoost)),
+        l: Math.max(66, Math.min(88, cSecRaw.l + lightShift))
+      };
+
       ctx.save();
-      ctx.fillStyle = hsl((j.color.h + 14) % 360, j.color.s + 6, Math.min(93, j.color.l + 6), 0.72);
+      ctx.fillStyle = hsl((cMain.h + 14) % 360, cMain.s + 4, Math.min(94, cMain.l + 6), isAwakened ? 0.78 : 0.56);
       ctx.beginPath();
       ctx.ellipse(0, r * 0.24, r * 0.88, r * 0.24, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
 
-      // Rich 3D spherical watercolor bell gradient (sunlit cream top-left -> pastel body -> dusty-mauve bottom-right shadow!)
-      const cMain = j.color;
-      const cSec = j.colorHistory[1] || { h: (cMain.h + 24) % 360, s: cMain.s, l: cMain.l };
       const domeGrad = ctx.createRadialGradient(-r * 0.30, -r * 0.48, r * 0.08, r * 0.08, r * 0.06, r * 1.28);
-      domeGrad.addColorStop(0.0, hsl(48, 90, 97, 0.96));
-      domeGrad.addColorStop(0.26, hsl(cMain.h, cMain.s + 8, Math.min(91, cMain.l + 4), 0.92));
-      domeGrad.addColorStop(0.70, hsl(cMain.h, cMain.s + 2, cMain.l - 6, 0.88));
-      domeGrad.addColorStop(1.0, hsl(cSec.h, cSec.s, cSec.l - 16, 0.85));
+      domeGrad.addColorStop(0.0, hsl(48, 90, 97, isAwakened ? 0.98 : 0.88));
+      domeGrad.addColorStop(0.26, hsl(cMain.h, cMain.s + 6, Math.min(92, cMain.l + 4), isAwakened ? 0.94 : 0.78));
+      domeGrad.addColorStop(0.70, hsl(cMain.h, cMain.s, cMain.l - 6, isAwakened ? 0.90 : 0.72));
+      domeGrad.addColorStop(1.0, hsl(cSec.h, cSec.s, cSec.l - 16, isAwakened ? 0.88 : 0.68));
 
       ctx.fillStyle = domeGrad;
       ctx.fill(domePath);
 
-      // 4. Clipped interior: lineage patterns + raised glossy pearl dewdrop blisters (cleanly nested inside dome!)
       ctx.save();
       ctx.clip(domePath);
-      this._drawJellyPattern(ctx, j, r, t);
+      this._drawJellyPattern(ctx, j, r, t, isAwakened);
 
       for (let i = 0; i < j.blisters.length; i++) {
         const bl = j.blisters[i];
@@ -921,7 +976,6 @@
         ctx.translate(bx, by);
         ctx.rotate(bl.rot);
 
-        // Soft mauve shadow crescent underneath blister for genuine 3D bumpiness
         ctx.fillStyle = 'rgba(84, 70, 112, 0.20)';
         ctx.beginPath();
         ctx.ellipse(brx * 0.05, bry * 0.28, brx * 1.03, bry * 0.96, 0, 0, Math.PI * 2);
@@ -929,8 +983,8 @@
 
         const bg = ctx.createRadialGradient(-brx * 0.26, -bry * 0.28, brx * 0.05, 0, 0, brx * 1.15);
         bg.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
-        bg.addColorStop(0.55, hsl(bl.color.h, bl.color.s + 8, Math.min(92, bl.color.l + 3), 0.86));
-        bg.addColorStop(1, hsl(bl.color.h, bl.color.s + 2, bl.color.l - 10, 0.62));
+        bg.addColorStop(0.55, hsl(bl.color.h, Math.max(24, bl.color.s + satBoost), Math.min(92, bl.color.l + 3), isAwakened ? 0.90 : 0.72));
+        bg.addColorStop(1, hsl(bl.color.h, Math.max(24, bl.color.s + satBoost), bl.color.l - 10, 0.58));
         ctx.fillStyle = bg;
         ctx.beginPath();
         ctx.ellipse(0, 0, brx, bry, 0, 0, Math.PI * 2);
@@ -940,7 +994,6 @@
         ctx.lineWidth = Math.max(0.85, r * 0.025);
         ctx.stroke();
 
-        // Crisp glossy white specular catchlight
         ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
         ctx.beginPath();
         ctx.ellipse(-brx * 0.26, -bry * 0.28, brx * 0.36, bry * 0.24, -0.2, 0, Math.PI * 2);
@@ -949,31 +1002,43 @@
       }
       ctx.restore();
 
-      // Sunlit pearlescent crescent rim gloss along upper-left arch
-      ctx.strokeStyle = 'rgba(255, 254, 246, 0.78)';
-      ctx.lineWidth = Math.max(1.6, r * 0.055);
+      ctx.strokeStyle = isAwakened ? 'rgba(255, 255, 246, 0.90)' : 'rgba(255, 254, 246, 0.65)';
+      ctx.lineWidth = Math.max(1.6, r * (isAwakened ? 0.065 : 0.048));
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.arc(0, -r * 0.02, r * 0.84, -Math.PI * 0.80, -Math.PI * 0.36);
       ctx.stroke();
 
-      // Delicate storybook mauve-sepia ink contour outline
-      ctx.strokeStyle = 'rgba(78, 66, 104, 0.64)';
-      ctx.lineWidth = Math.max(1.4, r * 0.042);
+      ctx.strokeStyle = isAwakened ? 'rgba(72, 58, 102, 0.72)' : 'rgba(92, 82, 114, 0.48)';
+      ctx.lineWidth = Math.max(1.3, r * (isAwakened ? 0.046 : 0.036));
       ctx.stroke(domePath);
 
-      // 5. Combinatorial evolved ornaments
       if (j.ornament !== 'none') {
         this._drawJellyOrnament(ctx, j, r, t);
       }
 
-      // 6. Adorable expressive storybook face
       this._drawJellyFace(ctx, j, r, t);
 
       ctx.restore();
+
+      // 4. Orbiting tiny golden/pearl stars around every touched/awakened jelly (unmistakable visual badge!)
+      if (isAwakened && j.orbitStars > 0) {
+        ctx.save();
+        for (let s = 0; s < j.orbitStars; s++) {
+          const ang = t * 1.45 + (s / j.orbitStars) * Math.PI * 2 + j.id;
+          const ox = j.x + Math.cos(ang) * r * 1.32;
+          const oy = j.y - r * 0.1 + Math.sin(ang) * r * 0.68;
+          const starCol = j.colorHistory[s % j.colorHistory.length] || j.color;
+          ctx.fillStyle = hsl(starCol.h, 90, 92, 0.45);
+          ctx.beginPath();
+          ctx.arc(ox, oy, 5.5, 0, Math.PI * 2);
+          ctx.fill();
+          this._drawFourPointStar(ctx, ox, oy, 5.8 + Math.sin(t * 4 + s) * 1.4, 'rgba(255, 254, 232, 0.96)');
+        }
+        ctx.restore();
+      }
     }
 
-    // Taller, plumper, rounder storybook mushroom-bell dome matching assets/m07.jpg
     _buildDomePath(r, wobblePhase, wobbleAmp) {
       const path = new Path2D();
       const domeSegs = 18;
@@ -1010,6 +1075,9 @@
 
     _drawJellyTentacles(ctx, j, r, t) {
       const style = j.tentacleStyle;
+      const isAwakened = j.awakened > 0;
+      const satBoost = isAwakened ? 12 : -16;
+
       for (let i = 0; i < j.tentacles.length; i++) {
         const tent = j.tentacles[i];
         const pts = tent.pts;
@@ -1037,11 +1105,12 @@
         }
 
         const c = tent.color;
+        const cs = Math.max(24, Math.min(90, c.s + satBoost));
         const tip = pts[pts.length - 1];
         const grad = ctx.createLinearGradient(pts[0].x, pts[0].y, tip.x, tip.y);
-        grad.addColorStop(0, hsl(c.h, c.s + 6, Math.min(92, c.l + 4), 0.90));
-        grad.addColorStop(0.6, hsl((c.h + 18) % 360, c.s + 6, Math.min(91, c.l + 3), 0.82));
-        grad.addColorStop(1, hsl((c.h + 32) % 360, c.s + 10, 92, style === 'glowTipped' ? 0.94 : 0.70));
+        grad.addColorStop(0, hsl(c.h, cs + 4, Math.min(92, c.l + 4), isAwakened ? 0.92 : 0.74));
+        grad.addColorStop(0.6, hsl((c.h + 18) % 360, cs + 4, Math.min(91, c.l + 3), isAwakened ? 0.86 : 0.66));
+        grad.addColorStop(1, hsl((c.h + 32) % 360, cs + 8, 92, style === 'glowTipped' ? 0.96 : 0.64));
 
         ctx.fillStyle = grad;
         ctx.beginPath();
@@ -1061,16 +1130,16 @@
         ctx.closePath();
         ctx.fill();
 
-        ctx.strokeStyle = 'rgba(84, 72, 108, 0.50)';
-        ctx.lineWidth = Math.max(1.05, r * 0.033);
+        ctx.strokeStyle = isAwakened ? 'rgba(84, 72, 108, 0.52)' : 'rgba(94, 84, 114, 0.36)';
+        ctx.lineWidth = Math.max(1.0, r * 0.032);
         ctx.stroke();
 
         if (style === 'pearlTipped' || style === 'glowTipped') {
           ctx.fillStyle = style === 'glowTipped'
-            ? hsl(48, 94, 92, 0.94)
-            : hsl(c.h, 64, 94, 0.94);
+            ? hsl(48, 96, 92, 0.96)
+            : hsl(c.h, 72, 94, 0.95);
           ctx.beginPath();
-          ctx.arc(tip.x, tip.y, Math.max(2.8, r * 0.095), 0, Math.PI * 2);
+          ctx.arc(tip.x, tip.y, Math.max(3.0, r * 0.10), 0, Math.PI * 2);
           ctx.fill();
           ctx.strokeStyle = 'rgba(88, 76, 114, 0.42)';
           ctx.lineWidth = 0.85;
@@ -1079,13 +1148,13 @@
       }
     }
 
-    _drawJellyPattern(ctx, j, r, t) {
+    _drawJellyPattern(ctx, j, r, t, isAwakened) {
       const hist = j.colorHistory;
       if (j.pattern === 'marble' || hist.length >= 2) {
         for (let i = 1; i < Math.min(4, hist.length); i++) {
           const c = hist[i];
           const yOff = -r * 0.40 + i * r * 0.24;
-          ctx.strokeStyle = hsl(c.h, c.s + 14, Math.min(90, c.l + 1), 0.48);
+          ctx.strokeStyle = hsl(c.h, Math.min(92, c.s + 16), Math.min(90, c.l), isAwakened ? 0.58 : 0.36);
           ctx.lineWidth = r * 0.24;
           ctx.lineCap = 'round';
           ctx.beginPath();
@@ -1102,7 +1171,7 @@
       if (j.pattern === 'auroraBands') {
         for (let i = 0; i < 3; i++) {
           const c = hist[i % hist.length];
-          ctx.fillStyle = hsl((c.h + i * 48) % 360, 78, 86, 0.38);
+          ctx.fillStyle = hsl((c.h + i * 48) % 360, 82, 86, 0.42);
           ctx.beginPath();
           ctx.ellipse(0, -r * 0.38 + i * r * 0.24, r * 0.96, r * 0.17, -0.18, 0, Math.PI * 2);
           ctx.fill();
@@ -1113,13 +1182,13 @@
           const dist = r * (0.24 + (i % 3) * 0.18);
           const sx = Math.cos(ang) * dist;
           const sy = Math.sin(ang) * dist * 0.65 - r * 0.26;
-          this._drawFourPointStar(ctx, sx, sy, r * 0.12, 'rgba(255, 253, 224, 0.92)');
+          this._drawFourPointStar(ctx, sx, sy, r * 0.13, 'rgba(255, 254, 224, 0.95)');
         }
       } else if (j.pattern === 'heartCore') {
-        const hr = r * (0.25 + Math.sin(t * 3.2) * 0.03);
+        const hr = r * (0.26 + Math.sin(t * 3.2) * 0.03);
         ctx.save();
         ctx.translate(0, -r * 0.26);
-        ctx.fillStyle = hsl(346, 86, 88, 0.68);
+        ctx.fillStyle = hsl(346, 88, 86, 0.74);
         ctx.beginPath();
         ctx.moveTo(0, hr * 0.55);
         ctx.bezierCurveTo(-hr * 1.1, -hr * 0.15, -hr * 0.65, -hr * 1.0, 0, -hr * 0.35);
@@ -1138,10 +1207,10 @@
 
       if (j.ornament === 'horns') {
         for (let s = -1; s <= 1; s += 2) {
-          ctx.fillStyle = hsl((c.h + 40) % 360, 74, 88, 0.92);
+          ctx.fillStyle = hsl((c.h + 40) % 360, 78, 86, 0.94);
           ctx.beginPath();
           ctx.moveTo(s * r * 0.28, -r * 0.72);
-          ctx.quadraticCurveTo(s * r * 0.56, -r * 1.16, s * r * 0.64, -r * 1.06);
+          ctx.quadraticCurveTo(s * r * 0.56, -r * 1.18, s * r * 0.64, -r * 1.06);
           ctx.quadraticCurveTo(s * r * 0.54, -r * 0.74, s * r * 0.48, -r * 0.60);
           ctx.closePath();
           ctx.fill();
@@ -1153,63 +1222,63 @@
           ctx.save();
           ctx.translate(s * r * 0.32, -r * 0.72);
           ctx.rotate(s * 0.30 + wig);
-          ctx.fillStyle = hsl(c.h, c.s + 8, 87, 0.92);
+          ctx.fillStyle = hsl(c.h, c.s + 10, 86, 0.94);
           ctx.beginPath();
-          ctx.ellipse(0, -r * 0.28, r * 0.14, r * 0.35, 0, 0, Math.PI * 2);
+          ctx.ellipse(0, -r * 0.28, r * 0.15, r * 0.36, 0, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
-          ctx.fillStyle = 'rgba(255, 240, 244, 0.76)';
+          ctx.fillStyle = 'rgba(255, 240, 244, 0.8)';
           ctx.beginPath();
           ctx.ellipse(0, -r * 0.26, r * 0.06, r * 0.20, 0, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
         }
       } else if (j.ornament === 'crown') {
-        ctx.fillStyle = hsl(45, 90, 84, 0.95);
+        ctx.fillStyle = hsl(45, 92, 82, 0.96);
         ctx.beginPath();
-        ctx.moveTo(-r * 0.34, -r * 0.74);
-        ctx.lineTo(-r * 0.28, -r * 1.08);
+        ctx.moveTo(-r * 0.36, -r * 0.74);
+        ctx.lineTo(-r * 0.30, -r * 1.10);
         ctx.lineTo(-r * 0.1, -r * 0.88);
-        ctx.lineTo(0, -r * 1.16);
+        ctx.lineTo(0, -r * 1.18);
         ctx.lineTo(r * 0.1, -r * 0.88);
-        ctx.lineTo(r * 0.28, -r * 1.08);
-        ctx.lineTo(r * 0.34, -r * 0.74);
+        ctx.lineTo(r * 0.30, -r * 1.10);
+        ctx.lineTo(r * 0.36, -r * 0.74);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.98)';
         ctx.beginPath();
-        ctx.arc(0, -r * 1.17, r * 0.06, 0, Math.PI * 2);
-        ctx.arc(-r * 0.28, -r * 1.09, r * 0.045, 0, Math.PI * 2);
-        ctx.arc(r * 0.28, -r * 1.09, r * 0.045, 0, Math.PI * 2);
+        ctx.arc(0, -r * 1.19, r * 0.065, 0, Math.PI * 2);
+        ctx.arc(-r * 0.30, -r * 1.11, r * 0.048, 0, Math.PI * 2);
+        ctx.arc(r * 0.30, -r * 1.11, r * 0.048, 0, Math.PI * 2);
         ctx.fill();
       } else if (j.ornament === 'starAntlers') {
         for (let s = -1; s <= 1; s += 2) {
-          ctx.strokeStyle = hsl(44, 86, 86, 0.94);
-          ctx.lineWidth = Math.max(2.6, r * 0.08);
+          ctx.strokeStyle = hsl(44, 88, 84, 0.96);
+          ctx.lineWidth = Math.max(2.6, r * 0.085);
           ctx.lineCap = 'round';
           ctx.beginPath();
           ctx.moveTo(s * r * 0.26, -r * 0.72);
-          ctx.quadraticCurveTo(s * r * 0.46, -r * 1.02, s * r * 0.58, -r * 1.14);
+          ctx.quadraticCurveTo(s * r * 0.46, -r * 1.02, s * r * 0.58, -r * 1.16);
           ctx.moveTo(s * r * 0.42, -r * 0.94);
-          ctx.lineTo(s * r * 0.32, -r * 1.16);
+          ctx.lineTo(s * r * 0.32, -r * 1.18);
           ctx.stroke();
-          this._drawFourPointStar(ctx, s * r * 0.58, -r * 1.15, r * 0.15, 'rgba(255, 253, 224, 0.98)');
+          this._drawFourPointStar(ctx, s * r * 0.58, -r * 1.17, r * 0.16, 'rgba(255, 254, 224, 0.98)');
         }
       } else if (j.ornament === 'flowerHalo' || j.ornament === 'auroraCrest') {
         const petals = 5;
         for (let p = 0; p < petals; p++) {
           const frac = (p / (petals - 1)) - 0.5;
-          const px = frac * r * 0.92;
+          const px = frac * r * 0.94;
           const py = -r * 0.88 + Math.abs(frac) * r * 0.25 + Math.sin(t * 2.4 + p) * r * 0.04;
-          ctx.fillStyle = hsl((c.h + p * 32) % 360, 76, 88, 0.92);
+          ctx.fillStyle = hsl((c.h + p * 34) % 360, 80, 87, 0.94);
           ctx.beginPath();
-          ctx.arc(px, py, r * 0.11, 0, Math.PI * 2);
+          ctx.arc(px, py, r * 0.12, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
         }
         if (j.ornament === 'auroraCrest') {
-          this._drawFourPointStar(ctx, 0, -r * 1.14 + Math.sin(t * 2.5) * 3, r * 0.19, 'rgba(255, 254, 232, 0.98)');
+          this._drawFourPointStar(ctx, 0, -r * 1.16 + Math.sin(t * 2.5) * 3, r * 0.20, 'rgba(255, 254, 232, 0.98)');
         }
       }
       ctx.restore();
@@ -1394,6 +1463,91 @@
       ctx.restore();
     }
 
+    // Unlockable cute pastel Star-Manta / Baby Sea-Turtle cast member!
+    _drawSeaSprite(ctx, sp, t) {
+      const ang = Math.atan2(sp.vy, sp.vx);
+      const flip = Math.cos(ang) < 0 ? -1 : 1;
+      const flap = Math.sin(sp.phase) * 0.36;
+      const s = sp.size;
+
+      ctx.save();
+      ctx.translate(sp.x, sp.y);
+      ctx.rotate(ang);
+      if (flip < 0) ctx.scale(1, -1);
+
+      // Soft aura
+      const aura = ctx.createRadialGradient(0, 0, 2, 0, 0, s * 1.6);
+      aura.addColorStop(0, hsl(sp.color.h, 88, 92, 0.35));
+      aura.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(0, 0, s * 1.6, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (sp.kind === 'manta') {
+        // Long ribbon tail
+        ctx.strokeStyle = hsl(sp.color.h, sp.color.s + 8, 84, 0.85);
+        ctx.lineWidth = 2.6;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-s * 0.65, 0);
+        ctx.quadraticCurveTo(-s * 1.4, Math.sin(sp.phase) * 8, -s * 2.1, -Math.sin(sp.phase) * 6);
+        ctx.stroke();
+
+        // Flapping pastel manta wings
+        const wg = ctx.createRadialGradient(s * 0.15, 0, 2, 0, 0, s * 1.2);
+        wg.addColorStop(0, 'rgba(255, 254, 246, 0.96)');
+        wg.addColorStop(0.55, hsl(sp.color.h, sp.color.s + 10, sp.color.l + 2, 0.92));
+        wg.addColorStop(1, hsl((sp.color.h + 28) % 360, sp.color.s, sp.color.l - 10, 0.88));
+        ctx.fillStyle = wg;
+        ctx.beginPath();
+        ctx.moveTo(s * 0.92, 0);
+        ctx.bezierCurveTo(s * 0.35, -s * (0.95 + flap * 0.6), -s * 0.35, -s * (0.85 + flap * 0.5), -s * 0.72, 0);
+        ctx.bezierCurveTo(-s * 0.35, s * (0.85 - flap * 0.5), s * 0.35, s * (0.95 - flap * 0.6), s * 0.92, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(84, 72, 108, 0.52)';
+        ctx.lineWidth = 1.25;
+        ctx.stroke();
+      } else {
+        // Cute baby pastel sea-turtle with starry shell!
+        ctx.fillStyle = hsl((sp.color.h + 26) % 360, sp.color.s + 6, 84, 0.92);
+        ctx.beginPath();
+        ctx.ellipse(s * 0.15, -s * (0.58 + flap * 0.35), s * 0.44, s * 0.22, -0.45 + flap, 0, Math.PI * 2);
+        ctx.ellipse(s * 0.15, s * (0.58 - flap * 0.35), s * 0.44, s * 0.22, 0.45 - flap, 0, Math.PI * 2);
+        ctx.ellipse(s * 0.78, 0, s * 0.34, s * 0.26, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(84, 72, 108, 0.52)';
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+
+        // Translucent pearlescent shell
+        const sg = ctx.createRadialGradient(-s * 0.1, -s * 0.15, 2, 0, 0, s * 0.8);
+        sg.addColorStop(0, 'rgba(255, 254, 246, 0.95)');
+        sg.addColorStop(0.55, hsl(sp.color.h, sp.color.s + 10, sp.color.l, 0.94));
+        sg.addColorStop(1, hsl((sp.color.h + 18) % 360, sp.color.s, sp.color.l - 12, 0.90));
+        ctx.fillStyle = sg;
+        ctx.beginPath();
+        ctx.ellipse(-s * 0.04, 0, s * 0.66, s * 0.50, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        this._drawFourPointStar(ctx, -s * 0.04, 0, s * 0.24, 'rgba(255, 253, 224, 0.92)');
+      }
+
+      // Cute bright eye + rosy cheek
+      const ex = sp.kind === 'manta' ? s * 0.45 : s * 0.85;
+      ctx.fillStyle = '#4a3d5c';
+      ctx.beginPath();
+      ctx.arc(ex, -s * 0.12, 2.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.arc(ex + 0.6, -s * 0.16, 0.9, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
     _drawSeaBunny(ctx, b, t) {
       const r = 18;
       const hopY = -Math.sin(b.hop * Math.PI) * 14;
@@ -1539,11 +1693,9 @@
       ctx.restore();
     }
 
-    // Sculpted billowing top water-surface canopy + glowing golden painterly honeycomb caustics (assets/m07.jpg!)
     _drawSurfaceCanopy(ctx, W, H, t, mood) {
       ctx.save();
 
-      // Painterly glowing golden caustic patches across the sunlit window (x = 0.22..0.55)
       const cx = W * (0.38 + Math.sin(t * 0.08) * 0.02);
       const cy = H * 0.085;
       const cells = [
@@ -1571,7 +1723,11 @@
         ctx.fill();
       }
 
+      const hm = mood.hillTintMix || 0;
       const drawCanopyFold = (pts, colA, colB, alpha) => {
+        const hA = hm > 0 ? lerpHue(colA[0], mood.hillTintHue, hm * 0.55) : colA[0];
+        const hB = hm > 0 ? lerpHue(colB[0], (mood.hillTintHue + 36) % 360, hm * 0.55) : colB[0];
+
         ctx.beginPath();
         ctx.moveTo(pts[0][0], -14);
         ctx.lineTo(pts[0][0], pts[0][1]);
@@ -1586,13 +1742,12 @@
         ctx.closePath();
 
         const g = ctx.createLinearGradient(0, 0, W, H * 0.24);
-        g.addColorStop(0, hsl(colA[0], colA[1], colA[2], alpha));
-        g.addColorStop(0.5, hsl(34, 48, 88, alpha * 0.85));
-        g.addColorStop(1, hsl(colB[0], colB[1], colB[2], alpha));
+        g.addColorStop(0, hsl(hA, colA[1] + hm * 8, colA[2], alpha));
+        g.addColorStop(0.5, hsl(mood.sunH, 48, 88, alpha * 0.85));
+        g.addColorStop(1, hsl(hB, colB[1] + hm * 8, colB[2], alpha));
         ctx.fillStyle = g;
         ctx.fill();
 
-        // Milky pearlescent underside rim + delicate storybook contour
         ctx.beginPath();
         ctx.moveTo(pts[0][0], pts[0][1]);
         for (let i = 0; i < pts.length - 1; i++) {
@@ -1614,7 +1769,6 @@
       const w2 = Math.cos(t * 0.45) * 12;
       const w3 = Math.sin(t * 0.60 + 1.4) * 9;
 
-      // Sweeping deep scalloped top wave-curtain (parting dramatically around the sunlit caustic opening!)
       drawCanopyFold([
         [-20, H * 0.22 + w1],
         [W * 0.06, H * 0.14 - w2],
@@ -1628,7 +1782,6 @@
         [W + 20, H * 0.18 - w3]
       ], [258, 36, 78], [206, 48, 74], 0.76);
 
-      // Foreground billowing creamy-pearl scalloped folds
       drawCanopyFold([
         [-20, H * 0.15 - w2 * 0.7],
         [W * 0.09, H * 0.11 + w1 * 0.7],
@@ -1668,7 +1821,6 @@
         const size = sp.size * (0.78 + twinkle * 0.55);
 
         if (sp.isStar) {
-          // Soft warm glow halo behind each 4-point star
           ctx.fillStyle = hsl(sp.hue, 92, 92, a * 0.34);
           ctx.beginPath();
           ctx.arc(sp.x, sp.y, size * 0.72, 0, Math.PI * 2);
