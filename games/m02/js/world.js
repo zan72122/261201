@@ -41,27 +41,30 @@
       this.ripples = [];
       this.bowlWaterLevel = 0.88;
 
-      // Active dorodango on workbench (starts with a raw lumpy earth clump ready to play!)
+      // Active dorodango on workbench (starts clearly lumpy & rough so every stroke visibly transforms it!)
       this.activeBall = new M02.Dorodango({
         color: { ...M02.PIGMENTS.cocoa.color },
         radius: 44,
-        roundness: 0.28,
-        polish: 0.05,
-        moisture: 0.52,
+        roundness: 0.14,
+        polish: 0.04,
+        moisture: 0.48,
         seed: 42.7,
       });
       this.activeBallPos = { x: L.workSpot.x, y: L.workSpot.y };
       this.ballBounceY = 0;
+      this.autoNewBallTimer = 0;
 
-      // 18 Shelf slots (starts partially populated with 4 starter balls so player grows it toward m02.jpg's full glory!)
+      // 18 Shelf slots (starts partially populated with 6 starter balls so player grows it toward m02.jpg's full glory!)
       this.shelf = new Array(L.shelfSlots.length).fill(null);
       this._seedStarterShelf();
 
       // Flying balls / arcs (when placing on shelf, tossing clump from bucket, or tossing dirt)
       this.flyingItems = [];
 
-      // Interactive prop animation states
+      // Interactive prop animation states + persistent depleting soil mound levels!
       this.moundBounce = { cocoa: 0, terracotta: 0, ochre: 0, cream: 0 };
+      this.moundAmount = { cocoa: 1.0, terracotta: 1.0, ochre: 1.0, cream: 1.0 };
+      this.moundVis = { cocoa: 1.0, terracotta: 1.0, ochre: 1.0, cream: 1.0 };
       this.wateringCanAnim = { active: false, t: 0 };
       this.bucketBounce = 0;
       this.dandelionState = L.dandelions.map(() => ({ fullness: 1.0, sway: 0 }));
@@ -324,19 +327,59 @@
     // --- MOLE EMOTION & CHOREOGRAPHY ---
     setMoleMood(mood, duration, pointTarget) {
       this.mole.mood = mood;
-      this.mole.moodTimer = duration || 2.8;
+      this.mole.moodTimer = duration || 3.2;
       this.mole.pointTarget = pointTarget || null;
-      if (mood === 'overjoyed' || mood === 'happy') {
-        this.mole.hopVy = -220;
+      if (mood === 'overjoyed') {
+        this.mole.hopVy = -310;
+        this.mole.patBlush = 1.0;
         this.audio.playMoleVoice(mood);
+        this.spawnParticles('sparkle', this.mole.x, this.mole.y - 62, 10, {
+          color: '#fff6b8',
+          minR: 5,
+          maxR: 11,
+          lift: 75,
+          gravity: -10,
+        });
+      } else if (mood === 'happy') {
+        this.mole.hopVy = -235;
+        this.audio.playMoleVoice(mood);
+        this.spawnParticles('sparkle', this.mole.x, this.mole.y - 58, 5, {
+          color: '#fff8d4',
+          minR: 4,
+          maxR: 8,
+          lift: 55,
+          gravity: -10,
+        });
       } else if (mood === 'amazed') {
-        this.mole.hopVy = -130;
+        this.mole.hopVy = -185;
         this.audio.playMoleVoice('amazed');
+        this.spawnParticles('sparkle', this.mole.x, this.mole.y - 56, 7, {
+          color: '#e8f6ff',
+          minR: 4,
+          maxR: 9,
+          lift: 60,
+          gravity: -12,
+        });
       } else if (mood === 'grumpy') {
-        this.mole.shakeAmp = 1.0;
+        this.mole.shakeAmp = 1.15;
+        this.mole.hopVy = -140;
         this.audio.playMoleVoice('grumpy');
       } else if (mood === 'worried' || mood === 'sad') {
         this.audio.playMoleVoice(mood);
+      }
+    }
+
+    // Visibly shrink a soil mound when scooped!
+    consumeMound(moundId) {
+      if (this.moundAmount[moundId] !== undefined) {
+        this.moundAmount[moundId] = Math.max(0.24, this.moundAmount[moundId] - 0.16);
+        this.moundBounce[moundId] = 1.0;
+      }
+    }
+
+    refillMounds(amount) {
+      for (const k in this.moundAmount) {
+        this.moundAmount[k] = Math.min(1.0, this.moundAmount[k] + (amount || 0.35));
       }
     }
 
@@ -358,17 +401,18 @@
           color: { ...p.color },
           glossBoost: p.glossBoost,
           drySpeed: p.drySpeed,
-          radius: 38,
-          roundness: 0.25,
-          polish: 0.05,
-          moisture: 0.5,
+          radius: 40,
+          roundness: 0.14,
+          polish: 0.04,
+          moisture: 0.48,
           seed: Math.random() * 1000,
         });
         this.activeBallPos.x = L.workSpot.x;
         this.activeBallPos.y = L.workSpot.y;
-        this.activeBall.wobbleAmp = 0.18;
-        this.ballBounceY = -18;
-        this.audio.playMudPlop(0.4);
+        this.activeBall.wobbleAmp = 0.22;
+        this.ballBounceY = -22;
+        this.autoNewBallTimer = 0;
+        this.audio.playMudPlop(0.45);
         return true;
       }
       return false;
@@ -376,14 +420,14 @@
 
     tossSoilToBall(pigmentId, fromX, fromY, mode) {
       const pig = M02.PIGMENTS[pigmentId] || M02.PIGMENTS.cocoa;
-      if (this.moundBounce[pigmentId] !== undefined) {
-        this.moundBounce[pigmentId] = 1.0;
+      if (mode !== 'slip' && mode !== 'bucket') {
+        this.consumeMound(pigmentId);
       }
       this.audio.playSoilScoop(mode === 'dust' || pig.isFineSand);
-      this.spawnParticles('crumb', fromX, fromY - 12, 8, {
+      this.spawnParticles('crumb', fromX, fromY - 12, 10, {
         color: M02.rgb(pig.color),
-        minR: 2,
-        maxR: 4.5,
+        minR: 2.5,
+        maxR: 5.5,
         stampOnLand: true,
         landY: fromY + M02.rand(10, 35),
       });
@@ -391,57 +435,55 @@
       this.flyingItems.push({
         type: 'soil',
         pigment: pig,
-        mode: mode || (pig.isFineSand ? 'dust' : 'clump'),
+        mode: mode === 'bucket' ? 'clump' : (mode || (pig.isFineSand ? 'dust' : 'clump')),
         sx: fromX,
         sy: fromY - 14,
         tx: L.workSpot.x + M02.rand(-10, 10),
         ty: L.workSpot.y - 10,
         t: 0,
-        dur: 0.36,
+        dur: 0.34,
       });
     }
 
     applySoilDirect(pigmentId, x, y, mode) {
       const pig = M02.PIGMENTS[pigmentId] || M02.PIGMENTS.cocoa;
       // Check if dropped playfully on the Mole!
-      if (M02.dist(x, y, this.mole.x, this.mole.y - 24) < 62) {
-        this.spawnParticles('dust', this.mole.x, this.mole.y - 38, 12, {
+      if (M02.dist(x, y, this.mole.x, this.mole.y - 24) < 68) {
+        this.spawnParticles('dust', this.mole.x, this.mole.y - 38, 14, {
           color: M02.rgb(pig.light || pig.color),
-          minR: 3,
-          maxR: 7,
+          minR: 3.5,
+          maxR: 8,
         });
-        this.setMoleMood('grumpy', 2.8);
+        this.setMoleMood('grumpy', 3.0);
         return;
       }
 
-      // If dropped on/near work spot -> mix into active ball!
-      if (M02.dist(x, y, L.workSpot.x, L.workSpot.y) < 115) {
+      // Generous target radius around active work spot so dragging soil toward the ball always lands!
+      if (M02.dist(x, y, L.workSpot.x, L.workSpot.y) < 160) {
         const created = this.ensureActiveBall(pig);
         if (!created) {
-          const wasSoggy = this.activeBall.moisture > 0.72;
-          this.activeBall.addPigment(pig, mode === 'dust' ? 0.16 : 0.25, mode);
-          if (wasSoggy && this.activeBall.moisture <= 0.72) {
-            this.setMoleMood('happy', 2.2);
-          }
+          this.activeBall.addPigment(pig, mode === 'dust' ? 0.38 : 0.46, mode);
         }
+        this.ballBounceY = -12;
         this.audio.playMudPlop(0.5);
-        this.spawnParticles('dust', L.workSpot.x, L.workSpot.y - 12, 10, {
+        this.spawnParticles('dust', L.workSpot.x, L.workSpot.y - 12, 14, {
           color: M02.rgb(pig.light || pig.color),
-          minR: 3,
-          maxR: 8,
+          minR: 4,
+          maxR: 10,
         });
-        this.spawnParticles('crumb', L.workSpot.x, L.workSpot.y + 8, 6, {
+        this.spawnParticles('crumb', L.workSpot.x, L.workSpot.y + 8, 9, {
           color: M02.rgb(pig.color),
-          minR: 2,
-          maxR: 4,
+          minR: 2.5,
+          maxR: 5,
           stampOnLand: true,
           landY: L.workSpot.y + M02.rand(22, 48),
         });
         this.mole.targetX = M02.clamp(L.workSpot.x - 165, 360, 740);
+        this.setMoleMood('happy', 2.0);
       } else if (M02.pointInPoly(x, y, L.tablePoly) || y > 720) {
         // Dropped onto table or ground -> leaves persistent crumbs!
-        for (let i = 0; i < 9; i++) {
-          this.stampCrumb(x + M02.rand(-20, 20), y + M02.rand(-10, 10), pig.color, M02.rand(2.2, 5.2));
+        for (let i = 0; i < 11; i++) {
+          this.stampCrumb(x + M02.rand(-24, 24), y + M02.rand(-12, 12), pig.color, M02.rand(2.5, 5.8));
         }
         this.audio.playSoilScoop(true);
       }
@@ -481,39 +523,42 @@
         return;
       }
 
-      if (this.activeBall && M02.dist(x, y, L.workSpot.x, L.workSpot.y) < 110) {
+      if (this.activeBall && M02.dist(x, y, L.workSpot.x, L.workSpot.y) < 155) {
         const hadCracks = this.activeBall.cracks.length > 0;
-        const healed = this.activeBall.addWater(amount || 0.17);
+        const healed = this.activeBall.addWater(amount || 0.16);
+        this.ballBounceY = -10;
         this.audio.playWaterDrop(1.0);
-        this.spawnParticles('water', L.workSpot.x, L.workSpot.y - 10, 10, {
+        this.spawnParticles('water', L.workSpot.x, L.workSpot.y - 10, 14, {
           color: '#bde6f5',
-          minR: 2,
-          maxR: 4.5,
-          lift: 55,
+          minR: 2.5,
+          maxR: 5.5,
+          lift: 62,
         });
-        // Small wet puddle right next to ball
+        // Visible wet puddle spreading around the ball
         this.addPuddle(
-          L.workSpot.x + M02.rand(-45, 45),
-          L.workSpot.y + M02.rand(24, 46),
-          M02.rand(14, 24),
-          this.activeBall.moisture > 0.65,
+          L.workSpot.x + M02.rand(-48, 48),
+          L.workSpot.y + M02.rand(24, 48),
+          M02.rand(18, 30),
+          this.activeBall.moisture > 0.68,
           this.activeBall.color
         );
 
         if (healed) {
           this.audio.playHeal();
-          this.spawnParticles('sparkle', L.workSpot.x, L.workSpot.y - 14, 10, {
+          this.spawnParticles('sparkle', L.workSpot.x, L.workSpot.y - 14, 14, {
             color: '#fff8d0',
-            minR: 5,
-            maxR: 10,
-            lift: 35,
+            minR: 6,
+            maxR: 12,
+            lift: 42,
             gravity: -15,
           });
-          this.setMoleMood('happy', 2.8);
+          this.setMoleMood('overjoyed', 3.0);
         } else if (hadCracks) {
-          this.setMoleMood('curious', 1.5);
-        } else if (this.activeBall.moisture > 0.76) {
-          this.setMoleMood('worried', 3.2, { x: L.mounds[0].x, y: L.mounds[0].y });
+          this.setMoleMood('happy', 1.8);
+        } else if (this.activeBall.moisture > 0.84) {
+          this.setMoleMood('worried', 3.4, { x: L.mounds[0].x, y: L.mounds[0].y });
+        } else {
+          this.setMoleMood('happy', 1.6);
         }
       } else {
         // Splashed onto workbench/ground -> spreading puddle!
@@ -626,28 +671,35 @@
 
       if (res.cracked) {
         this.audio.playCrack();
-        this.spawnParticles('crumb', L.workSpot.x, L.workSpot.y, 7, {
+        this.spawnParticles('crumb', L.workSpot.x, L.workSpot.y, 9, {
           color: M02.rgb(this.activeBall.color),
-          minR: 2,
-          maxR: 4,
+          minR: 2.5,
+          maxR: 5,
         });
-        this.setMoleMood('worried', 4.0, { x: L.waterBowl.x, y: L.waterBowl.y });
+        this.setMoleMood('worried', 4.2, { x: L.waterBowl.x, y: L.waterBowl.y });
       } else if (res.stageCrossed > 0) {
         this.audio.playStageUp(res.stageCrossed - 1);
-        this.spawnParticles('sparkle', L.workSpot.x, L.workSpot.y - 16, 8 + res.stageCrossed * 4, {
+        this.ballBounceY = -14;
+        this.spawnParticles('sparkle', L.workSpot.x, L.workSpot.y - 16, 12 + res.stageCrossed * 5, {
           color: '#fff8cf',
-          minR: 5,
-          maxR: 12,
-          lift: 55,
+          minR: 6,
+          maxR: 14,
+          lift: 68,
           gravity: -14,
         });
         if (res.stageCrossed === 1) {
-          this.setMoleMood('happy', 2.2);
+          this.setMoleMood('happy', 2.8);
         } else if (res.stageCrossed === 2) {
-          this.setMoleMood('amazed', 3.0);
+          this.setMoleMood('amazed', 3.4);
         } else if (res.stageCrossed === 3) {
-          this.setMoleMood('overjoyed', 4.0);
-          // Celebrate mirror-gem finish by attracting a butterfly closer!
+          this.setMoleMood('overjoyed', 4.5);
+          // Celebrate mirror-gem finish with petals & butterflies swooping down!
+          this.spawnParticles('petal', L.workSpot.x, L.workSpot.y - 24, 10, {
+            color: '#ffe5ec',
+            minR: 5,
+            maxR: 8,
+            lift: 80,
+          });
           if (this.butterflies.length > 0) {
             this.butterflies[0].tx = L.workSpot.x + M02.rand(-40, 40);
             this.butterflies[0].ty = L.workSpot.y - 75;
@@ -696,7 +748,8 @@
         dur: 0.52,
       });
       this.mole.targetX = M02.clamp(s.x, 340, 960);
-      this.setMoleMood(ball.polish > 0.72 ? 'overjoyed' : 'happy', 3.4);
+      this.setMoleMood(ball.polish > 0.45 ? 'overjoyed' : 'happy', 3.8);
+      this.autoNewBallTimer = 1.25;
       return true;
     }
 
@@ -803,9 +856,21 @@
       this._updateCreatures(dt);
       this._updateParticles(dt);
 
-      // Decay UI prop bounces & regrow dandelions
+      // Decay UI prop bounces, animate depleting mounds, auto-roll a fresh clump after shelf placement!
       for (const k in this.moundBounce) {
         this.moundBounce[k] = Math.max(0, this.moundBounce[k] - dt * 3.8);
+        this.moundVis[k] = M02.lerp(this.moundVis[k], this.moundAmount[k], Math.min(1, dt * 8));
+        // Very gentle natural replenishment when nearly empty so workshop stays playable forever
+        if (this.moundAmount[k] < 0.35) {
+          this.moundAmount[k] = Math.min(1.0, this.moundAmount[k] + dt * 0.008);
+        }
+      }
+      if (!this.activeBall && this.autoNewBallTimer > 0) {
+        this.autoNewBallTimer -= dt;
+        if (this.autoNewBallTimer <= 0) {
+          this.bucketBounce = 1.0;
+          this.tossSoilToBall('cocoa', L.bucket.x, L.bucket.y - 18, 'bucket');
+        }
       }
       this.bucketBounce = Math.max(0, this.bucketBounce - dt * 3.5);
       for (let i = 0; i < this.dandelionState.length; i++) {
@@ -985,13 +1050,20 @@
             this.totalPlacedCount++;
             this.audio.playShelfPlace(f.ball.polish, f.ball.radius);
             const s = L.shelfSlots[f.slotIdx];
-            this.spawnParticles('sparkle', s.x, s.y - 12, 12, {
+            this.spawnParticles('sparkle', s.x, s.y - 12, 18, {
               color: '#fff8cf',
-              minR: 5,
-              maxR: 11,
-              lift: 45,
+              minR: 6,
+              maxR: 14,
+              lift: 62,
               gravity: -12,
             });
+            this.spawnParticles('petal', s.x, s.y - 18, 10, {
+              color: '#ffe8ef',
+              minR: 5,
+              maxR: 8,
+              lift: 72,
+            });
+            this.refillMounds(0.25);
             // Unlock richer garden life as collection grows!
             this._spawnExtraBloom();
             if (this.butterflies.length < 8 && this.totalPlacedCount % 2 === 1) {
@@ -1410,23 +1482,37 @@
 
     _drawShelf(ctx) {
       const w = this.weather;
-      const nextEmpty = this.activeBall && this.activeBall.polish > 0.35 ? this.findNearestEmptyShelfSlot() : -1;
+      const nextEmpty = this.activeBall && this.activeBall.polish >= 0.45 ? this.findNearestEmptyShelfSlot() : -1;
 
-      // Subtle warm sunlit cushion rings on empty shelf spots (and a gentle inviting shimmer on next slot!)
+      // Subtle warm sunlit cushion rings on empty shelf spots (and an unmistakable glowing invitation when ready!)
       for (let i = 0; i < L.shelfSlots.length; i++) {
         if (this.shelf[i]) continue;
         const s = L.shelfSlots[i];
         ctx.save();
         if (i === nextEmpty) {
-          const pulse = 0.5 + 0.5 * Math.sin(this.time * 3.4);
-          const g = ctx.createRadialGradient(s.x, s.y + 18, 4, s.x, s.y + 18, 42);
-          g.addColorStop(0, `rgba(255, 245, 188, ${0.32 + pulse * 0.25})`);
+          const pulse = 0.5 + 0.5 * Math.sin(this.time * 4.2);
+          const g = ctx.createRadialGradient(s.x, s.y + 12, 4, s.x, s.y + 12, 54);
+          g.addColorStop(0, `rgba(255, 248, 194, ${0.48 + pulse * 0.34})`);
+          g.addColorStop(0.6, `rgba(255, 236, 152, ${0.24 + pulse * 0.16})`);
           g.addColorStop(1, 'rgba(255, 245, 188, 0)');
           ctx.fillStyle = g;
           ctx.beginPath();
-          ctx.ellipse(s.x, s.y + 18, 44, 18, -0.09, 0, Math.PI * 2);
+          ctx.ellipse(s.x, s.y + 16, 52, 24, -0.09, 0, Math.PI * 2);
           ctx.fill();
-          M02.drawSparkle(ctx, s.x, s.y - 6 + Math.sin(this.time * 3) * 4, 7 + pulse * 4, 0.5 + pulse * 0.45);
+          ctx.strokeStyle = `rgba(255, 246, 186, ${0.55 + pulse * 0.4})`;
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.ellipse(s.x, s.y + 18, 38 * s.scale, 14 * s.scale, -0.09, 0, Math.PI * 2);
+          ctx.stroke();
+          M02.drawSparkle(ctx, s.x, s.y - 12 + Math.sin(this.time * 3.8) * 6, 9 + pulse * 6, 0.72 + pulse * 0.28);
+
+          // Gentle twinkling star trail rising from the polished ball toward the glowing shelf spot!
+          for (let k = 0; k < 3; k++) {
+            const u = ((this.time * 0.55 + k / 3) % 1);
+            const tx = M02.lerp(this.activeBallPos.x, s.x, u);
+            const ty = M02.lerp(this.activeBallPos.y - 44, s.y + 6, u) - Math.sin(u * Math.PI) * 38;
+            M02.drawSparkle(ctx, tx, ty, 4 + Math.sin(u * Math.PI) * 5, Math.sin(u * Math.PI) * 0.75);
+          }
         } else {
           ctx.fillStyle = 'rgba(72, 46, 24, 0.1)';
           ctx.beginPath();
@@ -2248,22 +2334,30 @@
         const m = L.mounds[i];
         const pig = M02.PIGMENTS[m.pigmentId];
         const bounce = this.moundBounce[m.id] || 0;
-        const scX = 1 + Math.sin(bounce * Math.PI) * 0.08;
-        const scY = 1 - Math.sin(bounce * Math.PI) * 0.09;
+        const amt = this.moundVis[m.id] !== undefined ? this.moundVis[m.id] : 1.0;
+        const rx = m.rx * (0.58 + 0.42 * amt);
+        const ry = m.ry * (0.62 + 0.38 * amt);
+        const mh = m.h * (0.26 + 0.74 * amt);
+        const scX = 1 + Math.sin(bounce * Math.PI) * 0.1;
+        const scY = 1 - Math.sin(bounce * Math.PI) * 0.12;
 
         ctx.save();
         ctx.translate(m.x, m.y);
         ctx.scale(scX, scY);
 
-        // Ground shadow
+        // Ground shadow (soft ring showing original footprint + current mound shadow)
+        ctx.fillStyle = 'rgba(46, 28, 14, 0.14)';
+        ctx.beginPath();
+        ctx.ellipse(4, 12, m.rx * 1.04, m.ry * 0.72, 0, 0, Math.PI * 2);
+        ctx.fill();
         ctx.fillStyle = 'rgba(46, 28, 14, 0.28)';
         ctx.beginPath();
-        ctx.ellipse(4, 12, m.rx * 1.06, m.ry * 0.72, 0, 0, Math.PI * 2);
+        ctx.ellipse(3, 12, rx * 1.04, ry * 0.72, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        // Organic bumpy hand-drawn earth mound contour (never a flat smooth triangle!)
+        // Organic bumpy hand-drawn earth mound contour (shrinks visibly as you scoop!)
         const rng = M02.makeRng(m.seed * 73);
-        const grad = ctx.createRadialGradient(-m.rx * 0.24, -m.h * 0.55, 6, 4, 2, m.rx * 1.15);
+        const grad = ctx.createRadialGradient(-rx * 0.24, -mh * 0.55, 4, 4, 2, rx * 1.15);
         grad.addColorStop(0, M02.rgb(pig.light));
         grad.addColorStop(0.52, M02.rgb(pig.color));
         grad.addColorStop(1, M02.rgb(pig.deep));
@@ -2276,20 +2370,20 @@
         const steps = 14;
         ctx.beginPath();
         for (let s = 0; s <= steps; s++) {
-          const u = s / steps; // 0 (left base) -> 0.5 (peak) -> 1 (right base)
-          const px = M02.lerp(-m.rx, m.rx, u);
+          const u = s / steps;
+          const px = M02.lerp(-rx, rx, u);
           const ridge = Math.sin(u * Math.PI);
           const peakCurve = Math.pow(ridge, 1.25);
-          const bump = (rng() - 0.5) * 14 * (0.25 + ridge * 0.75);
-          const py = 10 - peakCurve * m.h + bump;
+          const bump = (rng() - 0.5) * 14 * (0.25 + ridge * 0.75) * (0.4 + 0.6 * amt);
+          const py = 10 - peakCurve * mh + bump;
           if (s === 0) ctx.moveTo(px, py);
           else ctx.lineTo(px, py);
         }
         // Organic ragged bottom skirt
         for (let s = steps; s >= 0; s--) {
           const u = s / steps;
-          const px = M02.lerp(-m.rx, m.rx, u);
-          const belly = Math.sin(u * Math.PI) * m.ry * 0.56;
+          const px = M02.lerp(-rx, rx, u);
+          const belly = Math.sin(u * Math.PI) * ry * 0.56;
           const py = 10 + belly + (rng() - 0.5) * 6;
           ctx.lineTo(px, py);
         }
@@ -2298,12 +2392,13 @@
         ctx.stroke();
 
         // Layered overlapping organic soil clods & warm-lit facets (matches m02.jpg!)
-        for (let j = 0; j < 22; j++) {
+        const clodCount = Math.max(8, Math.round(22 * (0.35 + 0.65 * amt)));
+        for (let j = 0; j < clodCount; j++) {
           const u = (rng() - 0.5) * 1.5;
           const v = rng();
-          const px = u * m.rx * (0.2 + v * 0.72);
-          const py = -m.h * (1 - v) * 0.8 + v * m.ry * 0.42;
-          const cr = 4.5 + rng() * 8.5;
+          const px = u * rx * (0.2 + v * 0.72);
+          const py = -mh * (1 - v) * 0.8 + v * ry * 0.42;
+          const cr = (4.2 + rng() * 8.0) * (0.65 + 0.35 * amt);
           const isSunSide = px < 10 && py < 2;
           ctx.fillStyle = isSunSide
             ? M02.rgb(M02.shadeColor(pig.light, (rng() - 0.3) * 0.14), 0.78)
@@ -2318,8 +2413,8 @@
         // Loose spilled dirt pebbles hugging the base of the mound
         for (let j = 0; j < 10; j++) {
           const ang = rng() * Math.PI * 2;
-          const px = Math.cos(ang) * (m.rx * (0.85 + rng() * 0.3));
-          const py = 10 + Math.sin(ang) * (m.ry * (0.65 + rng() * 0.35));
+          const px = Math.cos(ang) * (m.rx * (0.78 + rng() * 0.35));
+          const py = 10 + Math.sin(ang) * (m.ry * (0.62 + rng() * 0.38));
           const cr = 2.2 + rng() * 3.8;
           ctx.fillStyle = j % 2 === 0 ? M02.rgb(pig.color, 0.9) : M02.rgb(pig.deep, 0.85);
           ctx.beginPath();
@@ -2331,7 +2426,7 @@
         if (pig.isFineSand) {
           for (let j = 0; j < 4; j++) {
             const tw = 0.5 + 0.5 * Math.sin(this.time * 3.2 + j * 1.8);
-            M02.drawSparkle(ctx, -28 + j * 19, -30 + (j % 2) * 16, 3.5 + tw * 2.5, 0.35 + tw * 0.4);
+            M02.drawSparkle(ctx, -rx * 0.35 + j * (rx * 0.24), -mh * 0.5 + (j % 2) * 14, 3.5 + tw * 2.5, 0.35 + tw * 0.4);
           }
         }
         ctx.restore();
