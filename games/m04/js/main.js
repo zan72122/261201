@@ -330,10 +330,10 @@
 
       idleSeedTimer -= dt;
       if (idleSeedTimer <= 0) {
-        idleSeedTimer = 28 + Math.random() * 14;
+        idleSeedTimer = 50 + Math.random() * 18;
         const blooms = flowerMgr.getBloomingPlants();
-        const empties = world.plots.filter((p) => !p.isLawnPlot && !p.plant);
-        if (blooms.length >= 2 && empties.length > 14 && flowerMgr.floatingSeeds.length === 0) {
+        const backEmpties = world.plots.filter((p) => !p.isLawnPlot && !p.plant && p.furrowIndex <= 1);
+        if (blooms.length >= 2 && backEmpties.length > 6 && flowerMgr.floatingSeeds.length === 0) {
           const b1 = U.pick(blooms);
           const b2 = U.pick(blooms);
           const h = b1.getHeadPosition(world);
@@ -345,7 +345,7 @@
             generation: Math.min(6, Math.max(b1.generation, b2.generation) + 1),
             isHybrid: true,
             fromBee: true
-          });
+          }, true);
         }
       }
     }
@@ -417,11 +417,20 @@
           waterDropCount: tools.wateringCan.drops.length,
           totalPlots: world.plots.length,
           emptyFurrowCount: emptyFurrowPlots.length,
+          plantsPerFurrow: [0, 1, 2, 3].map((fi) => world.plots.filter((p) => p.furrowIndex === fi && p.plant).length),
           lawnPlotCount: world.plots.filter((p) => p.isLawnPlot).length,
           plantCount: plants.length,
           bloomCount: blooms.length,
           speciesBloomed: Array.from(speciesSet),
           waterTiers: tiers,
+          wetPatchDetails: world.wetPatches.slice(0, 6).map((wp) => ({
+            x: Math.round(wp.x),
+            y: Math.round(wp.y),
+            onSoil: wp.onSoil,
+            age: Number((wp.age || 0).toFixed(1)),
+            displayAlpha: Number((wp.displayAlpha !== undefined ? wp.displayAlpha : 1).toFixed(2)),
+            displayPuddle: Number((wp.displayPuddle !== undefined ? wp.displayPuddle : wp.puddle).toFixed(2))
+          })),
           plantDetails: plants.map((p) => ({
             id: p.plot.id,
             isLawn: !!p.plot.isLawnPlot,
