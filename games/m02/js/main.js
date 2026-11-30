@@ -63,10 +63,10 @@
 
   // Hit-testing helper returning the interactive target under (x, y)
   function hitTest(x, y) {
-    // 1. Active dorodango on the work mat
+    // 1. Active dorodango on the work mat (generous touch radius for kids!)
     if (world.activeBall) {
       const d = M02.dist(x, y, world.activeBallPos.x, world.activeBallPos.y);
-      if (d <= Math.max(76, world.activeBall.radius + 24)) {
+      if (d <= Math.max(92, world.activeBall.radius + 36)) {
         return { kind: 'activeBall' };
       }
     }
@@ -123,10 +123,10 @@
       return { kind: 'mole' };
     }
 
-    // 7. Shelf slots (front row checked first for natural overlap)
+    // 7. Shelf slots (front row checked first for natural overlap, generous touch zone!)
     for (let i = L.shelfSlots.length - 1; i >= 0; i--) {
       const s = L.shelfSlots[i];
-      if (M02.dist(x, y, s.x, s.y) <= 52) {
+      if (M02.dist(x, y, s.x, s.y) <= 64) {
         return { kind: 'shelfSlot', idx: i };
       }
     }
@@ -279,32 +279,41 @@
       world.dragVisual.y = pt.y;
     }
 
+    // If player started dragging slightly beside the ball and swipes left-right across it -> auto-engage rubbing!
+    if (!ptr.mode && world.activeBall && step > 1.0) {
+      const dBall = M02.dist(pt.x, pt.y, world.activeBallPos.x, world.activeBallPos.y);
+      if (dBall < 128) {
+        ptr.mode = 'rub';
+        world.dragVisual = { kind: 'rubHand', x: pt.x, y: pt.y };
+      }
+    }
+
     // Active dorodango rubbing vs lifting up toward the shelf!
     if (ptr.mode === 'rub' && world.activeBall) {
       // If child drags the ball clearly upward off the workbench toward the shelf -> carry it!
-      if (pt.y < 545 && ptr.totalDist > 70) {
+      if (pt.y < 555 && ptr.totalDist > 75 && pt.y < ptr.startY - 120) {
         ptr.mode = 'carryBall';
         ptr.carriedBall = world.activeBall;
         world.activeBall = null;
         audio.updateRub(0, 0, 0, false);
         world.dragVisual = { kind: 'carryBall', ball: ptr.carriedBall, x: pt.x, y: pt.y };
-      } else if (step > 1.2) {
+      } else if (step > 1.0) {
         const dBall = M02.dist(pt.x, pt.y, world.activeBallPos.x, world.activeBallPos.y);
-        if (dBall < 145) {
+        if (dBall < 185) {
           world.rubActiveBall(speedPx, dt, 'hand', pt.x, pt.y);
         } else {
           audio.updateRub(0, 0, 0, false);
         }
       }
     } else if (ptr.mode === 'dragCloth') {
-      if (world.activeBall && step > 1.2 && M02.dist(pt.x, pt.y, world.activeBallPos.x, world.activeBallPos.y) < 120) {
+      if (world.activeBall && step > 1.0 && M02.dist(pt.x, pt.y, world.activeBallPos.x, world.activeBallPos.y) < 155) {
         world.rubActiveBall(speedPx, dt, 'cloth', pt.x, pt.y);
       } else {
         audio.updateRub(0, 0, 0, false);
       }
     } else if (ptr.mode === 'dragBrush') {
-      if (step > 1.5) {
-        if (world.activeBall && M02.dist(pt.x, pt.y, world.activeBallPos.x, world.activeBallPos.y) < 115) {
+      if (step > 1.2) {
+        if (world.activeBall && M02.dist(pt.x, pt.y, world.activeBallPos.x, world.activeBallPos.y) < 150) {
           world.rubActiveBall(speedPx, dt, 'brush', pt.x, pt.y);
           if (Math.random() < dt * 8) audio.playBrush();
         } else if (M02.pointInPoly(pt.x, pt.y, L.tablePoly)) {
@@ -317,12 +326,12 @@
         }
       }
     } else if (ptr.mode === 'dragWater') {
-      // Gently smearing wet fingers over the dorodango heals cracks continuously!
-      if (world.activeBall && step > 2 && M02.dist(pt.x, pt.y, world.activeBallPos.x, world.activeBallPos.y) < 95) {
+      // Gently smearing wet fingers over the dorodango heals cracks & moistens continuously!
+      if (world.activeBall && step > 1.5 && M02.dist(pt.x, pt.y, world.activeBallPos.x, world.activeBallPos.y) < 130) {
         if (Math.random() < dt * 7) {
-          world.applyWaterDirect(pt.x, pt.y, 0.065);
+          world.applyWaterDirect(pt.x, pt.y, 0.08);
         }
-      } else if (M02.dist(pt.x, pt.y, world.mole.x, world.mole.y - 24) < 62 && Math.random() < dt * 5) {
+      } else if (M02.dist(pt.x, pt.y, world.mole.x, world.mole.y - 24) < 68 && Math.random() < dt * 5) {
         world.applyWaterDirect(pt.x, pt.y, 0.1);
       }
     } else if (ptr.mode === 'shelfHold' && ptr.totalDist > 26 && pt.y > ptr.startY + 20) {
@@ -388,6 +397,7 @@
       if (isTap) {
         world.tossSoilToBall(ptr.pigmentId, ptr.startX, ptr.startY);
       } else {
+        world.consumeMound(ptr.pigmentId);
         world.applySoilDirect(ptr.pigmentId, pt.x, pt.y, M02.PIGMENTS[ptr.pigmentId].isFineSand ? 'dust' : 'clump');
       }
     } else if (ptr.mode === 'dragWater') {
@@ -421,21 +431,30 @@
         world.applyPetalOrMica(ptr.petalKind, pt.x, pt.y, ptr.petalColor);
       }
     } else if (ptr.mode === 'dragCloth' && isTap && world.activeBall) {
-      // Friendly quick tap on cloth gives a shiny polish burst!
-      world.rubActiveBall(420, 0.28, 'cloth', L.workSpot.x, L.workSpot.y);
-      world.spawnParticles('sparkle', L.workSpot.x, L.workSpot.y - 12, 5, { color: '#fff8cf', minR: 4, maxR: 8, lift: 35, gravity: -12 });
+      // Friendly quick tap on cloth gives a big shiny polish burst!
+      world.rubActiveBall(480, 0.36, 'cloth', L.workSpot.x, L.workSpot.y);
+      world.spawnParticles('sparkle', L.workSpot.x, L.workSpot.y - 12, 8, { color: '#fff8cf', minR: 5, maxR: 10, lift: 42, gravity: -12 });
     } else if (ptr.mode === 'dragBrush' && isTap && world.activeBall) {
-      world.rubActiveBall(380, 0.25, 'brush', L.workSpot.x, L.workSpot.y);
+      world.rubActiveBall(440, 0.32, 'brush', L.workSpot.x, L.workSpot.y);
       audio.playBrush();
     } else if (isTap && hit) {
       // Pure tap interactions!
       if (hit.kind === 'activeBall' && world.activeBall) {
-        world.activeBall.wobbleAmp = 0.15;
-        world.rubActiveBall(320, 0.18, 'hand', pt.x, pt.y);
+        world.activeBall.wobbleAmp = 0.2;
+        world.ballBounceY = -10;
+        world.rubActiveBall(460, 0.34, 'hand', pt.x, pt.y);
+        world.spawnParticles(world.activeBall.polish > 0.38 ? 'sparkle' : 'dust', pt.x, pt.y - 10, 6, {
+          color: world.activeBall.polish > 0.38 ? '#fff8cf' : M02.rgb(M02.shadeColor(world.activeBall.color, 0.22)),
+          minR: 4,
+          maxR: 9,
+          lift: 35,
+          gravity: -12,
+        });
         audio.playMudPlop(0.35);
       } else if (hit.kind === 'bucket') {
         world.bucketBounce = 1.0;
-        world.tossSoilToBall('cocoa', L.bucket.x, L.bucket.y - 18, 'clump');
+        world.refillMounds(0.35);
+        world.tossSoilToBall('cocoa', L.bucket.x, L.bucket.y - 18, 'bucket');
       } else if (hit.kind === 'wateringCan') {
         world.triggerWateringCan();
       } else if (hit.kind === 'dandelion') {
@@ -517,6 +536,12 @@
         moleMood: world.mole.mood,
         moleX: Math.round(world.mole.x),
         rainStrength: Number(world.weather.rainStrength.toFixed(2)),
+        moundAmount: {
+          cocoa: Number(world.moundAmount.cocoa.toFixed(2)),
+          terracotta: Number(world.moundAmount.terracotta.toFixed(2)),
+          ochre: Number(world.moundAmount.ochre.toFixed(2)),
+          cream: Number(world.moundAmount.cream.toFixed(2)),
+        },
         activeBall: b
           ? {
               radius: Number(b.radius.toFixed(1)),
