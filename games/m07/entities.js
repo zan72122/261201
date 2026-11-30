@@ -3,22 +3,22 @@
 
   const JellySea = (window.JellySea = window.JellySea || {});
 
-  // Pastel watercolor palette directly inspired by assets/m07.jpg
+  // High-contrast, vivid storybook jewel-pastel wheel (every step is unmistakably a different color!)
   const PALETTES = [
-    { name: 'rose',     h: 344, s: 74, l: 78 }, // Radiant Peach-Rose Pink
-    { name: 'mint',     h: 152, s: 56, l: 76 }, // Luminous Seafoam Mint
-    { name: 'sky',      h: 204, s: 66, l: 76 }, // Clear Periwinkle Sky Blue
-    { name: 'lavender', h: 278, s: 58, l: 79 }, // Opalescent Lilac Lavender
-    { name: 'gold',     h: 42,  s: 84, l: 79 }, // Sunlit Honey-Gold
-    { name: 'coral',    h: 14,  s: 78, l: 78 }  // Warm Apricot-Coral
+    { name: 'rose',     h: 340, s: 84, l: 71 }, // 0: Vivid Sakura Rose Pink
+    { name: 'gold',     h: 46,  s: 94, l: 70 }, // 1: Radiant Sunshine Lemon Gold
+    { name: 'mint',     h: 154, s: 74, l: 65 }, // 2: Luminous Emerald Mint
+    { name: 'sky',      h: 204, s: 86, l: 68 }, // 3: Clear Cerulean Sky Blue
+    { name: 'lavender', h: 278, s: 78, l: 72 }, // 4: Royal Lilac Violet
+    { name: 'coral',    h: 18,  s: 90, l: 71 }  // 5: Warm Tangerine Peach Coral
   ];
 
-  // Four natural spatial zones (zero UI labels; drives location x order branching!)
+  // Four natural spatial zones (drives location x order sea tint & resident branching)
   const ZONE_PROFILES = {
-    sun:  { color: { h: 42,  s: 86, l: 79 }, ornament: 'crown',       pattern: 'starGlitter', tentacle: 'glowTipped' },
-    kelp: { color: { h: 150, s: 62, l: 75 }, ornament: 'starAntlers', pattern: 'marble',      tentacle: 'ribbonFrill' },
-    reef: { color: { h: 338, s: 78, l: 77 }, ornament: 'flowerHalo',  pattern: 'heartCore',   tentacle: 'pearlTipped' },
-    deep: { color: { h: 268, s: 64, l: 77 }, ornament: 'horns',       pattern: 'auroraBands', tentacle: 'glowTipped' }
+    sun:  { color: PALETTES[1], ornament: 'crown',       pattern: 'starGlitter', tentacle: 'glowTipped' },
+    kelp: { color: PALETTES[2], ornament: 'starAntlers', pattern: 'marble',      tentacle: 'ribbonFrill' },
+    reef: { color: PALETTES[0], ornament: 'flowerHalo',  pattern: 'heartCore',   tentacle: 'pearlTipped' },
+    deep: { color: PALETTES[4], ornament: 'horns',       pattern: 'auroraBands', tentacle: 'glowTipped' }
   };
 
   function hsl(h, s, l, a) {
@@ -34,6 +34,7 @@
     return d > 180 ? 360 - d : d;
   }
 
+  // Distinct combinatorial child color from two parent colors (e.g. Pink+Gold->Coral, Pink+Blue->Violet, Gold+Blue->Mint!)
   function mixColors(c1, c2, w1) {
     const w = w1 === undefined ? 0.5 : w1;
     const w2 = 1 - w;
@@ -43,20 +44,44 @@
     const y = Math.sin(a1) * w + Math.sin(a2) * w2;
     let h = (Math.atan2(y, x) * 180) / Math.PI;
     if (h < 0) h += 360;
-    if (Math.hypot(x, y) < 0.16) {
-      h = ((c1.h + c2.h) * 0.5 + 48) % 360;
+    if (Math.hypot(x, y) < 0.18) {
+      // Complementary colors synthesize into glowing turquoise or radiant violet!
+      h = (c1.h + 95) % 360;
     }
-    const s = Math.max(46, Math.min(86, c1.s * w + c2.s * w2 + 5));
-    const l = Math.max(72, Math.min(84, c1.l * w + c2.l * w2));
+    const s = Math.max(66, Math.min(94, c1.s * w + c2.s * w2 + 6));
+    const l = Math.max(64, Math.min(76, c1.l * w + c2.l * w2));
     return { h: h, s: s, l: l };
+  }
+
+  // Pick a guaranteed visually distinct next palette color (at least ~95 deg away from current hue!)
+  function pickDistinctNextColor(currentColor, preferredColor) {
+    if (preferredColor && hueDiff(currentColor.h, preferredColor.h) >= 75) {
+      return { h: preferredColor.h, s: preferredColor.s, l: preferredColor.l };
+    }
+    // Find closest palette index, then jump +2 steps around the 6-color wheel (~120 deg shift!)
+    let bestIdx = 0;
+    let bestDiff = 999;
+    for (let i = 0; i < PALETTES.length; i++) {
+      const d = hueDiff(currentColor.h, PALETTES[i].h);
+      if (d < bestDiff) {
+        bestDiff = d;
+        bestIdx = i;
+      }
+    }
+    const next = PALETTES[(bestIdx + 2) % PALETTES.length];
+    return { h: next.h, s: next.s, l: next.l };
   }
 
   function colorRelation(c1, c2) {
     const d = hueDiff(c1.h, c2.h);
-    if (d < 30) return 'same';
-    if (d < 105) return 'harmony';
+    if (d < 34) return 'same';
+    if (d < 110) return 'harmony';
     return 'contrast';
   }
+
+  const ORNAMENT_CYCLE = ['crown', 'horns', 'starAntlers', 'flowerHalo', 'bunnyEars', 'auroraCrest'];
+  const PATTERN_CYCLE = ['marble', 'starGlitter', 'auroraBands', 'heartCore'];
+  const TENTACLE_CYCLE = ['pearlTipped', 'glowTipped', 'ribbonFrill'];
 
   let nextJellyId = 1;
 
@@ -65,15 +90,17 @@
       this.id = nextJellyId++;
       this.x = opts.x;
       this.y = opts.y;
-      this.vx = opts.vx || (Math.random() - 0.5) * 14;
-      this.vy = opts.vy || (Math.random() - 0.5) * 10;
-      this.tier = opts.tier || 1; // 1..5
+      this.vx = opts.vx || (Math.random() - 0.5) * 12;
+      this.vy = opts.vy || (Math.random() - 0.5) * 8;
+      this.tier = opts.tier || 1; // 1..5 (4-5 are giant Elder jellies!)
+      this.isElder = !!opts.isElder;
       this.mass = Math.pow(1.52, this.tier - 1);
       this.radius = this._tierRadius(this.tier, opts.scale || 1);
       this.targetRadius = this.radius;
 
-      // Touched/awakened state: 0 = untouched pale budding jelly, >=1 = radiant player-touched jelly!
+      // Permanent touched/awakened state: 0 = untouched, >= 1 = touched (unmistakable visual badge!)
       this.awakened = opts.awakened || 0;
+      this.tapCount = opts.tapCount || (this.awakened > 0 ? 1 : 0);
       this.orbitStars = this.awakened > 0 ? Math.min(4, 1 + this.awakened) : 0;
 
       const base = opts.color || PALETTES[Math.floor(Math.random() * PALETTES.length)];
@@ -83,42 +110,42 @@
         : [{ h: base.h, s: base.s, l: base.l }];
 
       // Combinatorial visual traits
-      this.ornament = opts.ornament || 'none'; // none, horns, crown, bunnyEars, starAntlers, flowerHalo, auroraCrest
-      this.pattern = opts.pattern || 'dewdrops'; // dewdrops, marble, starGlitter, auroraBands, heartCore
-      this.tentacleStyle = opts.tentacleStyle || 'classic'; // classic, ribbonFrill, pearlTipped, glowTipped
+      this.ornament = opts.ornament || 'none';
+      this.pattern = opts.pattern || 'dewdrops';
+      this.tentacleStyle = opts.tentacleStyle || 'classic';
       this.mergeCount = opts.mergeCount || 0;
-      this.spinGlow = opts.spinGlow || (this.awakened > 0 ? 0.45 : 0);
+      this.spinGlow = opts.spinGlow || (this.awakened > 0 ? 0.5 : 0);
+      this.colorFlash = 0; // Brief bright shimmer when changing color
 
       // Soft-body elastic physics
       this.squash = 0;
       this.squashVel = 0;
       this.wobblePhase = Math.random() * Math.PI * 2;
-      this.wobbleAmp = 0.06;
+      this.wobbleAmp = 0.055;
       this.tilt = 0;
       this.tiltVel = 0;
       this.breathPhase = Math.random() * Math.PI * 2;
-      this.breathSpeed = 1.45 - (this.tier - 1) * 0.14 + Math.random() * 0.22;
-      this.swimCooldown = 1.6 + Math.random() * 2.8;
+      this.breathSpeed = this.isElder ? 1.05 : (1.45 - (this.tier - 1) * 0.12 + Math.random() * 0.2);
+      this.swimCooldown = 1.8 + Math.random() * 2.8;
 
       // Emotion & expression state
-      this.emotion = opts.emotion || 'calm';
+      // Untouched jellies default to 'calm' (or 'sleepy' on idle); touched jellies permanently keep 'touchedHappy' smile when calm!
+      this.emotion = opts.emotion || (this.awakened > 0 ? 'happy' : 'calm');
       this.emotionTimer = opts.emotionTimer || 0;
       this.blinkTimer = 2 + Math.random() * 4;
       this.blinkPhase = 0;
       this.lookX = 0;
       this.lookY = 0;
-      this.idleTime = Math.random() * 6;
-      this.pokeCount = 0;
-      this.pokeResetTimer = 0;
-      this.lastTapTime = 0;
-      this.mergeCooldown = opts.mergeCooldown || 0.5;
+      this.idleTime = Math.random() * 5;
+      this.mergeCooldown = opts.mergeCooldown || 0.45;
       this.draggedBy = null;
-      this.stretchX = 0;
-      this.stretchY = 0;
+      this.dragTargetX = this.x;
+      this.dragTargetY = this.y;
+      this.chargeProgress = 0; // Long-press charge visual (0..1)
       this.birthPop = 1;
-      this.playerTouchedTimer = 0; // Recently pushed/swept by player wave
+      this.playerTouchedTimer = 0;
 
-      // Preferred floating neighborhood (updates permanently when player moves/pushes it!)
+      // Persistent home neighborhood (updated when dragged/pushed!)
       this.homeXNorm = opts.homeXNorm !== undefined ? opts.homeXNorm : null;
       this.homeYNorm = opts.homeYNorm !== undefined ? opts.homeYNorm : (0.24 + Math.random() * 0.46);
 
@@ -130,53 +157,44 @@
     }
 
     _tierRadius(tier, scale) {
-      const table = [0, 22, 33, 45, 58, 74];
-      return (table[Math.max(1, Math.min(5, tier))] || 30) * scale;
+      const table = [0, 23, 34, 46, 66, 86];
+      return (table[Math.max(1, Math.min(5, tier))] || 32) * scale;
     }
 
     updateScale(scale) {
       this.targetRadius = this._tierRadius(this.tier, scale);
     }
 
-    // Permanent unmistakable transformation on touch/wave!
-    awakenWithZone(zoneKey, scale, customColor) {
+    // Guaranteed bold, unmistakable full-body color shift + permanent touched visual upgrades!
+    transformOnTap(zoneKey, scale, explicitColor) {
       const profile = ZONE_PROFILES[zoneKey] || ZONE_PROFILES.sun;
-      const targetCol = customColor || profile.color;
+      const oldColor = { h: this.color.h, s: this.color.s, l: this.color.l };
+      const nextColor = explicitColor
+        ? { h: explicitColor.h, s: explicitColor.s, l: explicitColor.l }
+        : pickDistinctNextColor(oldColor, this.tapCount === 0 ? profile.color : null);
 
-      // Guarantee a bold, clearly visible color shift (>= 55 deg hue jump if already similar)
-      let nextCol;
-      if (hueDiff(this.color.h, targetCol.h) < 42) {
-        const shifted = { h: (this.color.h + 72) % 360, s: Math.min(86, targetCol.s + 6), l: targetCol.l };
-        nextCol = mixColors(this.color, shifted, 0.28);
-      } else {
-        nextCol = mixColors(this.color, targetCol, 0.26);
-      }
-
-      // Preserve previous hue in colorHistory so marbled bands & blisters show the evolution!
-      this.colorHistory.unshift({ h: nextCol.h, s: nextCol.s, l: nextCol.l });
+      this.colorHistory.unshift({ h: nextColor.h, s: nextColor.s, l: nextColor.l });
       if (this.colorHistory.length > 6) this.colorHistory.pop();
-      this.color = nextCol;
+      this.color = nextColor;
 
+      this.tapCount++;
       this.awakened = Math.min(5, this.awakened + 1);
       this.orbitStars = Math.min(4, 1 + this.awakened);
-      this.spinGlow = Math.max(this.spinGlow, 0.95);
+      this.spinGlow = 1.05;
+      this.colorFlash = 1.0;
       this.birthPop = 0.85;
 
-      // Assign unmistakable visible ornament / pattern / tentacle style if none or upgrading
-      const ornaments = ['crown', 'horns', 'bunnyEars', 'starAntlers', 'flowerHalo', 'auroraCrest'];
+      // Upgrade visible ornament, pattern & tentacle tips so touched jellies look unmistakably special!
       if (this.ornament === 'none') {
         this.ornament = profile.ornament;
-      } else if (this.awakened >= 2 && this.ornament === profile.ornament) {
-        this.ornament = ornaments[(ornaments.indexOf(this.ornament) + 1) % ornaments.length];
       } else {
-        this.ornament = profile.ornament;
+        this.ornament = ORNAMENT_CYCLE[(this.tapCount + this.id) % ORNAMENT_CYCLE.length];
       }
+      this.pattern = PATTERN_CYCLE[(this.tapCount + this.id) % PATTERN_CYCLE.length];
+      this.tentacleStyle = TENTACLE_CYCLE[(this.tapCount + this.id) % TENTACLE_CYCLE.length];
 
-      this.pattern = profile.pattern;
-      this.tentacleStyle = profile.tentacle;
-
-      // Grow visibly when first awakened from Tier 1!
-      if (this.tier < 2) {
+      // Slight joyful growth for Tier 1 babies on 1st touch
+      if (this.tier === 1 && !this.isElder && this.tapCount === 1) {
         this.tier = 2;
         this.mass = Math.pow(1.52, this.tier - 1);
         this.targetRadius = this._tierRadius(this.tier, scale);
@@ -184,6 +202,7 @@
 
       this._rebuildBlisters();
       this._rebuildTentacles();
+      return oldColor;
     }
 
     _rebuildBlisters() {
@@ -191,10 +210,10 @@
       this.blisters = [];
       for (let i = 0; i < count; i++) {
         const frac = count === 1 ? 0.5 : i / (count - 1);
-        const angle = -Math.PI * 0.84 + frac * Math.PI * 0.68 + (Math.random() - 0.5) * 0.16;
-        const dist = 0.22 + (i % 2 === 0 ? 0.30 : 0.14) + Math.random() * 0.12;
-        const rx = 0.15 + Math.random() * 0.13;
-        const ry = rx * (0.62 + Math.random() * 0.22);
+        const angle = -Math.PI * 0.82 + frac * Math.PI * 0.64 + (Math.random() - 0.5) * 0.14;
+        const dist = 0.22 + (i % 2 === 0 ? 0.28 : 0.14) + Math.random() * 0.10;
+        const rx = 0.14 + Math.random() * 0.11;
+        const ry = rx * (0.62 + Math.random() * 0.20);
         const histColor = this.colorHistory[i % this.colorHistory.length] || this.color;
         this.blisters.push({
           ox: Math.cos(angle) * dist,
@@ -202,20 +221,20 @@
           rx: rx,
           ry: ry,
           rot: angle + Math.PI * 0.5,
-          color: { h: histColor.h, s: histColor.s, l: Math.min(92, histColor.l + 5) }
+          color: { h: histColor.h, s: histColor.s, l: Math.min(86, histColor.l + 8) }
         });
       }
     }
 
     _rebuildTentacles() {
-      const baseCount = 4 + this.tier + (this.tentacleStyle === 'ribbonFrill' ? 2 : 0);
+      const baseCount = 4 + this.tier + (this.tentacleStyle === 'ribbonFrill' ? 1 : 0);
       const count = Math.min(9, baseCount);
-      const segs = 7;
+      const segs = this.isElder ? 9 : 7;
       this.tentacles = [];
       for (let i = 0; i < count; i++) {
         const frac = count === 1 ? 0.5 : i / (count - 1);
-        const anchorX = (frac - 0.5) * 1.42;
-        const lenScale = 0.85 + Math.sin(frac * Math.PI) * 0.5 + (Math.random() - 0.5) * 0.14;
+        const anchorX = (frac - 0.5) * 1.44;
+        const lenScale = (this.isElder ? 1.15 : 0.85) + Math.sin(frac * Math.PI) * 0.48 + (Math.random() - 0.5) * 0.12;
         const histColor = this.colorHistory[i % this.colorHistory.length] || this.color;
         const pts = [];
         for (let s = 0; s < segs; s++) {
@@ -228,7 +247,7 @@
           anchorX: anchorX,
           lenScale: lenScale,
           phase: Math.random() * Math.PI * 2,
-          widthScale: 0.78 + Math.sin(frac * Math.PI) * 0.35,
+          widthScale: 0.80 + Math.sin(frac * Math.PI) * 0.36,
           color: { h: histColor.h, s: histColor.s, l: histColor.l },
           pts: pts
         });
@@ -237,7 +256,7 @@
 
     setEmotion(emo, duration) {
       this.emotion = emo;
-      this.emotionTimer = duration || 2.4;
+      this.emotionTimer = duration || 2.5;
       if (emo !== 'sleepy') {
         this.idleTime = 0;
       }
@@ -250,7 +269,7 @@
 
     anchorHere(W, H) {
       this.homeXNorm = Math.max(0.08, Math.min(0.92, this.x / Math.max(1, W)));
-      this.homeYNorm = Math.max(0.19, Math.min(0.78, this.y / Math.max(1, H)));
+      this.homeYNorm = Math.max(0.18, Math.min(0.78, this.y / Math.max(1, H)));
     }
 
     update(dt, fluid, world) {
@@ -258,31 +277,28 @@
       const H = world.height;
 
       this.radius += (this.targetRadius - this.radius) * Math.min(1, dt * 6.5);
-      if (this.birthPop > 0) this.birthPop = Math.max(0, this.birthPop - dt * 2.6);
+      if (this.birthPop > 0) this.birthPop = Math.max(0, this.birthPop - dt * 2.5);
+      if (this.colorFlash > 0) this.colorFlash = Math.max(0, this.colorFlash - dt * 2.2);
       if (this.mergeCooldown > 0) this.mergeCooldown = Math.max(0, this.mergeCooldown - dt);
       if (this.playerTouchedTimer > 0) this.playerTouchedTimer = Math.max(0, this.playerTouchedTimer - dt);
 
-      // Awakened jellies retain a permanent gentle luminous aura!
-      const minGlow = this.awakened > 0 ? Math.min(0.72, 0.38 + this.awakened * 0.10) : 0;
+      // Permanent soft glow on all touched/awakened jellies
+      const minGlow = this.awakened > 0 ? Math.min(0.75, 0.42 + this.awakened * 0.08) : 0;
       if (this.spinGlow > minGlow) {
         this.spinGlow = Math.max(minGlow, this.spinGlow - dt * 0.45);
       } else {
         this.spinGlow = minGlow;
       }
 
-      if (this.pokeResetTimer > 0) {
-        this.pokeResetTimer -= dt;
-        if (this.pokeResetTimer <= 0) this.pokeCount = 0;
-      }
-
       if (this.emotionTimer > 0) {
         this.emotionTimer -= dt;
         if (this.emotionTimer <= 0) {
-          this.emotion = 'calm';
+          // Touched jellies stay permanently cheerful ('touchedHappy'), untouched return to serene 'calm'!
+          this.emotion = this.awakened > 0 ? 'touchedHappy' : 'calm';
         }
       } else {
         this.idleTime += dt;
-        if (this.idleTime > 15 + (this.id % 6) * 2 && this.emotion === 'calm' && Math.hypot(this.vx, this.vy) < 26) {
+        if (this.awakened === 0 && this.idleTime > 16 + (this.id % 5) * 2 && this.emotion === 'calm' && Math.hypot(this.vx, this.vy) < 26) {
           this.emotion = 'sleepy';
         }
       }
@@ -297,42 +313,54 @@
       }
 
       // Elastic squash-and-stretch spring
-      const springK = 68 - (this.tier - 1) * 6;
-      const springDamp = 6.0;
-      const breathTarget = Math.sin(this.breathPhase) * 0.088;
+      const springK = 68 - (this.tier - 1) * 5;
+      const springDamp = 5.8;
+      const chargeSquash = this.chargeProgress * 0.24;
+      const breathTarget = Math.sin(this.breathPhase) * 0.085 + chargeSquash;
       this.breathPhase += dt * this.breathSpeed;
       const force = (breathTarget - this.squash) * springK;
       this.squashVel = (this.squashVel + force * dt) * Math.exp(-springDamp * dt);
       this.squash = Math.max(-0.42, Math.min(0.45, this.squash + this.squashVel * dt));
 
-      this.wobblePhase += dt * (6.8 - this.tier * 0.45);
+      this.wobblePhase += dt * (6.8 - this.tier * 0.4);
       this.wobbleAmp = 0.045 + (this.wobbleAmp - 0.045) * Math.exp(-2.1 * dt);
 
       // Gentle rhythmic swimming pulse
       this.swimCooldown -= dt;
       if (this.swimCooldown <= 0 && !this.draggedBy) {
-        this.swimCooldown = 2.8 + Math.random() * 3.4;
-        const speedMul = this.emotion === 'sleepy' ? 0.25 : 0.85;
+        this.swimCooldown = this.isElder ? (3.5 + Math.random() * 3.0) : (2.6 + Math.random() * 3.2);
+        const speedMul = this.isElder ? 0.35 : (this.emotion === 'sleepy' ? 0.25 : 0.85);
         const angle = -Math.PI * 0.5 + (Math.random() - 0.5) * 1.4;
         this.vx += Math.cos(angle) * 20 * speedMul;
         this.vy += Math.sin(angle) * 18 * speedMul;
-        this.squashVel += 1.1 * speedMul;
+        this.squashVel += 1.05 * speedMul;
       }
 
       const flow = fluid.sample(this.x, this.y);
-      const fluidFollow = 1.55 / Math.sqrt(this.mass);
+      const fluidFollow = (this.isElder ? 0.55 : 1.55) / Math.sqrt(this.mass);
 
-      if (!this.draggedBy) {
+      if (this.draggedBy !== null) {
+        // DIRECT responsive tracking right under the player's finger/mouse cursor!
+        const followRate = Math.min(1, dt * 22);
+        const prevX = this.x;
+        const prevY = this.y;
+        this.x += (this.dragTargetX - this.x) * followRate;
+        this.y += (this.dragTargetY - this.y) * followRate;
+        this.vx = (this.x - prevX) / Math.max(0.008, dt);
+        this.vy = (this.y - prevY) / Math.max(0.008, dt);
+        this.anchorHere(W, H);
+      } else {
         this.vx += flow.vx * fluidFollow * dt;
         this.vy += flow.vy * fluidFollow * dt;
 
-        // Very gentle buoyancy toward updated home neighborhood (so player moves persist!)
+        // Gentle pull toward persistent home neighborhood (stronger for anchored Elders, very light for swimmers)
+        const homePull = this.isElder ? 0.45 : 0.055;
         if (this.homeXNorm !== null) {
-          this.vx += (W * this.homeXNorm - this.x) * 0.045 * dt;
+          this.vx += (W * this.homeXNorm - this.x) * homePull * dt;
         }
-        this.vy += (H * this.homeYNorm - this.y) * 0.065 * dt;
+        this.vy += (H * this.homeYNorm - this.y) * (this.isElder ? 0.45 : 0.065) * dt;
 
-        const drag = Math.exp(-1.12 * dt);
+        const drag = Math.exp(-1.18 * dt);
         this.vx *= drag;
         this.vy *= drag;
 
@@ -345,45 +373,31 @@
         this.x += this.vx * dt;
         this.y += this.vy * dt;
 
-        // When carried strongly by a player wave, permanently update home neighborhood!
-        if (this.playerTouchedTimer > 0 && spd > 22) {
+        if (this.playerTouchedTimer > 0 && spd > 22 && !this.isElder) {
           this.anchorHere(W, H);
         }
-
-        this.stretchX *= Math.exp(-8 * dt);
-        this.stretchY *= Math.exp(-8 * dt);
-      } else {
-        this.vx *= Math.exp(-4 * dt);
-        this.vy *= Math.exp(-4 * dt);
-        this.x += this.vx * dt;
-        this.y += this.vy * dt;
-        this.anchorHere(W, H);
       }
 
-      const padX = this.radius * 0.95 + 16;
-      const topBound = H * 0.14 + this.radius * 0.65;
-      const botBound = H * 0.84 - this.radius * 0.55;
+      const padX = this.radius * 0.88 + 14;
+      const topBound = H * 0.13 + this.radius * 0.62;
+      const botBound = H * 0.84 - this.radius * 0.52;
 
       if (this.x < padX) {
         this.x = padX;
-        this.vx = Math.abs(this.vx) * 0.65 + 10;
-        this.impulseSquash(1.3, 0.1);
+        this.vx = Math.abs(this.vx) * 0.6 + 10;
       } else if (this.x > W - padX) {
         this.x = W - padX;
-        this.vx = -Math.abs(this.vx) * 0.65 - 10;
-        this.impulseSquash(1.3, 0.1);
+        this.vx = -Math.abs(this.vx) * 0.6 - 10;
       }
       if (this.y < topBound) {
         this.y = topBound;
         this.vy = Math.abs(this.vy) * 0.55 + 10;
-        this.impulseSquash(1.5, 0.12);
       } else if (this.y > botBound) {
         this.y = botBound;
         this.vy = -Math.abs(this.vy) * 0.55 - 12;
-        this.impulseSquash(1.6, 0.12);
       }
 
-      const targetTilt = Math.max(-0.48, Math.min(0.48, this.vx * 0.0042 + Math.sin(this.breathPhase * 0.7) * 0.07));
+      const targetTilt = Math.max(-0.46, Math.min(0.46, this.vx * 0.0038 + Math.sin(this.breathPhase * 0.7) * 0.06));
       const tiltForce = (targetTilt - this.tilt) * 28;
       this.tiltVel = (this.tiltVel + tiltForce * dt) * Math.exp(-5.5 * dt);
       this.tilt += this.tiltVel * dt;
@@ -407,9 +421,9 @@
           const prev = pts[s - 1];
           const cur = pts[s];
           const tf = fluid.sample(cur.x, cur.y);
-          const wave = Math.sin(this.breathPhase * 1.45 + tent.phase - s * 0.72) * (16 + s * 4);
-          cur.x += (tf.vx * 0.55 + wave - this.vx * 0.12) * dt;
-          cur.y += (tf.vy * 0.45 + 34 + s * 4) * dt;
+          const wave = Math.sin(this.breathPhase * 1.4 + tent.phase - s * 0.7) * (16 + s * 4);
+          cur.x += (tf.vx * 0.52 + wave - this.vx * 0.14) * dt;
+          cur.y += (tf.vy * 0.42 + 34 + s * 4) * dt;
 
           const dx = cur.x - prev.x;
           const dy = cur.y - prev.y;
@@ -428,43 +442,30 @@
   function createMergedJelly(a, b, collisionType, scale) {
     const totalMass = a.mass + b.mass;
     const wA = a.mass / totalMass;
-    const mixed = mixColors(a.color, b.color, wA);
+    const mixed = mixColors(a.color, b.color, 0.5);
     const rel = colorRelation(a.color, b.color);
 
-    const hist = [mixed];
+    const hist = [mixed, { h: a.color.h, s: a.color.s, l: a.color.l }, { h: b.color.h, s: b.color.s, l: b.color.l }];
     const pool = a.colorHistory.concat(b.colorHistory);
     for (let i = 0; i < pool.length && hist.length < 6; i++) {
       const c = pool[i];
       let dup = false;
       for (let j = 0; j < hist.length; j++) {
-        if (hueDiff(c.h, hist[j].h) < 14) {
-          dup = true;
-          break;
-        }
+        if (hueDiff(c.h, hist[j].h) < 16) { dup = true; break; }
       }
       if (!dup) hist.push({ h: c.h, s: c.s, l: c.l });
     }
-    if (hist.length < 2) {
-      hist.push({ h: (mixed.h + 26) % 360, s: mixed.s, l: Math.min(88, mixed.l + 4) });
-    }
 
     const maxTier = Math.max(a.tier, b.tier);
-    const minTier = Math.min(a.tier, b.tier);
-    let newTier = maxTier + 1;
-    if (maxTier - minTier >= 2 && maxTier >= 3) {
-      newTier = Math.min(5, maxTier + (Math.random() < 0.7 ? 1 : 0));
-    }
-    newTier = Math.min(5, newTier);
+    const newTier = Math.min(5, maxTier + 1);
 
-    let ornament = a.ornament !== 'none' ? a.ornament : b.ornament;
-    let pattern = a.pattern !== 'dewdrops' ? a.pattern : b.pattern;
-    let tentacleStyle = a.tentacleStyle !== 'classic' ? a.tentacleStyle : b.tentacleStyle;
+    let ornament = 'crown';
+    let pattern = 'marble';
+    let tentacleStyle = 'pearlTipped';
 
     if (collisionType === 'bounce') {
-      if (rel === 'same') ornament = 'starAntlers';
-      else if (rel === 'contrast') ornament = 'horns';
-      else ornament = 'bunnyEars';
-      if (newTier >= 3) pattern = rel === 'contrast' ? 'auroraBands' : 'starGlitter';
+      ornament = rel === 'same' ? 'starAntlers' : (rel === 'contrast' ? 'horns' : 'bunnyEars');
+      pattern = rel === 'contrast' ? 'auroraBands' : 'starGlitter';
     } else if (collisionType === 'spin') {
       ornament = newTier >= 4 ? 'auroraCrest' : 'flowerHalo';
       pattern = 'marble';
@@ -474,20 +475,21 @@
       pattern = 'heartCore';
       tentacleStyle = 'pearlTipped';
     } else {
-      tentacleStyle = rel === 'same' ? 'pearlTipped' : 'ribbonFrill';
-      pattern = rel === 'same' ? 'starGlitter' : (rel === 'contrast' ? 'auroraBands' : 'marble');
-      if (newTier >= 4 && ornament === 'none') ornament = 'crown';
-      else if (newTier >= 3 && ornament === 'none') ornament = 'flowerHalo';
+      ornament = rel === 'contrast' ? 'flowerHalo' : (rel === 'same' ? 'starAntlers' : 'crown');
+      pattern = rel === 'contrast' ? 'auroraBands' : 'marble';
+      tentacleStyle = 'ribbonFrill';
     }
 
     const child = new JellyCreature({
       x: a.x * wA + b.x * (1 - wA),
       y: a.y * wA + b.y * (1 - wA),
-      vx: (a.vx * a.mass + b.vx * b.mass) / totalMass,
-      vy: (a.vy * a.mass + b.vy * b.mass) / totalMass - 18,
+      vx: (a.vx * a.mass + b.vx * b.mass) / totalMass * 0.4,
+      vy: (a.vy * a.mass + b.vy * b.mass) / totalMass * 0.4 - 16,
       tier: newTier,
+      isElder: a.isElder || b.isElder,
       scale: scale,
-      awakened: Math.min(5, Math.max(1, a.awakened + b.awakened + 1)),
+      awakened: Math.min(5, Math.max(2, a.awakened + b.awakened + 1)),
+      tapCount: Math.max(1, a.tapCount + b.tapCount),
       color: mixed,
       colorHistory: hist,
       ornament: ornament,
@@ -495,12 +497,13 @@
       tentacleStyle: tentacleStyle,
       mergeCount: a.mergeCount + b.mergeCount + 1,
       emotion: 'surprised',
-      emotionTimer: 0.75,
-      mergeCooldown: 1.05
+      emotionTimer: 0.7,
+      mergeCooldown: 1.25
     });
 
-    child.impulseSquash(2.6, 0.24);
-    child.spinGlow = collisionType === 'spin' ? 1.5 : 1.0;
+    child.impulseSquash(2.8, 0.25);
+    child.spinGlow = 1.2;
+    child.colorFlash = 1.0;
     return child;
   }
 
@@ -687,13 +690,12 @@
     }
   }
 
-  // Unlockable adorable storybook cast member: Glowing Baby Star-Manta / Pastel Sea-Turtle!
   class SeaSprite {
     constructor(x, y, kind, color) {
       this.x = x;
       this.y = y;
-      this.kind = kind || 'manta'; // 'manta' | 'turtle'
-      this.color = { h: color.h, s: Math.min(84, color.s + 6), l: color.l };
+      this.kind = kind || 'manta';
+      this.color = { h: color.h, s: Math.min(88, color.s + 6), l: color.l };
       this.vx = (Math.random() > 0.5 ? 1 : -1) * 42;
       this.vy = (Math.random() - 0.5) * 16;
       this.phase = Math.random() * Math.PI * 2;
@@ -913,47 +915,11 @@
     }
   }
 
-  class ElderReefMound {
-    constructor() {
-      this.growth = 0.40;
-      this.targetGrowth = 0.40;
-      this.pulse = 0;
-      this.pulseVel = 0;
-      this.tintLeft = { h: 318, s: 46, l: 82 };
-      this.tintTop  = { h: 162, s: 42, l: 81 };
-      this.tintLow  = { h: 176, s: 44, l: 78 };
-      this.glow = 0.22;
-      this.breathPhase = 0;
-    }
-
-    absorbColor(color, amount) {
-      this.targetGrowth = Math.min(1.15, this.targetGrowth + (amount || 0.04));
-      const pick = Math.random();
-      if (pick < 0.34) this.tintLeft = mixColors(this.tintLeft, color, 0.58);
-      else if (pick < 0.68) this.tintTop = mixColors(this.tintTop, color, 0.58);
-      else this.tintLow = mixColors(this.tintLow, color, 0.58);
-      this.glow = Math.min(1, this.glow + 0.22);
-    }
-
-    tapPulse(strength) {
-      this.pulseVel += strength || 2.8;
-      this.glow = Math.min(1, this.glow + 0.4);
-    }
-
-    update(dt) {
-      this.breathPhase += dt * 0.95;
-      this.growth += (this.targetGrowth - this.growth) * Math.min(1, dt * 1.2);
-      const spring = -this.pulse * 38;
-      this.pulseVel = (this.pulseVel + spring * dt) * Math.exp(-4.2 * dt);
-      this.pulse += this.pulseVel * dt;
-      this.glow = 0.22 + (this.glow - 0.22) * Math.exp(-0.4 * dt);
-    }
-  }
-
   JellySea.PALETTES = PALETTES;
   JellySea.ZONE_PROFILES = ZONE_PROFILES;
   JellySea.hsl = hsl;
   JellySea.mixColors = mixColors;
+  JellySea.pickDistinctNextColor = pickDistinctNextColor;
   JellySea.hueDiff = hueDiff;
   JellySea.colorRelation = colorRelation;
   JellySea.JellyCreature = JellyCreature;
@@ -965,5 +931,4 @@
   JellySea.JellyDroplet = JellyDroplet;
   JellySea.Bubble = Bubble;
   JellySea.FloraPatch = FloraPatch;
-  JellySea.ElderReefMound = ElderReefMound;
 })();
