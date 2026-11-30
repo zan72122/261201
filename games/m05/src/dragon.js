@@ -52,7 +52,13 @@
       this.emotion = emotion;
       this.emotionTimer = duration || 3.2;
       if (emotion === 'joy' || emotion === 'proud') {
-        this.wingTarget = 1.0;
+        this.wingTarget = 1.28;
+        this.blushExtra = 1.0;
+        this.headTiltTarget = -0.1;
+        this.isNapping = false;
+      } else if (emotion === 'surprised') {
+        this.wingTarget = 1.22;
+        this.headTiltTarget = -0.14;
         this.isNapping = false;
       } else if (emotion === 'pout') {
         this.wingTarget = 0.15;
@@ -64,10 +70,10 @@
         this.isNapping = false;
       } else if (emotion === 'curious') {
         this.headTiltTarget = 0.22;
-        this.wingTarget = 0.5;
+        this.wingTarget = 0.65;
         this.isNapping = false;
       } else if (emotion === 'purr') {
-        this.wingTarget = 0.65;
+        this.wingTarget = 0.72;
         this.blushExtra = 1.0;
         this.isNapping = false;
       } else if (emotion === 'sleepy') {
@@ -467,7 +473,10 @@
     }
 
     _drawWing(ctx, time, side, pal) {
-      const flap = Math.sin(time * (this.isCarried ? 14 : 2.8) + this.dna.seed) * (this.isCarried ? 0.22 : 0.05);
+      const excited = this.emotion === 'joy' || this.emotion === 'proud' || this.emotion === 'surprised';
+      const flapFreq = this.isCarried ? 14 : excited ? 9.5 : 2.8;
+      const flapAmp = this.isCarried ? 0.22 : excited ? 0.16 : 0.05;
+      const flap = Math.sin(time * flapFreq + this.dna.seed) * flapAmp;
       const spread = this.wingSpread;
       const wScale = (this.dna.wingScale || 1.0) * (side === -1 ? 0.72 : 0.92);
       const ws = this.isGuardian ? 'scalloped' : (this.dna.wingStyle || 'scalloped');
@@ -664,42 +673,48 @@
     _drawPatternMarkings(ctx, pal) {
       const pat = this.isGuardian ? 'speckles' : (this.dna.pattern || 'speckles');
       if (pat === 'speckles') {
-        // Storybook luminous scale-dots (like assets/m05.jpg!)
-        ctx.fillStyle = U.hexAlpha(pal.belly, 0.72);
-        const pts = [[-16, -36, 3.2], [-22, -26, 2.5], [-10, -24, 2.2], [-18, -16, 2.8], [-6, -42, 2.4]];
+        ctx.fillStyle = U.hexAlpha(pal.belly, 0.8);
+        const pts = [[-16, -42, 3.6], [-24, -30, 3.0], [-10, -26, 2.8], [-20, -16, 3.2], [-6, -48, 2.6]];
         for (let i = 0; i < pts.length; i++) {
           ctx.beginPath();
           ctx.arc(pts[i][0], pts[i][1], pts[i][2], 0, Math.PI * 2);
           ctx.fill();
         }
       } else if (pat === 'stars') {
-        U.drawSparkleStar(ctx, -16, -32, 6, pal.sparkle, 0.85, 0.2);
-        U.drawSparkleStar(ctx, -8, -18, 4.5, '#fffdf6', 0.8, 0.4);
+        U.drawSparkleStar(ctx, -16, -38, 9.5, '#fff6d0', 0.96, 0.2);
+        U.drawSparkleStar(ctx, -6, -20, 7.0, pal.sparkle, 0.92, 0.4);
+        U.drawSparkleStar(ctx, -23, -22, 5.5, '#fffdf6', 0.9, 0.1);
       } else if (pat === 'polka') {
-        ctx.fillStyle = U.hexAlpha(pal.crest, 0.55);
-        [[-16, -36, 5], [-8, -22, 4.2], [-22, -20, 4.5]].forEach(([x, y, r]) => {
+        ctx.fillStyle = U.hexAlpha(pal.ink, 0.28);
+        [[-18, -42, 6.2], [-8, -26, 5.5], [-24, -22, 5.8], [-14, -12, 4.8]].forEach(([x, y, r]) => {
           ctx.beginPath();
           ctx.arc(x, y, r, 0, Math.PI * 2);
           ctx.fill();
         });
       } else if (pat === 'stripes') {
-        ctx.strokeStyle = U.hexAlpha(pal.crest, 0.58);
-        ctx.lineWidth = 3.5;
+        ctx.strokeStyle = U.hexAlpha(pal.ink, 0.34);
+        ctx.lineWidth = 4.6;
         ctx.lineCap = 'round';
-        for (let i = 0; i < 3; i++) {
+        for (let i = 0; i < 4; i++) {
           ctx.beginPath();
-          ctx.moveTo(-28, -38 + i * 10);
-          ctx.quadraticCurveTo(-16, -34 + i * 10, -8, -38 + i * 10);
+          ctx.moveTo(-30, -48 + i * 10.5);
+          ctx.quadraticCurveTo(-17, -43 + i * 10.5, -6, -48 + i * 10.5);
           ctx.stroke();
         }
       } else if (pat === 'petals' || pat === 'hearts') {
-        ctx.fillStyle = U.hexAlpha(pal.cheek, 0.55);
-        ctx.beginPath();
-        ctx.arc(-16, -30, 4.5, 0, Math.PI * 2);
-        ctx.arc(-10, -30, 4.5, 0, Math.PI * 2);
-        ctx.lineTo(-13, -22);
-        ctx.closePath();
-        ctx.fill();
+        ctx.fillStyle = U.hexAlpha(pal.cheek, 0.82);
+        [[-16, -34, 1.0], [-8, -19, 0.78]].forEach(([hx, hy, hs]) => {
+          ctx.save();
+          ctx.translate(hx, hy);
+          ctx.scale(hs, hs);
+          ctx.beginPath();
+          ctx.arc(-3.5, 0, 4.6, 0, Math.PI * 2);
+          ctx.arc(3.5, 0, 4.6, 0, Math.PI * 2);
+          ctx.lineTo(0, 9.5);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        });
       }
     }
 
@@ -897,7 +912,7 @@
       }
 
       // Open glossy storybook eye (matching m05.jpg!)
-      const r = this.emotion === 'curious' ? 11.8 : 10.6;
+      const r = this.emotion === 'surprised' ? 13.4 : this.emotion === 'curious' ? 12.0 : 10.8;
       const gx = this.gazeX * this.facing * 0.55;
       const gy = this.gazeY * 0.45;
 
@@ -917,14 +932,19 @@
       ig.addColorStop(1, '#141c2c');
       ctx.fillStyle = ig;
       ctx.beginPath();
-      ctx.arc(ex + gx, ey + gy, r * 0.82, 0, Math.PI * 2);
+      ctx.arc(ex + gx, ey + gy, r * (this.emotion === 'surprised' ? 0.74 : 0.82), 0, Math.PI * 2);
       ctx.fill();
 
-      // Crisp dual specular catchlights
+      // Crisp dual specular catchlights (+ twinkling star glint when surprised or joyful!)
+      if (this.emotion === 'surprised' || this.emotion === 'joy' || this.emotion === 'proud') {
+        U.drawSparkleStar(ctx, ex + gx - 2.6, ey + gy - 2.8, r * 0.42, '#fffdf4', 0.98, 0);
+      } else {
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(ex + gx - 3.2, ey + gy - 3.4, r * 0.31, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(ex + gx - 3.2, ey + gy - 3.4, r * 0.31, 0, Math.PI * 2);
-      ctx.fill();
       ctx.beginPath();
       ctx.arc(ex + gx + 3.2, ey + gy + 2.8, r * 0.14, 0, Math.PI * 2);
       ctx.fill();
@@ -939,19 +959,20 @@
 
       // Expressive Eyebrow!
       ctx.strokeStyle = pal.ink;
-      ctx.lineWidth = 2.0;
+      ctx.lineWidth = 2.1;
       ctx.lineCap = 'round';
       ctx.beginPath();
       if (this.emotion === 'pout') {
-        // Cute furrowed grumpy brow
         ctx.moveTo(ex - 9, ey - r - 4);
         ctx.lineTo(ex + 9, ey - r + 1);
       } else if (this.emotion === 'shy' || this.emotion === 'worried') {
-        // Gentle upturned worried brow
         ctx.moveTo(ex - 9, ey - r + 1);
         ctx.lineTo(ex + 8, ey - r - 5);
+      } else if (this.emotion === 'surprised') {
+        // High arched surprised eyebrow!
+        ctx.moveTo(ex - 9, ey - r - 4);
+        ctx.quadraticCurveTo(ex, ey - r - 12, ex + 10, ey - r - 4);
       } else {
-        // Soft curved happy brow
         ctx.moveTo(ex - 8, ey - r - 3);
         ctx.quadraticCurveTo(ex, ey - r - 7, ex + 9, ey - r - 2);
       }
@@ -964,35 +985,38 @@
       ctx.lineCap = 'round';
 
       if (this.emotion === 'pout') {
-        // Cute little wavy pouty mouth!
         ctx.beginPath();
         ctx.moveTo(22, 13);
         ctx.quadraticCurveTo(30, 9, 39, 13);
         ctx.stroke();
       } else if (this.emotion === 'shy' || this.emotion === 'worried') {
-        // Tiny gentle 'o' or soft downturned worry line
         ctx.beginPath();
         ctx.moveTo(24, 13);
         ctx.quadraticCurveTo(32, 10.5, 38, 12.5);
         ctx.stroke();
-      } else if (this.emotion === 'joy' || this.emotion === 'proud') {
-        // Open joyful happy smile with rosy inner mouth!
+      } else if (this.emotion === 'surprised') {
+        // Big adorable open 'O' gasp of delight/surprise!
         ctx.beginPath();
-        ctx.moveTo(20, 10);
-        ctx.quadraticCurveTo(34, 15, 43, 8);
-        ctx.quadraticCurveTo(34, 21, 20, 10);
-        ctx.fillStyle = '#d97f8a';
+        ctx.ellipse(34, 12, 6.2, 7.6, 0, 0, Math.PI * 2);
+        ctx.fillStyle = '#e07a88';
+        ctx.fill();
+        ctx.stroke();
+      } else if (this.emotion === 'joy' || this.emotion === 'proud') {
+        // Huge beaming open happy smile with rosy mouth!
+        ctx.beginPath();
+        ctx.moveTo(18, 9);
+        ctx.quadraticCurveTo(35, 16, 46, 7);
+        ctx.quadraticCurveTo(35, 25, 18, 9);
+        ctx.fillStyle = '#df7988';
         ctx.fill();
         ctx.stroke();
       } else if (this.emotion === 'curious') {
-        // Cute little surprised 'o'
         ctx.beginPath();
-        ctx.ellipse(34, 11, 4.2, 4.8, 0, 0, Math.PI * 2);
+        ctx.ellipse(34, 11, 4.4, 5.2, 0, 0, Math.PI * 2);
         ctx.fillStyle = '#d98590';
         ctx.fill();
         ctx.stroke();
       } else {
-        // Gentle warm storybook smile matching m05.jpg!
         ctx.beginPath();
         ctx.moveTo(20, 10);
         ctx.quadraticCurveTo(33, 15.5, 43, 8.5);
@@ -1002,7 +1026,6 @@
 
     _drawEmotionOverlay(ctx, time, pal) {
       if (this.emotion === 'pout') {
-        // Adorable tiny white comic puff-cloud by cheek
         const pulse = 0.85 + Math.sin(time * 9) * 0.15;
         ctx.save();
         ctx.translate(48, -10);
@@ -1014,8 +1037,50 @@
         ctx.arc(6, 4, 4.8, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
+      } else if (this.emotion === 'surprised') {
+        // Pure visual golden surprise sunburst rays around crown (NO text!)
+        const pop = 0.88 + Math.sin(time * 14) * 0.14;
+        ctx.save();
+        ctx.translate(18, -124);
+        ctx.scale(pop, pop);
+        ctx.strokeStyle = '#fff0a8';
+        ctx.lineWidth = 3.0;
+        ctx.lineCap = 'round';
+        const rays = [[-16, -6, -24, -18], [0, -10, 0, -24], [16, -6, 24, -18]];
+        for (let i = 0; i < rays.length; i++) {
+          ctx.beginPath();
+          ctx.moveTo(rays[i][0], rays[i][1]);
+          ctx.lineTo(rays[i][2], rays[i][3]);
+          ctx.stroke();
+        }
+        U.drawSparkleStar(ctx, 26, -10, 8.5, '#fff4b8', 0.95, time * 2);
+        ctx.restore();
+      } else if (this.emotion === 'joy' || this.emotion === 'proud') {
+        // Overflowing joyful pastel hearts + sparkling stars above head!
+        const lift = Math.sin(time * 5.2) * 5;
+        ctx.save();
+        ctx.translate(16, -126 + lift);
+        // Heart 1
+        ctx.fillStyle = U.hexAlpha('#f48ca4', 0.92);
+        ctx.beginPath();
+        ctx.moveTo(0, 6);
+        ctx.bezierCurveTo(-11, -3, -9, -13, 0, -5);
+        ctx.bezierCurveTo(9, -13, 11, -3, 0, 6);
+        ctx.fill();
+        // Heart 2 (smaller, dancing beside)
+        ctx.save();
+        ctx.translate(20, -10 - lift * 0.5);
+        ctx.scale(0.68, 0.68);
+        ctx.fillStyle = U.hexAlpha('#ffb3c6', 0.9);
+        ctx.beginPath();
+        ctx.moveTo(0, 6);
+        ctx.bezierCurveTo(-11, -3, -9, -13, 0, -5);
+        ctx.bezierCurveTo(9, -13, 11, -3, 0, 6);
+        ctx.fill();
+        ctx.restore();
+        U.drawSparkleStar(ctx, -18, -8, 8.5, '#fff3b8', 0.95, time * 1.5);
+        ctx.restore();
       } else if (this.isNapping || this.emotion === 'sleepy') {
-        // Dreamy floating golden sleep-bubble (NO text 'Z'!)
         const rise = (time * 16 + this.dna.seed) % 34;
         const alpha = 1 - rise / 34;
         ctx.save();
@@ -1027,11 +1092,10 @@
         ctx.stroke();
         ctx.restore();
       } else if (this.emotion === 'purr') {
-        // Floating tiny pastel heart glow above head!
         const lift = Math.sin(time * 4) * 4;
         ctx.save();
-        ctx.translate(10, -112 + lift);
-        ctx.fillStyle = U.hexAlpha(pal.cheek, 0.85);
+        ctx.translate(10, -122 + lift);
+        ctx.fillStyle = U.hexAlpha(pal.cheek, 0.88);
         ctx.beginPath();
         ctx.moveTo(0, 5);
         ctx.bezierCurveTo(-10, -3, -8, -12, 0, -5);
