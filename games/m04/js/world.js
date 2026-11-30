@@ -39,13 +39,13 @@
 
     _createPaperTexture() {
       const c = document.createElement('canvas');
-      c.width = 256;
-      c.height = 256;
+      c.width = 128;
+      c.height = 128;
       const ctx = c.getContext('2d');
-      const img = ctx.createImageData(256, 256);
+      const img = ctx.createImageData(128, 128);
       const rand = U.mulberry32(90421);
       for (let i = 0; i < img.data.length; i += 4) {
-        const n = 236 + Math.floor((rand() - 0.5) * 34);
+        const n = 236 + Math.floor((rand() - 0.5) * 32);
         img.data[i] = n;
         img.data[i + 1] = n - 2;
         img.data[i + 2] = n - 7;
@@ -54,10 +54,10 @@
       ctx.putImageData(img, 0, 0);
       ctx.strokeStyle = 'rgba(115, 95, 70, 0.07)';
       ctx.lineWidth = 1;
-      for (let i = 0; i < 130; i++) {
-        const x = rand() * 256;
-        const y = rand() * 256;
-        const len = 10 + rand() * 30;
+      for (let i = 0; i < 45; i++) {
+        const x = rand() * 128;
+        const y = rand() * 128;
+        const len = 8 + rand() * 20;
         const ang = rand() * Math.PI * 2;
         ctx.beginPath();
         ctx.moveTo(x, y);
@@ -852,49 +852,65 @@
       return list;
     }
 
+    // Allow planting a brand-new plot directly on open meadow grass too!
+    createCustomLawnPlot(x, y) {
+      const H = this.H;
+      const W = this.W;
+      const depth = U.clamp((y - H * 0.34) / (H * 0.60), 0, 1);
+      const depthScale = U.lerp(0.72, 1.15, depth) * Math.min(W / 1280, H / 800);
+      const plot = {
+        id: this.plots.length + 1000,
+        furrowIndex: -1,
+        isLawnPlot: true,
+        t: 0.5,
+        x,
+        y,
+        radius: 28 * depthScale,
+        depthScale,
+        moisture: 0.10,
+        wetVisual: 0.06,
+        plant: null
+      };
+      this.plots.push(plot);
+      return plot;
+    }
+
     addWaterAt(x, y, amount) {
-      const onSoil = this.isPointOnFurrow(x, y, 1.2);
-      if (onSoil) {
-        let merged = false;
-        for (let i = 0; i < this.wetPatches.length; i++) {
-          const wp = this.wetPatches[i];
-          if (U.dist(x, y, wp.x, wp.y) < wp.targetR * 0.85) {
-            wp.targetR = Math.min(wp.maxR, wp.targetR + amount * 18);
-            wp.wetness = Math.min(1.6, wp.wetness + amount * 0.72);
-            wp.puddle = Math.min(1.0, wp.puddle + amount * 0.45);
-            merged = true;
-            break;
-          }
+      const onSoil = this.isPointOnFurrow(x, y, 1.25);
+      // Merge or create lasting dark wet-soil patch (persists for several minutes!)
+      let merged = false;
+      for (let i = 0; i < this.wetPatches.length; i++) {
+        const wp = this.wetPatches[i];
+        if (U.dist(x, y, wp.x, wp.y) < wp.targetR * 0.85) {
+          wp.targetR = Math.min(wp.maxR, wp.targetR + amount * 20);
+          wp.wetness = Math.min(1.8, wp.wetness + amount * 0.85);
+          wp.puddle = Math.min(1.0, wp.puddle + amount * 0.5);
+          merged = true;
+          break;
         }
-        if (!merged && this.wetPatches.length < 75) {
-          this.wetPatches.push({
-            x,
-            y,
-            r: 6,
-            targetR: 22 + amount * 18,
-            maxR: 62 * (this.H / 800),
-            wetness: Math.min(1.4, 0.72 + amount * 0.6),
-            puddle: amount > 0.12 ? 0.55 : 0.24,
-            rot: -0.35 + (Math.random() - 0.5) * 0.2
-          });
-        }
-      } else if (this.grassDewPatches.length < 40) {
-        this.grassDewPatches.push({
+      }
+      if (!merged && this.wetPatches.length < 95) {
+        this.wetPatches.push({
           x,
           y,
-          r: 14 + amount * 14,
-          life: 7.5
+          onSoil,
+          r: 8,
+          targetR: 26 + amount * 20,
+          maxR: 68 * (this.H / 800),
+          wetness: Math.min(1.6, 0.88 + amount * 0.65),
+          puddle: amount > 0.10 ? 0.62 : 0.28,
+          rot: -0.35 + (Math.random() - 0.5) * 0.2
         });
       }
 
-      const reach = 105 * (this.H / 800);
+      const reach = 112 * (this.H / 800);
       for (let i = 0; i < this.plots.length; i++) {
         const p = this.plots[i];
         const d = U.dist(x, y, p.x, p.y);
         if (d < reach) {
           const falloff = 1 - d / reach;
-          const add = amount * falloff * 1.22;
-          p.moisture = U.clamp(p.moisture + add, 0, 2.0);
+          const add = amount * falloff * 1.35;
+          p.moisture = U.clamp(p.moisture + add, 0, 2.2);
           if (p.plant) {
             p.plant.receiveWater(add);
           }
@@ -1009,12 +1025,12 @@
         }
       }
 
-      // Wet soil stains linger deeply and visibly (~55s evaporation) so watering trace is unmistakable!
+      // Wet soil stains linger deeply and visibly for SEVERAL MINUTES (~4+ minutes!) so watering traces last!
       for (let i = this.wetPatches.length - 1; i >= 0; i--) {
         const wp = this.wetPatches[i];
-        wp.r += (wp.targetR - wp.r) * Math.min(1, dt * 2.2);
-        wp.puddle = Math.max(0, wp.puddle - dt * 0.045);
-        wp.wetness -= dt * 0.011;
+        wp.r += (wp.targetR - wp.r) * Math.min(1, dt * 2.4);
+        wp.puddle = Math.max(0.08, wp.puddle - dt * 0.008);
+        wp.wetness -= dt * 0.0032;
         if (wp.wetness <= 0.02) {
           this.wetPatches.splice(i, 1);
         }
@@ -1027,8 +1043,8 @@
 
       for (let i = 0; i < this.plots.length; i++) {
         const p = this.plots[i];
-        p.moisture = Math.max(0.06, p.moisture - dt * 0.0065);
-        p.wetVisual += (p.moisture - p.wetVisual) * Math.min(1, dt * 2.8);
+        p.moisture = Math.max(0.06, p.moisture - dt * 0.0022);
+        p.wetVisual += (p.moisture - p.wetVisual) * Math.min(1, dt * 3.0);
       }
 
       for (let i = this.soilCrumbs.length - 1; i >= 0; i--) {
@@ -1236,18 +1252,48 @@
     }
 
     _drawWetSoil(ctx) {
-      if (this.grassDewPatches.length > 0) {
-        ctx.save();
-        for (let i = 0; i < this.grassDewPatches.length; i++) {
-          const gp = this.grassDewPatches[i];
-          const a = U.clamp(gp.life * 0.045, 0, 0.24);
-          ctx.fillStyle = `rgba(176, 232, 255, ${a.toFixed(3)})`;
+      // 1. Custom lawn plots (dug little round earth mounds when player plants seeds on meadow grass!)
+      ctx.save();
+      for (let i = 0; i < this.plots.length; i++) {
+        const p = this.plots[i];
+        if (!p.isLawnPlot) continue;
+        const r = p.radius;
+        ctx.fillStyle = p.wetVisual > 0.25 ? '#311a0c' : '#76543a';
+        ctx.strokeStyle = 'rgba(54, 34, 20, 0.55)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y, r * 1.15, r * 0.55, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        if (p.wetVisual > 0.25) {
+          ctx.fillStyle = `rgba(196, 236, 255, ${Math.min(0.45, (p.wetVisual - 0.25) * 0.45).toFixed(2)})`;
           ctx.beginPath();
-          ctx.ellipse(gp.x, gp.y, gp.r, gp.r * 0.5, -0.25, 0, Math.PI * 2);
+          ctx.ellipse(p.x - r * 0.15, p.y - r * 0.08, r * 0.48, r * 0.18, 0, 0, Math.PI * 2);
           ctx.fill();
         }
-        ctx.restore();
       }
+
+      // Lush dewy dark-green sheen where water fell on open meadow grass (stays visibly moist!)
+      for (let i = 0; i < this.wetPatches.length; i++) {
+        const wp = this.wetPatches[i];
+        if (wp.onSoil) continue;
+        const a = U.clamp(wp.wetness * 0.34, 0, 0.42);
+        const g = ctx.createRadialGradient(wp.x, wp.y, wp.r * 0.1, wp.x, wp.y, wp.r);
+        g.addColorStop(0, `rgba(42, 82, 34, ${a.toFixed(3)})`);
+        g.addColorStop(0.7, `rgba(54, 98, 44, ${(a * 0.6).toFixed(3)})`);
+        g.addColorStop(1, 'rgba(54, 98, 44, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.ellipse(wp.x, wp.y, wp.r * 1.15, wp.r * 0.62, wp.rot, 0, Math.PI * 2);
+        ctx.fill();
+        if (wp.puddle > 0.1) {
+          ctx.fillStyle = `rgba(196, 236, 255, ${(wp.puddle * 0.36).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.ellipse(wp.x - wp.r * 0.08, wp.y - wp.r * 0.04, wp.r * 0.42, wp.r * 0.18, wp.rot, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
 
       if (this.furrowPaths.length === 0) return;
       ctx.save();
@@ -1257,44 +1303,54 @@
       }
       ctx.clip(combined);
 
+      // Subtle inviting tilled-soil spots on empty furrow plots so 5yo sees wide-open planting beds!
+      for (let i = 0; i < this.plots.length; i++) {
+        const p = this.plots[i];
+        if (p.isLawnPlot || p.plant) continue;
+        ctx.fillStyle = 'rgba(56, 36, 22, 0.22)';
+        ctx.beginPath();
+        ctx.ellipse(p.x, p.y, p.radius * 0.56, p.radius * 0.26, -0.35, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
       // Strong, unmistakable deep wet espresso darkening on watered plots!
       for (let i = 0; i < this.plots.length; i++) {
         const p = this.plots[i];
-        if (p.wetVisual <= 0.14) continue;
-        const a = U.clamp((p.wetVisual - 0.14) * 0.72, 0, 0.78);
-        const r = p.radius * (1.0 + p.wetVisual * 0.36);
+        if (p.isLawnPlot || p.wetVisual <= 0.14) continue;
+        const a = U.clamp((p.wetVisual - 0.14) * 0.78, 0, 0.84);
+        const r = p.radius * (1.05 + p.wetVisual * 0.38);
         const g = ctx.createRadialGradient(p.x, p.y, r * 0.1, p.x, p.y, r);
-        g.addColorStop(0, `rgba(22, 10, 4, ${a.toFixed(3)})`);
-        g.addColorStop(0.68, `rgba(34, 17, 7, ${(a * 0.72).toFixed(3)})`);
-        g.addColorStop(1, 'rgba(34, 17, 7, 0)');
+        g.addColorStop(0, `rgba(18, 8, 3, ${a.toFixed(3)})`);
+        g.addColorStop(0.68, `rgba(30, 14, 6, ${(a * 0.75).toFixed(3)})`);
+        g.addColorStop(1, 'rgba(30, 14, 6, 0)');
         ctx.fillStyle = g;
         ctx.beginPath();
-        ctx.ellipse(p.x, p.y, r * 1.35, r * 0.76, -0.35, 0, Math.PI * 2);
+        ctx.ellipse(p.x, p.y, r * 1.38, r * 0.78, -0.35, 0, Math.PI * 2);
         ctx.fill();
       }
 
       // Dynamic spreading dark wet soak pools + glistening sky-blue water sheen!
       for (let i = 0; i < this.wetPatches.length; i++) {
         const wp = this.wetPatches[i];
-        const a = U.clamp(wp.wetness * 0.65, 0, 0.78);
+        if (!wp.onSoil) continue;
+        const a = U.clamp(wp.wetness * 0.70, 0, 0.84);
         const g = ctx.createRadialGradient(wp.x, wp.y, wp.r * 0.15, wp.x, wp.y, wp.r);
-        g.addColorStop(0, `rgba(20, 9, 3, ${a.toFixed(3)})`);
-        g.addColorStop(0.65, `rgba(32, 16, 7, ${(a * 0.72).toFixed(3)})`);
-        g.addColorStop(1, 'rgba(32, 16, 7, 0)');
+        g.addColorStop(0, `rgba(16, 7, 2, ${a.toFixed(3)})`);
+        g.addColorStop(0.65, `rgba(28, 13, 5, ${(a * 0.75).toFixed(3)})`);
+        g.addColorStop(1, 'rgba(28, 13, 5, 0)');
         ctx.fillStyle = g;
         ctx.beginPath();
-        ctx.ellipse(wp.x, wp.y, wp.r * 1.28, wp.r * 0.70, wp.rot, 0, Math.PI * 2);
+        ctx.ellipse(wp.x, wp.y, wp.r * 1.3, wp.r * 0.72, wp.rot, 0, Math.PI * 2);
         ctx.fill();
 
         if (wp.puddle > 0.06) {
-          ctx.fillStyle = `rgba(202, 238, 255, ${(wp.puddle * 0.48).toFixed(3)})`;
+          ctx.fillStyle = `rgba(202, 238, 255, ${(wp.puddle * 0.52).toFixed(3)})`;
           ctx.beginPath();
-          ctx.ellipse(wp.x - wp.r * 0.1, wp.y - wp.r * 0.05, wp.r * 0.48, wp.r * 0.20, wp.rot, 0, Math.PI * 2);
+          ctx.ellipse(wp.x - wp.r * 0.1, wp.y - wp.r * 0.05, wp.r * 0.50, wp.r * 0.22, wp.rot, 0, Math.PI * 2);
           ctx.fill();
-          // Tiny wet glint star
-          ctx.fillStyle = `rgba(255, 255, 255, ${(wp.puddle * 0.75).toFixed(2)})`;
+          ctx.fillStyle = `rgba(255, 255, 255, ${(wp.puddle * 0.82).toFixed(2)})`;
           ctx.beginPath();
-          ctx.arc(wp.x - wp.r * 0.16, wp.y - wp.r * 0.08, 2.2, 0, Math.PI * 2);
+          ctx.arc(wp.x - wp.r * 0.16, wp.y - wp.r * 0.08, 2.5, 0, Math.PI * 2);
           ctx.fill();
         }
       }
