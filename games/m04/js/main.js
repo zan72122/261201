@@ -386,6 +386,18 @@
           bloomCount: blooms.length,
           speciesBloomed: Array.from(speciesSet),
           waterTiers: tiers,
+          plantDetails: plants.slice(0, 8).map((p) => ({
+            id: p.plot.id,
+            x: Math.round(p.x),
+            y: Math.round(p.y),
+            species: p.species,
+            waterTier: p.waterTier,
+            sizeMultiplier: Number(p.sizeMultiplier.toFixed(2)),
+            stemStretch: Number(p.stemStretch.toFixed(2)),
+            companions: p.companionCount,
+            dewdrops: p.dewdrops.length + p.leafDewdrops.length,
+            moisture: Number(p.plot.moisture.toFixed(2))
+          })),
           hybridCount: flowerMgr.getHybridCount(),
           beeSpawnedPlants: plants.filter((p) => p.fromBee).length,
           floatingSeedCount: flowerMgr.floatingSeeds.length,
