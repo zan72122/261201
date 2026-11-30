@@ -12,7 +12,7 @@ html, body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background-color: #d9e7dc;
+  background: linear-gradient(180deg, #9ec7e0 0%, #e4ecd8 30%, #b8d084 36%, #7f9f52 100%);
   touch-action: none;
   overscroll-behavior: none;
 }
