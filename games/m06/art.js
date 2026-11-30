@@ -1770,28 +1770,70 @@
 
   function drawCustomer(ctx, cust, t, lookTarget) {
     if (!cust || cust.alpha <= 0.01) return;
-    const pal = CUSTOMER_PALETTES[cust.species] || CUSTOMER_PALETTES.fox;
+    const pal = CUSTOMER_PALETTES[cust.species] || CUSTOMER_PALETTES.kitten;
+    const isCat = cust.species === 'kitten';
     ctx.save();
     ctx.globalAlpha = cust.alpha;
 
     const emo = cust.emotion; // worried, curious, startled, excited, overjoyed
     let bounceY = Math.sin(t * 2.5) * 2.5;
     let bodyTilt = 0;
+    let shiverX = 0;
     if (emo === 'overjoyed') {
-      bounceY = -Math.abs(Math.sin(t * 9.5)) * 22;
-      bodyTilt = Math.sin(t * 9.5) * 0.09;
+      bounceY = -Math.abs(Math.sin(t * 10.5)) * 38;
+      bodyTilt = Math.sin(t * 10.5) * 0.14;
     } else if (emo === 'excited') {
-      bounceY = -Math.abs(Math.sin(t * 6.5)) * 10;
+      bounceY = -Math.abs(Math.sin(t * 7.5)) * 16;
+      bodyTilt = Math.sin(t * 7.5) * 0.06;
     } else if (emo === 'worried') {
-      bounceY = Math.sin(t * 1.8) * 1.5 + 5;
-      bodyTilt = -0.05;
+      bounceY = Math.sin(t * 2.2) * 1.8 + 8;
+      bodyTilt = -0.07;
+      shiverX = Math.sin(t * 14) * 1.2;
     } else if (emo === 'startled') {
-      bounceY = -8;
-      bodyTilt = 0.08;
+      bounceY = -12;
+      bodyTilt = 0.09;
     }
 
-    ctx.translate(cust.x, cust.y + bounceY);
+    ctx.translate(cust.x + shiverX, cust.y + bounceY);
+    ctx.scale(1.12, 1.12);
     ctx.rotate(bodyTilt);
+
+    // Joyful radiant sunburst behind customer when overjoyed!
+    if (emo === 'overjoyed') {
+      ctx.save();
+      const rg = ctx.createRadialGradient(0, -10, 18, 0, -10, 96);
+      rg.addColorStop(0, 'rgba(255, 240, 148, 0.72)');
+      rg.addColorStop(0.6, 'rgba(255, 206, 128, 0.28)');
+      rg.addColorStop(1, 'rgba(255, 206, 128, 0)');
+      ctx.fillStyle = rg;
+      ctx.beginPath(); ctx.arc(0, -10, 96, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+
+    // Expressive curved Cat/Animal Tail swishing happily or drooping when worried!
+    if (isCat || cust.species === 'fox' || cust.species === 'squirrel') {
+      ctx.save();
+      ctx.translate(34, 62);
+      const tailWag = emo === 'overjoyed'
+        ? Math.sin(t * 15) * 0.55 - 0.5
+        : emo === 'excited'
+        ? Math.sin(t * 9) * 0.35 - 0.25
+        : emo === 'worried'
+        ? 0.45 + Math.sin(t * 2) * 0.06
+        : Math.sin(t * 3.5) * 0.2;
+      ctx.rotate(tailWag);
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 14;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.bezierCurveTo(28, -10, 38, -42, 20, -56);
+      ctx.stroke();
+      ctx.strokeStyle = pal.fur;
+      ctx.lineWidth = 9.5;
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // Body & cozy sweater/scarf
     ctx.beginPath();
@@ -1817,12 +1859,12 @@
     ctx.fill();
     inkOutline(ctx, 1.8);
 
-    // Ears (react expressively to emotions — droop when worried, perk when happy!)
-    const earDroop = emo === 'worried' ? 0.38 : emo === 'overjoyed' ? -0.2 : emo === 'startled' ? -0.35 : 0;
+    // Ears (dramatic droop when worried -> perked wide when joyful!)
+    const earDroop = emo === 'worried' ? 0.56 : emo === 'overjoyed' ? -0.26 : emo === 'excited' ? -0.15 : emo === 'startled' ? -0.35 : 0;
     for (const side of [-1, 1]) {
       ctx.save();
       ctx.translate(side * 24, -34);
-      ctx.rotate(side * (earDroop + Math.sin(t * 3 + side) * 0.05));
+      ctx.rotate(side * (earDroop + Math.sin(t * (emo === 'overjoyed' ? 10 : 3) + side) * 0.06));
       if (pal.ears === 'long') {
         ctx.beginPath();
         ctx.ellipse(side * 4, -24, 12, 34, side * 0.12, 0, Math.PI * 2);
@@ -1842,16 +1884,16 @@
         ctx.arc(side * 4, -6, 8, 0, Math.PI * 2);
         ctx.fillStyle = pal.inner; ctx.fill();
       } else {
-        // Pointy fox/cat/squirrel ears (symmetric & plush!)
+        // Pointy cat/fox/squirrel ears (symmetric & plush!)
         ctx.beginPath();
         ctx.moveTo(-side * 12, 8);
-        ctx.quadraticCurveTo(side * 4, -34, side * 14, -26);
+        ctx.quadraticCurveTo(side * 4, -36, side * 14, -28);
         ctx.quadraticCurveTo(side * 22, -4, side * 14, 14);
         ctx.closePath();
         ctx.fillStyle = pal.fur; ctx.fill(); inkOutline(ctx, 2.2);
         ctx.beginPath();
         ctx.moveTo(-side * 5, 5);
-        ctx.lineTo(side * 10, -17);
+        ctx.lineTo(side * 10, -18);
         ctx.lineTo(side * 10, 9);
         ctx.closePath();
         ctx.fillStyle = pal.inner; ctx.fill();
@@ -1866,11 +1908,35 @@
     ctx.fill();
     inkOutline(ctx, 2.4);
 
+    // Cute tabby cat forehead stripes & whiskers!
+    if (isCat) {
+      ctx.strokeStyle = '#b97e38';
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-3, -47); ctx.lineTo(-3, -38);
+      ctx.moveTo(-12, -45); ctx.lineTo(-10, -37);
+      ctx.moveTo(6, -45); ctx.lineTo(4, -37);
+      ctx.stroke();
+    }
+
     // Cream cheek/muzzle area
     ctx.beginPath();
     ctx.ellipse(-3, -3, 28, 19, 0, 0, Math.PI * 2);
     ctx.fillStyle = pal.belly;
     ctx.fill();
+
+    if (isCat) {
+      // Cute cat whiskers
+      ctx.strokeStyle = 'rgba(72, 42, 22, 0.65)';
+      ctx.lineWidth = 1.6;
+      for (const s of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(-3 + s * 22, -6); ctx.lineTo(-3 + s * 40, -9);
+        ctx.moveTo(-3 + s * 23, -1); ctx.lineTo(-3 + s * 41, 1);
+        ctx.stroke();
+      }
+    }
 
     // Eyes tracking toy/tool
     let lx = -2, ly = 0;
@@ -1885,83 +1951,133 @@
     for (const side of [-1, 1]) {
       const ex = side * 15 - 3, ey = -18;
       if (emo === 'overjoyed') {
+        // Huge ecstatic curved smiling eyes!
         ctx.strokeStyle = INK;
-        ctx.lineWidth = 2.8;
+        ctx.lineWidth = 3.2;
         ctx.beginPath();
-        ctx.arc(ex, ey + 3, 7, Math.PI * 1.1, Math.PI * 1.9);
+        ctx.arc(ex, ey + 4, 8.5, Math.PI * 1.08, Math.PI * 1.92);
         ctx.stroke();
       } else {
         ctx.fillStyle = '#2d1b10';
         ctx.beginPath();
-        ctx.arc(ex + lx * 0.4, ey + ly * 0.4, emo === 'startled' ? 6.5 : 5.4, 0, Math.PI * 2);
+        ctx.arc(ex + lx * 0.4, ey + ly * 0.4, emo === 'excited' ? 6.6 : emo === 'startled' ? 6.5 : 5.6, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#fff';
         ctx.beginPath();
-        ctx.arc(ex + lx * 0.4 - 1.8, ey + ly * 0.4 - 2, 2.1, 0, Math.PI * 2);
+        ctx.arc(ex + lx * 0.4 - 1.9, ey + ly * 0.4 - 2.2, emo === 'excited' ? 2.6 : 2.1, 0, Math.PI * 2);
         ctx.fill();
-        // Sad puppy-eyed eyebrows (/ \) + glistening tiny tear drop!
+        if (emo === 'excited') {
+          // Sparkling extra star glint in eyes!
+          ctx.beginPath();
+          ctx.arc(ex + lx * 0.4 + 2, ey + ly * 0.4 + 2, 1.3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        // Big sad puppy/kitty-eyed brows (/ \) + shimmering teardrops when worried!
         if (emo === 'worried') {
           ctx.strokeStyle = INK;
-          ctx.lineWidth = 2;
+          ctx.lineWidth = 2.2;
           ctx.beginPath();
-          ctx.moveTo(ex - side * 7, ey - 13);
-          ctx.lineTo(ex + side * 6, ey - 8);
+          ctx.moveTo(ex - side * 8, ey - 13);
+          ctx.lineTo(ex + side * 6, ey - 7);
           ctx.stroke();
-          if (side === -1) {
-            ctx.fillStyle = 'rgba(130, 198, 236, 0.85)';
-            ctx.beginPath();
-            ctx.arc(ex - 5, ey + 7 + Math.sin(t * 3) * 1.5, 3, 0, Math.PI * 2);
-            ctx.fill();
-          }
+          // Rolling tear droplet on cheek
+          const tearFall = (t * 0.9 + (side > 0 ? 0.5 : 0)) % 1;
+          ctx.fillStyle = `rgba(120, 198, 242, ${0.95 - tearFall * 0.45})`;
+          ctx.beginPath();
+          ctx.arc(ex + side * 4, ey + 6 + tearFall * 10, 3.4, 0, Math.PI * 2);
+          ctx.fill();
         }
       }
     }
 
-    // Little nose & expressive mouth
-    ctx.fillStyle = '#3b2416';
+    // Little pink cat nose & BIG expressive mouth
+    ctx.fillStyle = isCat ? '#df7f82' : '#3b2416';
     ctx.beginPath();
     ctx.ellipse(-3, -9, 5, 3.6, 0, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    if (emo === 'worried') {
-      ctx.arc(-3, 2, 6, Math.PI * 1.18, Math.PI * 1.82);
-    } else if (emo === 'startled') {
-      ctx.arc(-3, -1, 4.5, 0, Math.PI * 2);
-    } else if (emo === 'overjoyed' || emo === 'excited') {
-      ctx.arc(-3, -4, 8, 0.12 * Math.PI, 0.88 * Math.PI);
+    ctx.lineWidth = 2.2;
+    if (emo === 'overjoyed') {
+      // Big joyful open D-smile!
+      ctx.fillStyle = '#e56f76';
+      ctx.beginPath();
+      ctx.arc(-3, -4, 11, 0.05 * Math.PI, 0.95 * Math.PI);
+      ctx.closePath();
+      ctx.fill();
+      inkOutline(ctx, 2.1);
     } else {
-      ctx.arc(-3, -5, 5.5, 0.2 * Math.PI, 0.8 * Math.PI);
+      ctx.beginPath();
+      if (emo === 'worried') {
+        ctx.arc(-3, 3, 7, Math.PI * 1.15, Math.PI * 1.85);
+      } else if (emo === 'startled') {
+        ctx.arc(-3, -1, 4.8, 0, Math.PI * 2);
+      } else if (emo === 'excited') {
+        ctx.arc(-3, -4, 9, 0.1 * Math.PI, 0.9 * Math.PI);
+      } else {
+        ctx.arc(-3, -5, 5.5, 0.2 * Math.PI, 0.8 * Math.PI);
+      }
+      ctx.stroke();
     }
-    ctx.stroke();
 
-    // Rosy cheeks
-    ctx.fillStyle = emo === 'overjoyed' ? 'rgba(238, 114, 108, 0.5)' : 'rgba(238, 130, 118, 0.28)';
+    // Warm rosy cheeks (glow bright when excited/overjoyed!)
+    ctx.fillStyle = emo === 'overjoyed' ? 'rgba(242, 102, 112, 0.62)' : emo === 'excited' ? 'rgba(238, 120, 116, 0.42)' : 'rgba(238, 130, 118, 0.26)';
     ctx.beginPath();
-    ctx.ellipse(-22, -7, 7, 4.5, 0, 0, Math.PI * 2);
-    ctx.ellipse(16, -7, 7, 4.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(-22, -6, 8, 5, 0, 0, Math.PI * 2);
+    ctx.ellipse(16, -6, 8, 5, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Expressive little paws (resting on workbench or raised cheering!)
-    const pawLift = emo === 'overjoyed' ? -36 - Math.sin(t * 14) * 8 : emo === 'excited' ? -18 : emo === 'startled' ? -24 : 0;
+    // Expressive paws (clasped anxiously near mouth when worried, waving high when overjoyed!)
+    const pawLift = emo === 'overjoyed'
+      ? -44 - Math.sin(t * 16) * 11
+      : emo === 'excited'
+      ? -24 - Math.sin(t * 10) * 5
+      : emo === 'worried'
+      ? -18
+      : emo === 'startled'
+      ? -26
+      : 0;
+    const pawInward = emo === 'worried' ? 14 : 0;
     for (const side of [-1, 1]) {
       ctx.save();
-      ctx.translate(side * 28 - 6, 36 + pawLift);
+      ctx.translate(side * (28 - pawInward) - 4, 34 + pawLift);
       ctx.fillStyle = pal.fur;
       ctx.beginPath();
-      ctx.ellipse(0, 0, 12, 10, side * 0.2, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, 12.5, 10.5, side * 0.2, 0, Math.PI * 2);
       ctx.fill();
       inkOutline(ctx, 2);
       ctx.restore();
     }
 
-    // Little heart / sparkle aura when overjoyed
-    if (emo === 'overjoyed') {
-      const sp = (t * 1.4) % 1;
-      drawTinyHeart(ctx, -38, -56 - sp * 18, 8, `rgba(235, 96, 112, ${1 - sp * 0.5})`);
-      drawTinyStar(ctx, 36, -62 - ((sp + 0.5) % 1) * 18, 8, `rgba(246, 198, 72, ${1 - ((sp + 0.5) % 1) * 0.5})`);
+    // Floating visual emotion icons above head (zero text! Soft blue worry cloud when worried, hearts & stars when overjoyed!)
+    if (emo === 'worried') {
+      const wBob = Math.sin(t * 3) * 3;
+      ctx.save();
+      ctx.translate(22, -68 + wBob);
+      ctx.fillStyle = 'rgba(155, 198, 224, 0.86)';
+      ctx.beginPath();
+      ctx.arc(-8, 0, 9, 0, Math.PI * 2);
+      ctx.arc(3, -4, 11, 0, Math.PI * 2);
+      ctx.arc(13, 1, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(72, 106, 132, 0.6)';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      // Tiny blue raindrop falling from worry cloud
+      const dp = (t * 1.1) % 1;
+      ctx.fillStyle = `rgba(110, 185, 235, ${1 - dp})`;
+      ctx.beginPath();
+      ctx.arc(2, 12 + dp * 12, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    } else if (emo === 'overjoyed') {
+      for (let i = 0; i < 3; i++) {
+        const sp = ((t * 1.5 + i * 0.33) % 1);
+        const hx = -44 + i * 42 + Math.sin(t * 5 + i) * 6;
+        const hy = -58 - sp * 32;
+        if (i % 2 === 0) drawTinyHeart(ctx, hx, hy, 10, `rgba(238, 88, 112, ${1 - sp * 0.55})`);
+        else drawTinyStar(ctx, hx, hy, 11, `rgba(250, 204, 68, ${1 - sp * 0.55})`);
+      }
     }
     ctx.restore();
   }
