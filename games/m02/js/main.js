@@ -297,24 +297,24 @@
         world.activeBall = null;
         audio.updateRub(0, 0, 0, false);
         world.dragVisual = { kind: 'carryBall', ball: ptr.carriedBall, x: pt.x, y: pt.y };
-      } else if (step > 1.0) {
+      } else if (step > 0.6) {
         const dBall = M02.dist(pt.x, pt.y, world.activeBallPos.x, world.activeBallPos.y);
-        if (dBall < 185) {
-          world.rubActiveBall(speedPx, dt, 'hand', pt.x, pt.y);
+        if (dBall < 200) {
+          world.rubActiveBall(speedPx, dt, 'hand', pt.x, pt.y, step);
         } else {
           audio.updateRub(0, 0, 0, false);
         }
       }
     } else if (ptr.mode === 'dragCloth') {
-      if (world.activeBall && step > 1.0 && M02.dist(pt.x, pt.y, world.activeBallPos.x, world.activeBallPos.y) < 155) {
-        world.rubActiveBall(speedPx, dt, 'cloth', pt.x, pt.y);
+      if (world.activeBall && step > 0.6 && M02.dist(pt.x, pt.y, world.activeBallPos.x, world.activeBallPos.y) < 175) {
+        world.rubActiveBall(speedPx, dt, 'cloth', pt.x, pt.y, step);
       } else {
         audio.updateRub(0, 0, 0, false);
       }
     } else if (ptr.mode === 'dragBrush') {
-      if (step > 1.2) {
-        if (world.activeBall && M02.dist(pt.x, pt.y, world.activeBallPos.x, world.activeBallPos.y) < 150) {
-          world.rubActiveBall(speedPx, dt, 'brush', pt.x, pt.y);
+      if (step > 0.8) {
+        if (world.activeBall && M02.dist(pt.x, pt.y, world.activeBallPos.x, world.activeBallPos.y) < 170) {
+          world.rubActiveBall(speedPx, dt, 'brush', pt.x, pt.y, step);
           if (Math.random() < dt * 8) audio.playBrush();
         } else if (M02.pointInPoly(pt.x, pt.y, L.tablePoly)) {
           // Sweep loose crumbs on the wooden tabletop!
@@ -431,18 +431,16 @@
         world.applyPetalOrMica(ptr.petalKind, pt.x, pt.y, ptr.petalColor);
       }
     } else if (ptr.mode === 'dragCloth' && isTap && world.activeBall) {
-      // Friendly quick tap on cloth gives a big shiny polish burst!
-      world.rubActiveBall(480, 0.36, 'cloth', L.workSpot.x, L.workSpot.y);
-      world.spawnParticles('sparkle', L.workSpot.x, L.workSpot.y - 12, 8, { color: '#fff8cf', minR: 5, maxR: 10, lift: 42, gravity: -12 });
+      // Friendly quick tap on cloth sweeps the cloth over the ball with a dramatic shiny polish burst!
+      world.triggerToolSweep('cloth');
     } else if (ptr.mode === 'dragBrush' && isTap && world.activeBall) {
-      world.rubActiveBall(440, 0.32, 'brush', L.workSpot.x, L.workSpot.y);
-      audio.playBrush();
+      world.triggerToolSweep('brush');
     } else if (isTap && hit) {
       // Pure tap interactions!
       if (hit.kind === 'activeBall' && world.activeBall) {
         world.activeBall.wobbleAmp = 0.2;
         world.ballBounceY = -10;
-        world.rubActiveBall(460, 0.34, 'hand', pt.x, pt.y);
+        world.rubActiveBall(480, 0.34, 'hand', pt.x, pt.y, 210);
         world.spawnParticles(world.activeBall.polish > 0.38 ? 'sparkle' : 'dust', pt.x, pt.y - 10, 6, {
           color: world.activeBall.polish > 0.38 ? '#fff8cf' : M02.rgb(M02.shadeColor(world.activeBall.color, 0.22)),
           minR: 4,
