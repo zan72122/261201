@@ -98,6 +98,7 @@
         }
       }
       if (closest) {
+        this.wasPlayerGuided = true;
         this._interactWithPlant(closest, flowerMgr, world, creatures);
       }
     }
@@ -111,9 +112,12 @@
           flowerMgr.spawnFragranceSparkles(head.x, head.y, this.pollenColor, 16);
           Garden.Sound.playPollinate();
 
-          // Directly launch a visible hybrid cotton-fluff seed into an empty soil spot so bee -> new flower is unmistakable!
-          const emptyCount = world.plots.filter((p) => !p.plant).length;
-          if (emptyCount > 0 && flowerMgr.floatingSeeds.length < 3) {
+          // Launch a glowing hybrid cotton-fluff seed at a measured pace so players see bees multiply flowers WITHOUT auto-filling empty beds!
+          const emptyCount = world.plots.filter((p) => !p.isLawnPlot && !p.plant).length;
+          const now = world.time;
+          if (emptyCount > 16 && flowerMgr.floatingSeeds.length < 2 && (now - creatures.lastBeeSeedTime > 12 || this.wasPlayerGuided)) {
+            creatures.lastBeeSeedTime = now;
+            this.wasPlayerGuided = false;
             flowerMgr.spawnFloatingHybridSeed(head.x, head.y, plant.species, {
               primaryColor: U.mixFloralColors(plant.primaryColor, this.pollenColor, 0.5),
               secondaryColor: { ...this.pollenColor },
@@ -1170,6 +1174,7 @@
       this.friendBird = new GuardianBird(true);
       this.pollenTrail = [];
       this.shakeDrops = [];
+      this.lastBeeSeedTime = 14; // Give player wide-open beds on initial load before bees start spreading hybrid seeds!
     }
 
     initStarterCreatures() {
