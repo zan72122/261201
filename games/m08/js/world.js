@@ -3,7 +3,7 @@ window.HoshiBeach = window.HoshiBeach || {};
 (function (HB) {
   'use strict';
 
-  const MAX_LAYERS = 6;
+  const MAX_LAYERS = 5;
   const WET_SAMPLES = 56;
 
   function World() {
@@ -28,6 +28,7 @@ window.HoshiBeach = window.HoshiBeach || {};
     // Glowing star-sand grains & 5-point star pieces on the shore
     this.starPieces = [];
     this.microSparkles = [];
+    this.flyingStars = [];          // Glowing star-orbs arcing visibly from beach into bottles!
 
     // Washed-up beach treasures (shells, conches, star-gems, pearls)
     this.treasures = [];
@@ -164,10 +165,10 @@ window.HoshiBeach = window.HoshiBeach || {};
       });
     }, this);
 
-    // Slightly unfinished initial state that already echoes assets/m08.jpg:
-    // Slot 0: 1 finished glowing lavender-and-blue starter bottle (shows the goal without any text!)
+    // Initial state echoing assets/m08.jpg's iconic lineup while inviting immediate collection:
+    // Slot 0: 1 completed glowing lavender bottle (5/5, corked — shows permanent radiant goal!)
     const starterDone = this._createBottle(0, 0);
-    const presetColors = ['indigo', 'lavender', 'berry', 'lavender', 'cerulean', 'lavender'];
+    const presetColors = ['indigo', 'lavender', 'berry', 'lavender', 'lavender'];
     for (let i = 0; i < MAX_LAYERS; i++) {
       starterDone.layers.push({
         colorId: presetColors[i],
@@ -181,10 +182,24 @@ window.HoshiBeach = window.HoshiBeach || {};
     this.slots[0].bottle = starterDone;
     this.completedCount = 1;
 
-    // Slot 1: 1 empty open glass bottle ready to pour star-sand into right away!
-    const starterOpen = this._createBottle(1, 0);
-    this.slots[1].bottle = starterOpen;
-    this.activeBottleId = starterOpen.id;
+    // Slot 1: Cerulean-blue bottle started at 2/5 (clearly shows rising glowing liquid/sand surface!)
+    const starterBlue = this._createBottle(1, 0);
+    starterBlue.layers.push({ colorId: 'cerulean', seed: 211, fill: 1, embed: null });
+    starterBlue.layers.push({ colorId: 'cerulean', seed: 247, fill: 1, embed: null });
+    starterBlue.placeAnim = 1;
+    this.slots[1].bottle = starterBlue;
+
+    // Slot 2: Golden-amber bottle started at 1/5 (clearly shows matching color bottle waiting to fill!)
+    const starterAmber = this._createBottle(2, 0);
+    starterAmber.layers.push({ colorId: 'amber', seed: 331, fill: 1, embed: null });
+    starterAmber.placeAnim = 1;
+    this.slots[2].bottle = starterAmber;
+
+    // Slot 3: Empty clear glass bottle ready for any color star or custom sand scoop!
+    const starterOpen = this._createBottle(3, 1);
+    starterOpen.placeAnim = 1;
+    this.slots[3].bottle = starterOpen;
+    this.activeBottleId = starterBlue.id;
 
     // Initialize wetness baseline
     for (let i = 0; i < WET_SAMPLES; i++) {
@@ -192,31 +207,32 @@ window.HoshiBeach = window.HoshiBeach || {};
       this.wetReach[i] = 0.04;
     }
 
-    // Twinkling sky stars
-    for (let i = 0; i < 95; i++) {
+    // Dense twinkling sky stars (matching assets/m08.jpg!)
+    for (let i = 0; i < 145; i++) {
       this.twinkleStars.push({
         nx: rand(),
-        ny: 0.02 + rand() * 0.35,
-        size: 0.9 + rand() * 2.4,
-        fourPoint: rand() < 0.22,
+        ny: 0.015 + rand() * 0.36,
+        size: 0.9 + rand() * 2.5,
+        fourPoint: rand() < 0.24,
         phase: rand() * Math.PI * 2,
-        speed: 1.2 + rand() * 2.4,
-        warm: rand() < 0.38
+        speed: 1.2 + rand() * 2.5,
+        warm: rand() < 0.42
       });
     }
 
     // Initial fireflies evenly spread across the starry sky & above the dune grass (like assets/m08.jpg!)
-    for (let i = 0; i < 24; i++) {
-      this._spawnFirefly(rand, i, 24);
+    for (let i = 0; i < 28; i++) {
+      this._spawnFirefly(rand, i, 28);
     }
 
     // Initial beach star-sand pieces & sparkling shoreline grains
     this._seedInitialStarSand(rand);
 
-    // Initial 3 seashells waiting on the dry/damp beach shelf
-    this._spawnTreasure(0.265, 0.575, HB.TREASURE_TYPES[0]);
-    this._spawnTreasure(0.645, 0.700, HB.TREASURE_TYPES[1]);
-    this._spawnTreasure(0.885, 0.745, HB.TREASURE_TYPES[2]);
+    // Initial 4 seashells/pearls waiting on the dry/damp beach shelf
+    this._spawnTreasure(0.255, 0.578, HB.TREASURE_TYPES[0]);
+    this._spawnTreasure(0.555, 0.678, HB.TREASURE_TYPES[1]);
+    this._spawnTreasure(0.740, 0.742, HB.TREASURE_TYPES[2]);
+    this._spawnTreasure(0.880, 0.745, HB.TREASURE_TYPES[4]);
 
     // Initial bioluminescent moon jellyfish in the foreground surf
     this.jellyfish.push({
@@ -240,23 +256,25 @@ window.HoshiBeach = window.HoshiBeach || {};
       colorId: 'berry'
     });
 
-    // Coastal beach grass tufts & wildflowers matching assets/m08.jpg framing
+    // Rich coastal beach grass tufts & wildflowers filling both corners like assets/m08.jpg!
     const grassSpecs = [
-      // Left bank & dune grass
-      { nx: 0.03, ny: 0.38, count: 14, h: 0.11, lean: 0.22, wheat: false },
-      { nx: 0.09, ny: 0.41, count: 11, h: 0.095, lean: 0.15, wheat: false },
-      { nx: 0.15, ny: 0.44, count: 9, h: 0.075, lean: 0.1, wheat: false },
-      // Behind leftmost bottle (like assets/m08.jpg!)
-      { nx: 0.255, ny: 0.535, count: 12, h: 0.088, lean: -0.18, wheat: true },
-      { nx: 0.295, ny: 0.525, count: 9, h: 0.072, lean: 0.08, wheat: false },
-      // Subtle sprouts between bottles
-      { nx: 0.575, ny: 0.618, count: 5, h: 0.048, lean: 0.1, wheat: false },
-      { nx: 0.652, ny: 0.645, count: 6, h: 0.055, lean: -0.06, wheat: false },
-      // Lush right-side sea oats & grass framing the foreground bottle + driftwood
-      { nx: 0.742, ny: 0.645, count: 8, h: 0.095, lean: -0.12, wheat: true },
-      { nx: 0.848, ny: 0.695, count: 14, h: 0.135, lean: 0.14, wheat: true },
-      { nx: 0.895, ny: 0.710, count: 11, h: 0.115, lean: 0.24, wheat: true },
-      { nx: 0.955, ny: 0.745, count: 12, h: 0.105, lean: 0.18, wheat: false }
+      // Lush left dune bank & far-left corner flora
+      { nx: 0.02, ny: 0.36, count: 16, h: 0.135, lean: 0.24, wheat: true },
+      { nx: 0.06, ny: 0.40, count: 15, h: 0.115, lean: 0.18, wheat: false },
+      { nx: 0.11, ny: 0.43, count: 13, h: 0.095, lean: 0.12, wheat: true },
+      { nx: 0.17, ny: 0.46, count: 11, h: 0.082, lean: 0.08, wheat: false },
+      // Dense grass & wildflowers hugging leftmost bottle (like assets/m08.jpg!)
+      { nx: 0.245, ny: 0.552, count: 15, h: 0.098, lean: -0.18, wheat: true },
+      { nx: 0.285, ny: 0.542, count: 12, h: 0.082, lean: 0.08, wheat: false },
+      // Subtle seaside grass blades tucking behind the bottle row
+      { nx: 0.575, ny: 0.625, count: 7, h: 0.056, lean: 0.12, wheat: false },
+      { nx: 0.655, ny: 0.654, count: 8, h: 0.062, lean: -0.08, wheat: false },
+      // Lush right-side sea oats & wild grass framing foreground bottle + driftwood + right edge
+      { nx: 0.742, ny: 0.665, count: 10, h: 0.105, lean: -0.12, wheat: true },
+      { nx: 0.845, ny: 0.715, count: 16, h: 0.145, lean: 0.14, wheat: true },
+      { nx: 0.895, ny: 0.728, count: 14, h: 0.125, lean: 0.24, wheat: true },
+      { nx: 0.958, ny: 0.760, count: 16, h: 0.125, lean: 0.18, wheat: true },
+      { nx: 0.985, ny: 0.695, count: 11, h: 0.105, lean: -0.14, wheat: false }
     ];
     grassSpecs.forEach(function (sp) {
       const blades = [];
@@ -274,15 +292,19 @@ window.HoshiBeach = window.HoshiBeach || {};
       this.grassTufts.push({ nx: sp.nx, ny: sp.ny, blades: blades });
     }, this);
 
-    // Small white 5-petal coastal flowers beside the left and right grass
+    // Small white 5-petal coastal blossoms framing both left & right grass clusters
     const flowerSpots = [
-      { nx: 0.278, ny: 0.518, r: 5.2 },
-      { nx: 0.289, ny: 0.529, r: 4.3 },
-      { nx: 0.845, ny: 0.635, r: 6.2 },
-      { nx: 0.875, ny: 0.652, r: 5.5 },
-      { nx: 0.918, ny: 0.678, r: 5.8 },
-      { nx: 0.942, ny: 0.672, r: 4.8 },
-      { nx: 0.930, ny: 0.692, r: 4.4 }
+      { nx: 0.055, ny: 0.382, r: 4.8 },
+      { nx: 0.082, ny: 0.398, r: 4.2 },
+      { nx: 0.268, ny: 0.532, r: 5.4 },
+      { nx: 0.281, ny: 0.544, r: 4.6 },
+      { nx: 0.254, ny: 0.546, r: 4.3 },
+      { nx: 0.842, ny: 0.655, r: 6.4 },
+      { nx: 0.872, ny: 0.670, r: 5.6 },
+      { nx: 0.916, ny: 0.695, r: 6.0 },
+      { nx: 0.944, ny: 0.688, r: 5.0 },
+      { nx: 0.930, ny: 0.710, r: 4.6 },
+      { nx: 0.968, ny: 0.735, r: 5.2 }
     ];
     flowerSpots.forEach(function (f) {
       this.flowerClusters.push({
@@ -310,9 +332,14 @@ window.HoshiBeach = window.HoshiBeach || {};
       placeAnim: 0,
       shakeTimer: 0,
       shakeDir: 1,
+      bounceTimer: 0,
+      sloshAmp: 0,
+      sloshPhase: Math.random() * Math.PI * 2,
+      splashTimer: 0,
       innerSwirl: 0,
       shimmerPhase: Math.random() * Math.PI * 2,
-      pourStreams: []
+      pourStreams: [],
+      bubbles: []
     };
   };
 
@@ -340,21 +367,21 @@ window.HoshiBeach = window.HoshiBeach || {};
   };
 
   World.prototype._seedInitialStarSand = function (rand) {
-    // Rich color zones along the wide glowing star-sand beach strip so a child can pick colors right away!
-    const initialPalette = ['cerulean', 'lavender', 'amber', 'seafoam', 'berry', 'indigo', 'coral'];
-    for (let i = 0; i < 52; i++) {
-      const t = 0.06 + rand() * 0.89;
+    // Abundant chunky glowing 5-point star-sand pieces along the wide open foreground beach strip (clear of bottles!)
+    const initialPalette = ['cerulean', 'amber', 'seafoam', 'berry', 'lavender', 'indigo', 'coral'];
+    for (let i = 0; i < 60; i++) {
+      const t = 0.06 + rand() * 0.84;
       const shoreY = HB.shoreBaseY(t);
-      const shelfY = HB.beachTopY(t) + 0.14;
-      const ny = HB.lerp(shelfY, shoreY - 0.015, 0.12 + rand() * 0.85);
-      // Group colors softly across the beach with iconic bright cyan-turquoise glowing stars prominent like m08.jpg
+      const clearTopY = Math.max(HB.beachTopY(t) + 0.16, shoreY - 0.105);
+      const ny = HB.lerp(clearTopY, shoreY - 0.012, rand());
+      // Group colors naturally across the beach with bright cyan/gold/pastel stars clearly visible for tapping & scooping
       const zoneIdx = Math.floor(t * initialPalette.length) % initialPalette.length;
-      const colorId = rand() < 0.44 ? 'cerulean' : initialPalette[zoneIdx];
+      const colorId = rand() < 0.36 ? 'cerulean' : initialPalette[zoneIdx];
       this.starPieces.push({
         nx: t,
         ny: ny,
         colorId: colorId,
-        size: 5.5 + rand() * 6.2,
+        size: 6.2 + rand() * 6.4,
         rot: rand() * Math.PI * 2,
         phase: rand() * Math.PI * 2,
         life: 1.0,
@@ -362,18 +389,18 @@ window.HoshiBeach = window.HoshiBeach || {};
       });
     }
 
-    // Abundant shimmering iridescent star-sand mist carpeting the diagonal beach strip!
-    for (let i = 0; i < 340; i++) {
+    // Lush sparkling milky-way star-sand carpet along the diagonal beach strip (matching assets/m08.jpg!)
+    for (let i = 0; i < 440; i++) {
       const t = 0.01 + rand() * 0.98;
       const shoreY = HB.shoreBaseY(t);
-      const bandOffset = (rand() - 0.62) * 0.15;
+      const bandOffset = (rand() - 0.58) * 0.16;
       const color = HB.SAND_COLORS[Math.floor(rand() * 7)];
       const pick = rand();
       this.microSparkles.push({
         nx: t,
-        ny: HB.clamp(shoreY + bandOffset, HB.beachTopY(t) + 0.08, 0.96),
-        colorId: pick < 0.46 ? 'cerulean' : pick < 0.68 ? 'amber' : color.id,
-        size: 1.1 + rand() * 2.2,
+        ny: HB.clamp(shoreY + bandOffset, HB.beachTopY(t) + 0.07, 0.96),
+        colorId: pick < 0.44 ? 'cerulean' : pick < 0.68 ? 'amber' : color.id,
+        size: 1.15 + rand() * 2.25,
         phase: rand() * Math.PI * 2,
         speed: 2.0 + rand() * 3.8
       });
@@ -470,7 +497,97 @@ window.HoshiBeach = window.HoshiBeach || {};
     return bottle;
   };
 
-  // Pour a scooped layer of colored star-sand into a bottle
+  // Choose the clearest matching uncorked bottle for a tapped star of colorId:
+  // 1) An open bottle already containing that color (so tapping a blue star visibly raises the blue bottle!)
+  // 2) An empty open bottle (so a brand-new color starts a fresh bottle!)
+  // 3) Auto-place a new glass bottle onto the next open diagonal slot if available!
+  // 4) Otherwise, pour into the least-full open bottle (making colorful striped bottles!)
+  World.prototype.findTargetBottleForColor = function (colorId) {
+    let colorMatch = null;
+    let emptyOpen = null;
+    let leastFullOpen = null;
+
+    for (let i = 0; i < this.slots.length; i++) {
+      const slot = this.slots[i];
+      if (slot.extra && !this.extraUnlocked) continue;
+      const b = slot.bottle;
+      if (!b || b.corked || b.readyToCork) continue;
+
+      // Count how many pending flying stars are already heading to this bottle
+      let incoming = 0;
+      for (let f = 0; f < this.flyingStars.length; f++) {
+        if (this.flyingStars[f].targetBottleId === b.id) incoming++;
+      }
+      if (b.layers.length + incoming >= MAX_LAYERS) continue;
+
+      if (b.layers.length === 0) {
+        if (!emptyOpen) emptyOpen = b;
+      } else {
+        const lastColor = b.layers[b.layers.length - 1].colorId;
+        const firstColor = b.layers[0].colorId;
+        if ((lastColor === colorId || firstColor === colorId) && !colorMatch) {
+          colorMatch = b;
+        }
+        if (!leastFullOpen || b.layers.length < leastFullOpen.layers.length) {
+          leastFullOpen = b;
+        }
+      }
+    }
+
+    if (colorMatch) return colorMatch;
+    if (emptyOpen) return emptyOpen;
+
+    // Place a fresh glass bottle on the next open diagonal slot for this new color!
+    const openSlot = this.findNextEmptySlot();
+    if (openSlot) {
+      return this.placeNewBottle(openSlot);
+    }
+
+    if (leastFullOpen) return leastFullOpen;
+    return this.placeNewBottle(null);
+  };
+
+  // Launch a glowing tapped star from the beach directly in a luminous arc into its matching bottle!
+  World.prototype.collectStarToBottle = function (starPiece) {
+    if (!starPiece) return false;
+    const colorId = starPiece.colorId;
+    const targetBottle = this.findTargetBottleForColor(colorId);
+    if (!targetBottle) return false;
+
+    const slot = this.slots[targetBottle.slotIndex];
+    const col = HB.SAND_BY_ID[colorId] || HB.SAND_COLORS[1];
+
+    // Remove picked star from beach & emit crisp pickup burst
+    const idx = this.starPieces.indexOf(starPiece);
+    if (idx !== -1) this.starPieces.splice(idx, 1);
+    this._emitBurst(starPiece.nx, starPiece.ny, colorId, 12);
+    HB.sound.playSandScoop(true, col.noteHz);
+
+    // Launch visible glowing comet-star arcing gracefully into the bottle mouth!
+    const ctrlNx = (starPiece.nx + slot.nx) * 0.5 + (starPiece.nx < slot.nx ? -0.04 : 0.04);
+    const ctrlNy = Math.min(starPiece.ny, slot.ny - 0.19 * slot.scale) - 0.11;
+    this.flyingStars.push({
+      startNx: starPiece.nx,
+      startNy: starPiece.ny,
+      ctrlNx: ctrlNx,
+      ctrlNy: ctrlNy,
+      endNx: slot.nx,
+      endNy: slot.ny - 0.185 * slot.scale,
+      colorId: colorId,
+      targetBottleId: targetBottle.id,
+      progress: 0,
+      speed: 2.35, // ~0.42s snappy, unmistakable arc into bottle mouth!
+      trail: []
+    });
+
+    // Kani watches the flying star with sparkling curiosity!
+    if (this.crab.emotion !== 'scared' && this.crab.emotion !== 'happy') {
+      this._setCrabEmotion('curious', 2.2, 'sparkle');
+    }
+    return true;
+  };
+
+  // Pour a scooped layer of colored star-sand/liquid starlight into a bottle (bold +20% surface jump!)
   World.prototype.pourIntoBottle = function (bottle, colorId) {
     if (!bottle || bottle.corked || bottle.layers.length >= MAX_LAYERS) return false;
     const slot = this.slots[bottle.slotIndex];
@@ -479,24 +596,41 @@ window.HoshiBeach = window.HoshiBeach || {};
     bottle.layers.push({
       colorId: color.id,
       seed: Math.floor(Math.random() * 10000),
-      fill: 0.05,
+      fill: 0.08,
       embed: null
     });
     this.totalLayersPoured++;
     this.activeBottleId = bottle.id;
 
-    // Falling shimmering sand stream inside the bottle neck
-    for (let i = 0; i < 18; i++) {
+    // Dramatic juicy feedback: sloshing liquid meniscus + mouth splash glow + bottle bounce + rising bubbles!
+    bottle.sloshAmp = 1.0;
+    bottle.splashTimer = 1.0;
+    bottle.bounceTimer = 1.0;
+    bottle.innerSwirl = Math.max(bottle.innerSwirl, 0.85);
+
+    // Rising luminous champagne-like starlight bubbles inside the bottle!
+    for (let i = 0; i < 10; i++) {
+      bottle.bubbles.push({
+        xFrac: (Math.random() - 0.5) * 0.68,
+        yFrac: Math.random() * 0.25,
+        speed: 0.45 + Math.random() * 0.55,
+        r: 1.6 + Math.random() * 2.4,
+        life: 1.0
+      });
+    }
+
+    // Falling shimmering stream inside the bottle neck
+    for (let i = 0; i < 20; i++) {
       bottle.pourStreams.push({
-        progress: -i * 0.045,
+        progress: -i * 0.04,
         colorId: color.id,
         jitterX: (Math.random() - 0.5) * 0.16,
-        size: 1.6 + Math.random() * 2.2
+        size: 1.8 + Math.random() * 2.4
       });
     }
 
     HB.sound.playSandPour(bottle.layers.length, color.noteHz);
-    this._emitBurst(slot.nx, slot.ny - 0.14 * slot.scale, color.id, 12);
+    this._emitBurst(slot.nx, slot.ny - 0.17 * slot.scale, color.id, 16);
 
     // Crab watches excitedly
     if (this.crab.emotion !== 'scared') {
@@ -505,10 +639,10 @@ window.HoshiBeach = window.HoshiBeach || {};
       this.crab.targetNy = HB.clamp(slot.ny + 0.06, 0.55, 0.83);
     }
 
-    // Check if bottle is now full -> ready to cork!
+    // Check if bottle is now full (5/5) -> ready to cork & shine permanently!
     if (bottle.layers.length >= MAX_LAYERS) {
       bottle.readyToCork = true;
-      bottle.autoCorkTimer = 1.65;
+      bottle.autoCorkTimer = 1.15;
     }
 
     return true;
@@ -537,7 +671,7 @@ window.HoshiBeach = window.HoshiBeach || {};
     this._emitBurst(slot.nx, slot.ny - 0.15 * slot.scale, topColor, 26);
 
     // Spawn 2 new fireflies as the beach becomes brighter and livelier!
-    if (this.fireflies.length < 38) {
+    if (this.fireflies.length < 44) {
       this._spawnFirefly();
       this._spawnFirefly();
       const ff = this.fireflies[this.fireflies.length - 1];
@@ -941,8 +1075,8 @@ window.HoshiBeach = window.HoshiBeach || {};
       sp.phase += dt * 2.2;
       if (sp.fresh > 0) sp.fresh = Math.max(0, sp.fresh - dt * 0.6);
     }
-    // Keep star-sand abundant even during long idle periods
-    if (this.starPieces.length < 24 && Math.random() < dt * 1.5) {
+    // Keep star-sand abundant even during rapid collection or long idle periods
+    if (this.starPieces.length < 34 && Math.random() < dt * 2.2) {
       this._spawnWaveStarSand(false);
     }
 
@@ -953,7 +1087,41 @@ window.HoshiBeach = window.HoshiBeach || {};
       tr.popAnim = Math.min(1, tr.popAnim + dt * 3.5);
     }
 
-    // 5. Bottles Animation (placement pop, layer fill settling, pouring stream, auto-cork, shake, swirl)
+    // 4b. Update Flying Star-Orbs arcing visibly from beach into bottles!
+    for (let i = this.flyingStars.length - 1; i >= 0; i--) {
+      const fs = this.flyingStars[i];
+      fs.progress += dt * fs.speed;
+      const p = HB.clamp(fs.progress, 0, 1);
+      const omt = 1 - p;
+      const curNx = omt * omt * fs.startNx + 2 * omt * p * fs.ctrlNx + p * p * fs.endNx;
+      const curNy = omt * omt * fs.startNy + 2 * omt * p * fs.ctrlNy + p * p * fs.endNy;
+      fs.curNx = curNx;
+      fs.curNy = curNy;
+      fs.trail.push({ nx: curNx, ny: curNy, life: 1.0 });
+      if (fs.trail.length > 14) fs.trail.shift();
+      for (let tIdx = 0; tIdx < fs.trail.length; tIdx++) {
+        fs.trail[tIdx].life = Math.max(0, fs.trail[tIdx].life - dt * 3.8);
+      }
+
+      if (fs.progress >= 1.0) {
+        // Find target bottle and pour!
+        let poured = false;
+        for (let s = 0; s < this.slots.length; s++) {
+          const b = this.slots[s].bottle;
+          if (b && b.id === fs.targetBottleId && !b.corked && b.layers.length < MAX_LAYERS) {
+            poured = this.pourIntoBottle(b, fs.colorId);
+            break;
+          }
+        }
+        if (!poured) {
+          const fallback = this.findTargetBottleForColor(fs.colorId);
+          if (fallback) this.pourIntoBottle(fallback, fs.colorId);
+        }
+        this.flyingStars.splice(i, 1);
+      }
+    }
+
+    // 5. Bottles Animation (placement pop, layer fill settling, liquid slosh, bubbles, pouring stream, auto-cork, shake)
     for (let i = 0; i < this.slots.length; i++) {
       const slot = this.slots[i];
       slot.pulse += dt * 1.9;
@@ -964,19 +1132,35 @@ window.HoshiBeach = window.HoshiBeach || {};
       b.shimmerPhase += dt * (1.8 + b.glowMode * 0.65);
 
       if (b.shakeTimer > 0) b.shakeTimer = Math.max(0, b.shakeTimer - dt);
+      if (b.bounceTimer > 0) b.bounceTimer = Math.max(0, b.bounceTimer - dt * 2.4);
+      if (b.splashTimer > 0) b.splashTimer = Math.max(0, b.splashTimer - dt * 1.9);
+      if (b.sloshAmp > 0) {
+        b.sloshAmp = Math.max(0, b.sloshAmp - dt * 0.72);
+        b.sloshPhase += dt * 9.5;
+      } else {
+        b.sloshPhase += dt * 2.2;
+      }
       if (b.innerSwirl > 0) b.innerSwirl = Math.max(0, b.innerSwirl - dt * 0.55);
 
-      // Settle newly poured layers smoothly
+      // Update rising starlight bubbles inside the bottle
+      for (let bi = b.bubbles.length - 1; bi >= 0; bi--) {
+        const bb = b.bubbles[bi];
+        bb.yFrac += dt * bb.speed;
+        bb.life -= dt * 0.9;
+        if (bb.life <= 0 || bb.yFrac >= 1) b.bubbles.splice(bi, 1);
+      }
+
+      // Settle newly poured layers briskly so the rise is immediate and unmistakable!
       for (let l = 0; l < b.layers.length; l++) {
         if (b.layers[l].fill < 1) {
-          b.layers[l].fill = Math.min(1, b.layers[l].fill + dt * 2.1);
+          b.layers[l].fill = Math.min(1, b.layers[l].fill + dt * 2.8);
         }
       }
 
       // Pouring sand grains falling down the bottle neck
       for (let p = b.pourStreams.length - 1; p >= 0; p--) {
         const ps = b.pourStreams[p];
-        ps.progress += dt * 2.4;
+        ps.progress += dt * 2.6;
         if (ps.progress >= 1.0) b.pourStreams.splice(p, 1);
       }
 
