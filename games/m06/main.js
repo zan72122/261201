@@ -16,17 +16,25 @@
 
   const state = sim.createInitialState();
 
-  // Viewport transform (fits 1440x960 safely inside any landscape/portrait aspect ratio,
-  // while painted overscan fills the entire screen edge-to-edge with zero black bars!)
+  // Viewport transform synced directly from canvas.getBoundingClientRect()
   let viewScale = 1;
   let viewOffX = 0;
   let viewOffY = 0;
   let dpr = 1;
+  let lastCssW = 0;
+  let lastCssH = 0;
 
-  function resize() {
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const cssW = window.innerWidth;
-    const cssH = window.innerHeight;
+  function resize(force) {
+    const rect = canvas.getBoundingClientRect();
+    const cssW = Math.max(1, rect.width || window.innerWidth);
+    const cssH = Math.max(1, rect.height || window.innerHeight);
+    const nextDpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    if (!force && cssW === lastCssW && cssH === lastCssH && nextDpr === dpr) return;
+    lastCssW = cssW;
+    lastCssH = cssH;
+    dpr = nextDpr;
+
     canvas.width = Math.max(1, Math.round(cssW * dpr));
     canvas.height = Math.max(1, Math.round(cssH * dpr));
 
@@ -38,6 +46,9 @@
 
   function clientToWorld(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
+    const cssW = Math.max(1, rect.width || window.innerWidth);
+    const cssH = Math.max(1, rect.height || window.innerHeight);
+    if (cssW !== lastCssW || cssH !== lastCssH) resize(true);
     const cx = clientX - rect.left;
     const cy = clientY - rect.top;
     return {
@@ -46,36 +57,111 @@
     };
   }
 
-  // Unified Pointer Events (smooth touch + mouse + Apple Pencil on iPad Pro)
-  let activePointerId = null;
+  // Bulletproof unified input layer: supports PointerEvents, MouseEvents, TouchEvents, AND synthetic click
+  // without ever getting stuck on a stale pointerId or double-firing!
+  let isDown = false;
+  let lastPointerDownTs = 0;
+  let lastPointerMoveTs = 0;
+  let lastPointerUpTs = 0;
 
-  canvas.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
-    if (activePointerId !== null && e.pointerId !== activePointerId) return;
-    activePointerId = e.pointerId;
-    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
-    const pt = clientToWorld(e.clientX, e.clientY);
+  function handleDown(clientX, clientY) {
+    isDown = true;
+    const pt = clientToWorld(clientX, clientY);
     sim.onPointerDown(state, pt.x, pt.y);
-  }, { passive: false });
-
-  canvas.addEventListener('pointermove', (e) => {
-    if (activePointerId !== null && e.pointerId !== activePointerId) return;
-    const pt = clientToWorld(e.clientX, e.clientY);
-    sim.onPointerMove(state, pt.x, pt.y);
-  }, { passive: true });
-
-  function finishPointer(e) {
-    if (activePointerId !== null && e.pointerId !== activePointerId) return;
-    const pt = clientToWorld(e.clientX, e.clientY);
-    sim.onPointerUp(state, pt.x, pt.y);
-    activePointerId = null;
   }
 
-  canvas.addEventListener('pointerup', finishPointer);
-  canvas.addEventListener('pointercancel', finishPointer);
+  function handleMove(clientX, clientY) {
+    const pt = clientToWorld(clientX, clientY);
+    sim.onPointerMove(state, pt.x, pt.y);
+  }
 
-  window.addEventListener('resize', resize);
-  resize();
+  function handleUp(clientX, clientY) {
+    if (!isDown) return;
+    isDown = false;
+    const pt = clientToWorld(clientX, clientY);
+    sim.onPointerUp(state, pt.x, pt.y);
+  }
+
+  // 1. Primary Pointer Events (modern Chrome, Safari, iPad Pro, Playwright)
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+    e.preventDefault();
+    lastPointerDownTs = performance.now();
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+    handleDown(e.clientX, e.clientY);
+  }, { passive: false });
+
+  window.addEventListener('pointermove', (e) => {
+    if (!isDown && e.target !== canvas) return;
+    lastPointerMoveTs = performance.now();
+    handleMove(e.clientX, e.clientY);
+  }, { passive: true });
+
+  window.addEventListener('pointerup', (e) => {
+    lastPointerUpTs = performance.now();
+    handleUp(e.clientX, e.clientY);
+  });
+
+  window.addEventListener('pointercancel', (e) => {
+    lastPointerUpTs = performance.now();
+    handleUp(e.clientX, e.clientY);
+  });
+
+  // 2. Fallback Mouse Events (for synthetic MouseEvent dispatch without PointerEvent)
+  canvas.addEventListener('mousedown', (e) => {
+    if (performance.now() - lastPointerDownTs < 60) return;
+    if (e.button !== 0) return;
+    e.preventDefault();
+    handleDown(e.clientX, e.clientY);
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (performance.now() - lastPointerMoveTs < 40) return;
+    if (!isDown && e.target !== canvas) return;
+    handleMove(e.clientX, e.clientY);
+  });
+
+  window.addEventListener('mouseup', (e) => {
+    if (performance.now() - lastPointerUpTs < 60) return;
+    handleUp(e.clientX, e.clientY);
+  });
+
+  // 3. Fallback Touch Events (for touch emulation without PointerEvent)
+  canvas.addEventListener('touchstart', (e) => {
+    if (performance.now() - lastPointerDownTs < 60) return;
+    if (!e.touches || !e.touches.length) return;
+    e.preventDefault();
+    const t = e.touches[0];
+    handleDown(t.clientX, t.clientY);
+  }, { passive: false });
+
+  window.addEventListener('touchmove', (e) => {
+    if (performance.now() - lastPointerMoveTs < 40) return;
+    if (!isDown || !e.touches || !e.touches.length) return;
+    const t = e.touches[0];
+    handleMove(t.clientX, t.clientY);
+  }, { passive: true });
+
+  window.addEventListener('touchend', (e) => {
+    if (performance.now() - lastPointerUpTs < 60) return;
+    const t = (e.changedTouches && e.changedTouches[0]) || null;
+    if (t) handleUp(t.clientX, t.clientY);
+    else if (isDown) {
+      isDown = false;
+      sim.onPointerUp(state, state.pointer.x, state.pointer.y);
+    }
+  });
+
+  // 4. Fallback synthetic click (if a tool calls el.click() directly without down/up!)
+  canvas.addEventListener('click', (e) => {
+    if (performance.now() - lastPointerDownTs < 400) return;
+    if (performance.now() - lastPointerUpTs < 400) return;
+    handleDown(e.clientX, e.clientY);
+    handleUp(e.clientX, e.clientY);
+  });
+
+  window.addEventListener('resize', () => resize(true));
+  resize(true);
 
   // Read-only telemetry handle for automated headless verification (invisible to player)
   window.__M06_DEBUG__ = {
@@ -85,6 +171,7 @@
         dayPhase: Number(state.dayPhase.toFixed(4)),
         phase: state.phase,
         repairedCount: state.repairedCount,
+        shelfToyCount: state.shelfToys.length,
         floorToyCount: state.floorToys.length,
         stainCount: state.benchStains.length,
         debrisCount: state.benchDebris.length,
@@ -97,7 +184,8 @@
           tasks: state.activeToy.tasks.map((tk) => ({ id: tk.id, type: tk.type, progress: Number(tk.progress.toFixed(2)), done: tk.done })),
         } : null,
         worldToClient(wx, wy) {
-          return { x: viewOffX + wx * viewScale, y: viewOffY + wy * viewScale };
+          const rect = canvas.getBoundingClientRect();
+          return { x: rect.left + viewOffX + wx * viewScale, y: rect.top + viewOffY + wy * viewScale };
         },
       };
     },
@@ -108,6 +196,7 @@
     const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
     lastTs = now;
 
+    resize(false);
     sim.updateState(state, dt);
 
     ctx.save();
@@ -121,7 +210,7 @@
     // 1. Pre-rendered hand-painted watercolor workshop room
     ctx.drawImage(backdropCanvas, -art.OVERSCAN_X, -art.OVERSCAN_Y);
 
-    // 2. Live animated workshop world (window, owl, customer, tools, toys, liquids, floor!)
+    // 2. Live animated workshop world (window, owl, customer, tools, toys, liquids, shelf, floor!)
     sim.renderDynamicWorld(ctx, state);
 
     // 3. Subtle storybook watercolor paper grain & warm vignette
