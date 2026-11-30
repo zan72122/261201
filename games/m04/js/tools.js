@@ -49,7 +49,7 @@
     // Swoop the watering can directly over (targetX, targetY) and pour sparkling water right onto it!
     startRemotePour(targetX, targetY, holdMode) {
       this.remotePourTarget = { x: targetX, y: targetY };
-      this.remotePourTimer = Math.max(this.remotePourTimer, 1.45);
+      this.remotePourTimer = Math.max(this.remotePourTimer, 1.75);
       this.remoteHoldActive = !!holdMode;
       Garden.Sound.playWaterDrop(0.7);
     }
@@ -630,13 +630,32 @@
       Garden.Sound.playSeedDrop();
     }
 
-    // Sow seeds directly onto ANY tapped/dragged soil or meadow grass spot when a seed pouch is selected!
+    // Sow seeds directly onto the EXACT tapped/dragged soil or meadow grass spot!
+    // Plants visible plump seeds IMMEDIATELY at (x, y) while also launching a quick visual seed arc from the pouch!
     sowAtSpot(x, y, pouch) {
       if (!pouch) return;
       pouch.hop = 1.0;
-      this.spawnTumblingSeed(pouch.x, pouch.y - 24, x, y, pouch.species, true);
-      // Drop a couple tiny companion sparkles right at the target so feedback is instant!
-      this.flowerMgr.spawnFragranceSparkles(x, y - 6, pouch.sp.color, 6);
+      this.flowerMgr.plantSeedAt(x, y, pouch.species, null, true);
+      // Visual tumbling seed trail from pouch -> (x, y) (visual only, already planted right at (x, y)!)
+      const sp = U.SPECIES[pouch.species];
+      for (let k = 0; k < 2; k++) {
+        this.fallingSeeds.push({
+          x: pouch.x,
+          y: pouch.y - 24,
+          startX: pouch.x,
+          startY: pouch.y - 24,
+          targetX: x + (k - 0.5) * 10,
+          targetY: y + (k - 0.5) * 5,
+          t: 0,
+          dur: 0.24 + k * 0.06,
+          arcH: 34 + k * 14,
+          species: pouch.species,
+          color: U.rgbStr(sp.color),
+          visualOnly: true,
+          rot: Math.random() * Math.PI * 2
+        });
+      }
+      Garden.Sound.playSeedDrop();
       this.creatures.guardianBird.reactToSeeds();
     }
 
@@ -683,7 +702,9 @@
         fs.y = U.lerp(fs.startY, fs.targetY, u) - Math.sin(u * Math.PI) * fs.arcH;
         fs.rot += dt * 11;
         if (u >= 1) {
-          this.flowerMgr.plantSeedAt(fs.targetX, fs.targetY, fs.species, null, fs.allowLawn);
+          if (!fs.visualOnly) {
+            this.flowerMgr.plantSeedAt(fs.targetX, fs.targetY, fs.species, null, fs.allowLawn);
+          }
           this.fallingSeeds.splice(i, 1);
         }
       }
