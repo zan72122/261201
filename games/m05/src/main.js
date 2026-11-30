@@ -13,12 +13,12 @@
     { x: 586, y: 534, rx: 114, ry: 150, tilt: 0.01, initialPalette: 'mint', z: 1 },
   ];
 
-  // Safe clearing spots where hatched baby dragons roam & perch
+  // Cozy perches right along the nest rim & sunny clearing so the growing dragon family is front-and-center!
   const BABY_SPOTS = [
-    { x: 955, y: 780 }, { x: 830, y: 810 }, { x: 1120, y: 745 },
-    { x: 350, y: 815 }, { x: 245, y: 760 }, { x: 495, y: 835 },
-    { x: 660, y: 830 }, { x: 1230, y: 705 }, { x: 185, y: 690 },
-    { x: 1030, y: 695 }, { x: 740, y: 795 }, { x: 425, y: 780 },
+    { x: 645, y: 725 }, { x: 485, y: 735 }, { x: 825, y: 735 },
+    { x: 325, y: 745 }, { x: 955, y: 765 }, { x: 565, y: 785 },
+    { x: 745, y: 785 }, { x: 405, y: 795 }, { x: 235, y: 720 },
+    { x: 1030, y: 715 }, { x: 875, y: 805 }, { x: 655, y: 815 },
   ];
 
   class GameWorld {
@@ -227,10 +227,15 @@
         return;
       }
 
-      const egg = this._findEggAt(pt.x, pt.y, 18);
+      const egg = this._findEggAt(pt.x, pt.y, 24);
       if (egg) {
         p.targetKind = 'egg';
         p.targetRef = egg;
+        // Immediate tactile warm touch feedback even before drag/release!
+        if (egg.state === 'incubating' && egg.arrivalT >= 0.85) {
+          egg.wobbleVel += (pt.x >= egg.x ? -1 : 1) * 1.4;
+          egg.addWarmth(0.025, this);
+        }
         return;
       }
 
@@ -323,27 +328,27 @@
         return;
       }
 
-      // 3. Rubbing across ANY egg (even if drag started slightly outside the egg!)
-      const eggUnder = this._findEggAt(pt.x, pt.y, 16);
-      if (eggUnder && stepDist > 2.5) {
+      // 3. Rubbing across ANY egg (even gentle slow rubs or drags starting outside the egg!)
+      const eggUnder = this._findEggAt(pt.x, pt.y, 24);
+      if (eggUnder && stepDist > 0.8) {
         eggUnder.applyRub(pt.x, pt.y, stepDist, this);
-        // Guardian watches happily when you warm an egg!
+        // Guardian watches joyfully when you warm an egg!
         if (this.guardian.emotion === 'happy' || this.guardian.emotion === 'worried') {
-          this.guardian.setEmotion('proud', 2.2);
+          this.guardian.setEmotion('proud', 2.6);
         }
-        if (Math.random() < 0.42) {
+        if (Math.random() < 0.5) {
           this.spawnSparkle(
-            pt.x + U.randRange(-20, 20),
-            pt.y + U.randRange(-20, 20),
+            pt.x + U.randRange(-22, 22),
+            pt.y + U.randRange(-22, 22),
             '#ffebb8',
-            U.randRange(3.5, 8.5)
+            U.randRange(4.0, 9.0)
           );
         }
         return;
       }
 
       // 4. Petting the Guardian Dragon!
-      if (this.guardian.hitTest(pt.x, pt.y, 14) && stepDist > 2.5) {
+      if (this.guardian.hitTest(pt.x, pt.y, 14) && stepDist > 1.5) {
         this.guardian.onPet(this, stepDist);
         return;
       }
@@ -361,7 +366,7 @@
       p.id = null;
 
       const elapsed = performance.now() - p.downTime;
-      const isTap = p.movedDist < 22 && elapsed < 420;
+      const isTap = p.movedDist < 38 && elapsed < 900;
 
       // 1. Released dragged feather
       if (p.dragFeather) {
@@ -431,7 +436,9 @@
       if (isTap) {
         if (p.targetKind === 'egg' && p.targetRef) {
           p.targetRef.applyTap(p.x, p.y, this);
-          this.guardian.setEmotion('curious', 2.2);
+          if (this.guardian.emotion !== 'surprised' && this.guardian.emotion !== 'joy') {
+            this.guardian.setEmotion('curious', 2.4);
+          }
         } else if (p.targetKind === 'guardian') {
           this.guardian.onTap(this);
         }
@@ -448,16 +455,40 @@
       ED.Audio.playDroplet(kind === 'warmth' ? 1.2 : 0.95);
     }
 
+    // Guardian reacts with unmistakable Surprise when any egg cracks!
+    onEggCrack(egg, stage) {
+      this.lookFocusX = egg.x;
+      this.lookFocusY = egg.y;
+      this.guardian.setEmotion('surprised', 2.8);
+      this.guardian.hopVy = -195 - stage * 18;
+      ED.Audio.playDragonVoice('curious', 0.92);
+      for (let i = 0; i < 8; i++) {
+        this.spawnSparkle(
+          this.guardian.x + U.randRange(-85, 85),
+          this.guardian.y - 135 + U.randRange(-55, 35),
+          '#fff3b8',
+          U.randRange(5, 11)
+        );
+      }
+      // Existing babies perk up excitedly too!
+      this.babies.forEach((b) => {
+        b.facing = egg.x >= b.x ? 1 : -1;
+        b.setEmotion('surprised', 2.2);
+        b.hopVy = -145;
+      });
+    }
+
     onEggStartHatching(egg) {
-      this.guardian.setEmotion('proud', 5.0);
-      ED.Audio.playDragonVoice('proud', 0.9);
+      this.guardian.setEmotion('surprised', 3.4);
+      this.guardian.hopVy = -230;
+      ED.Audio.playDragonVoice('proud', 0.95);
       this.lookFocusX = egg.x;
       this.lookFocusY = egg.y;
       // Nearby babies turn excitedly toward the hatching egg!
       this.babies.forEach((b) => {
         b.facing = egg.x >= b.x ? 1 : -1;
-        b.setEmotion('curious', 3.5);
-        b.hopVy = -140;
+        b.setEmotion('surprised', 3.2);
+        b.hopVy = -180;
       });
     }
 
@@ -469,31 +500,41 @@
         isGuardian: false,
         dna,
         x: egg.x,
-        y: egg.y + 44,
-        scale: 0.72 + (dna.chubby - 1) * 0.25,
+        y: egg.y + 46,
+        scale: 0.78 + (dna.chubby - 1) * 0.25,
         facing: egg.x < 600 ? 1 : -1,
       });
       baby.targetX = spot.x;
       baby.targetY = spot.y;
-      baby.hopVy = -280;
-      baby.setEmotion('joy', 4.5);
-      baby.aiTimer = 3.2;
+      baby.hopVy = -300;
+      baby.setEmotion('joy', 5.0);
+      baby.aiTimer = 3.6;
       this.babies.push(baby);
 
       // Add permanent cracked eggshell planter pot!
       this.env.addShellPot(egg.spec.palette, this.totalHatched);
 
-      // Guardian spreads wings wide in pure joy!
-      this.guardian.setEmotion('proud', 5.2);
+      // Guardian leaps in overflowing JOY & spreads wings wide!
+      this.guardian.setEmotion('joy', 5.8);
+      this.guardian.hopVy = -260;
+      this.guardian.tailWag = 1.6;
       this.guardian.emitBreath(this);
 
+      // All older siblings jump happily to welcome the newborn!
+      this.babies.forEach((b) => {
+        if (b !== baby) {
+          b.setEmotion('joy', 3.8);
+          b.hopVy = -205;
+        }
+      });
+
       // Celebratory non-fire sparkle + petal burst!
-      for (let i = 0; i < 24; i++) {
+      for (let i = 0; i < 28; i++) {
         this.spawnSparkle(
-          egg.x + U.randRange(-75, 75),
-          egg.y + U.randRange(-75, 45),
+          egg.x + U.randRange(-85, 85),
+          egg.y + U.randRange(-85, 45),
           i % 2 === 0 ? dna.palette.sparkle : '#fff5cf',
-          U.randRange(5, 13)
+          U.randRange(5.5, 14)
         );
       }
       this.spawnDragonBreath(egg.x, egg.y - 20, baby.facing, dna.breathType, dna.palette);
@@ -501,7 +542,7 @@
       // Schedule fresh replacement egg for this nest slot!
       this.pendingRefills.push({
         slotIndex: egg.slotIndex,
-        timer: 4.2,
+        timer: 4.0,
         mode: this.totalHatched % 2 === 1 ? 'parachute' : 'nudge',
       });
 
@@ -672,6 +713,15 @@
       this.frameCount += 1;
 
       this.env.update(dt, this.time, this);
+
+      // Press-and-hold warming when finger/mouse rests warmly on an egg!
+      if (this.pointer.active && !this.pointer.dragFeather && !this.pointer.dragBaby) {
+        const heldEgg = this._findEggAt(this.pointer.x, this.pointer.y, 20);
+        if (heldEgg && heldEgg.state === 'incubating') {
+          heldEgg.applyHoldWarm(this.pointer.x, this.pointer.y, dt, this);
+        }
+      }
+
       for (let i = 0; i < this.eggs.length; i++) {
         this.eggs[i].update(dt, this.time, this);
       }
