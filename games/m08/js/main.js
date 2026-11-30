@@ -37,6 +37,7 @@
     x: 0,
     y: 0,
     moved: false,
+    sandDragStarted: false,
     pouredThisDrag: false
   };
 
@@ -131,6 +132,7 @@
     pointer.x = p.x;
     pointer.y = p.y;
     pointer.moved = false;
+    pointer.sandDragStarted = false;
     pointer.pouredThisDrag = false;
 
     try { canvas.setPointerCapture(e.pointerId); } catch (_err) {}
@@ -149,11 +151,8 @@
       HB.sound.playShellClink(false);
       return;
     }
-
-    // If starting directly on the beach sand (not on basket/bottle), begin carving & scooping immediately!
-    if (!hitTestBasket(p.x, p.y) && !hitTestBottle(p.x, p.y, 0.92)) {
-      world.addSandDragPoint(nx, ny, true);
-    }
+    // Note: defer sand carving & star scooping until actual drag movement (>8px)
+    // so simple star taps always find the tapped star intact on pointerup!
   });
 
   canvas.addEventListener('pointermove', function (e) {
@@ -166,16 +165,24 @@
     world.scoop.x = p.x;
     world.scoop.y = p.y;
 
-    if (Math.hypot(p.x - pointer.startX, p.y - pointer.startY) > 10) {
+    if (!pointer.moved && Math.hypot(p.x - pointer.startX, p.y - pointer.startY) > 8) {
       pointer.moved = true;
     }
 
-    if (world.scoop.draggingTreasure) {
+    if (world.scoop.draggingTreasure || !pointer.moved) {
       return;
     }
 
     const nx = p.x / world.width;
     const ny = p.y / world.height;
+
+    // Start sand drag from initial touch point on first drag step so stars touched at drag start get scooped too!
+    if (!pointer.sandDragStarted) {
+      pointer.sandDragStarted = true;
+      if (!hitTestBasket(pointer.startX, pointer.startY) && !hitTestBottle(pointer.startX, pointer.startY, 0.92)) {
+        world.addSandDragPoint(pointer.startX / world.width, pointer.startY / world.height, true);
+      }
+    }
 
     // Carve sand drawing & scoop glowing star-sand along drag path
     world.addSandDragPoint(nx, ny, false);
@@ -240,6 +247,26 @@
         if (emptySlot) {
           const nb = world.placeNewBottle(emptySlot);
           if (nb) world.pourIntoBottle(nb, world.scoop.colorId);
+        } else if (world.scoop.charge >= 0.36) {
+          // Even if a 5-year-old releases a full scooped star-sand cloud slightly short of a bottle,
+          // let it fly joyfully in an arc into the matching-color bottle!
+          const targetBottle = world.findTargetBottleForColor(world.scoop.colorId);
+          if (targetBottle) {
+            const slot = world.slots[targetBottle.slotIndex];
+            world.flyingStars.push({
+              startNx: nx,
+              startNy: ny,
+              ctrlNx: (nx + slot.nx) * 0.5,
+              ctrlNy: Math.min(ny, slot.ny - 0.18 * slot.scale) - 0.10,
+              endNx: slot.nx,
+              endNy: slot.ny - 0.185 * slot.scale,
+              colorId: world.scoop.colorId,
+              targetBottleId: targetBottle.id,
+              progress: 0,
+              speed: 2.5,
+              trail: []
+            });
+          }
         }
       }
     }
@@ -296,14 +323,33 @@
       return;
     }
 
-    // e. Tap an empty sand hollow along the diagonal shelf -> place a glass bottle right there!
+    // e. Tap a glowing star-sand piece on the beach -> launches that star in a bright luminous arc into the matching bottle, visibly raising its glowing liquid/sand surface!
+    let bestStar = null;
+    let bestStarDist = Math.max(42, world.width * 0.044);
+    for (let i = world.starPieces.length - 1; i >= 0; i--) {
+      const sp = world.starPieces[i];
+      const d = Math.hypot(x - sp.nx * world.width, y - sp.ny * world.height);
+      if (d < bestStarDist) {
+        bestStarDist = d;
+        bestStar = sp;
+      }
+    }
+    if (bestStar) {
+      world.collectStarToBottle(bestStar);
+      // Also leave a subtle finger dimple in the sand
+      world.addSandDragPoint(nx, ny, true);
+      world.addSandDragPoint(nx + 0.008, ny + 0.003, false);
+      return;
+    }
+
+    // f. Tap an empty sand hollow along the diagonal shelf -> place a glass bottle right there!
     const emptySlot = hitTestEmptySlot(x, y);
     if (emptySlot) {
       world.placeNewBottle(emptySlot);
       return;
     }
 
-    // f. Tap Full Moon -> golden lunar pulse + shooting star & tidal shimmer!
+    // g. Tap Full Moon -> golden lunar pulse + shooting star & tidal shimmer!
     const mx = world.width * 0.785;
     const my = world.height * 0.128;
     if (Math.hypot(x - mx, y - my) < Math.min(world.width, world.height) * 0.105) {
@@ -314,7 +360,7 @@
       return;
     }
 
-    // g. Tap Bioluminescent Jellyfish in the waves -> pulse, chime & scatter glowing star-sand!
+    // h. Tap Bioluminescent Jellyfish in the waves -> pulse, chime & scatter glowing star-sand!
     for (let i = 0; i < world.jellyfish.length; i++) {
       const jf = world.jellyfish[i];
       if (Math.hypot(x - jf.nx * world.width, y - jf.ny * world.height) < Math.max(36, world.width * 0.04)) {
@@ -326,7 +372,7 @@
       }
     }
 
-    // h. Tap a Firefly -> swirl playfully toward a glowing bottle!
+    // i. Tap a Firefly -> swirl playfully toward a glowing bottle!
     for (let i = 0; i < world.fireflies.length; i++) {
       const ff = world.fireflies[i];
       if (Math.hypot(x - ff.nx * world.width, y - ff.ny * world.height) < Math.max(28, world.width * 0.03)) {
@@ -341,31 +387,17 @@
       }
     }
 
-    // i. Tap distant moonlit ocean (right horizon) -> summon or sing with the Moonlit Whale!
+    // j. Tap distant moonlit ocean (right horizon) -> summon or sing with the Moonlit Whale!
     if (nx > 0.48 && ny > 0.36 && ny < 0.52) {
       world.triggerWhale(true);
       return;
     }
 
-    // j. Tap night sky -> summon a shooting star that drops star-sand!
+    // k. Tap night sky -> summon a shooting star that drops star-sand!
     if (ny < 0.37) {
       world.triggerShootingStar(false);
       world._emitBurst(nx, ny, 'pearl', 8);
       return;
-    }
-
-    // k. Tap a glowing star-sand piece on the beach -> scoops & magically flies a sprinkle into active open bottle!
-    for (let i = world.starPieces.length - 1; i >= 0; i--) {
-      const sp = world.starPieces[i];
-      if (Math.hypot(x - sp.nx * world.width, y - sp.ny * world.height) < Math.max(30, world.width * 0.03)) {
-        const col = HB.SAND_BY_ID[sp.colorId] || HB.SAND_COLORS[1];
-        world._emitBurst(sp.nx, sp.ny, sp.colorId, 12);
-        HB.sound.playSandScoop(true, col.noteHz);
-        // Also leave a cute finger dimple in the sand
-        world.addSandDragPoint(nx, ny, true);
-        world.addSandDragPoint(nx + 0.01, ny + 0.004, false);
-        return;
-      }
     }
   }
 
@@ -409,6 +441,7 @@
         waveSurge: Number(world.waveSurge.toFixed(3)),
         completedCount: world.completedCount,
         totalLayersPoured: world.totalLayersPoured,
+        flyingStarCount: world.flyingStars.length,
         bottleCount: bottles.length,
         bottles: bottles,
         sandStrokeCount: world.sandStrokes.length,
@@ -424,9 +457,10 @@
       const bp = world.getBasketPos();
       const s1 = world.getSlotScreenPos(world.slots[1]);
       const s2 = world.getSlotScreenPos(world.slots[2]);
-      const firstStar = world.starPieces[0]
-        ? { x: world.starPieces[0].nx * world.width, y: world.starPieces[0].ny * world.height }
-        : { x: world.width * 0.45, y: world.height * 0.72 };
+      const stars = world.starPieces.slice(0, 20).map(function (sp) {
+        return { x: sp.nx * world.width, y: sp.ny * world.height, colorId: sp.colorId };
+      });
+      const firstStar = stars[0] || { x: world.width * 0.45, y: world.height * 0.72, colorId: 'cerulean' };
       const firstTreasure = world.treasures[0]
         ? { x: world.treasures[0].nx * world.width, y: world.treasures[0].ny * world.height }
         : null;
@@ -436,6 +470,7 @@
         slot1: s1,
         slot2: s2,
         firstStar: firstStar,
+        stars: stars,
         firstTreasure: firstTreasure,
         crab: { x: world.crab.nx * world.width, y: world.crab.ny * world.height },
         hermit: { x: world.hermit.nx * world.width, y: world.hermit.ny * world.height },
