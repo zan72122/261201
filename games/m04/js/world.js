@@ -831,14 +831,14 @@
         });
       }
 
-      const reach = 70 * (this.H / 800);
+      const reach = 105 * (this.H / 800);
       for (let i = 0; i < this.plots.length; i++) {
         const p = this.plots[i];
         const d = U.dist(x, y, p.x, p.y);
         if (d < reach) {
           const falloff = 1 - d / reach;
-          const add = amount * falloff * 0.78;
-          p.moisture = U.clamp(p.moisture + add, 0, 1.5);
+          const add = amount * falloff * 1.15;
+          p.moisture = U.clamp(p.moisture + add, 0, 1.8);
           if (p.plant) {
             p.plant.receiveWater(add);
           }
