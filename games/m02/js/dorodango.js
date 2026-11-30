@@ -98,46 +98,47 @@
       }
     }
 
-    // Mix another soil/pigment into the dorodango (bold visible color shift + marbled texture + growth!)
+      // Mix another soil/pigment into the dorodango: boldly transforms the ENTIRE surface base color!
     addPigment(pigment, amount, mode) {
-      const amt = M02.clamp(amount || 0.44, 0.14, 0.72);
-      const prevColor = { ...this.color };
+      const amt = M02.clamp(amount || 0.68, 0.35, 0.88);
       this.color = M02.mixColor(this.color, pigment.color, amt);
-      this.glossBoost = M02.lerp(this.glossBoost, pigment.glossBoost || 1.08, amt);
+      this.glossBoost = M02.lerp(this.glossBoost, pigment.glossBoost || 1.1, amt);
       this.drySpeed = M02.lerp(this.drySpeed, pigment.drySpeed || 1.0, amt);
 
-      // Visibly wash/tint the whole pigment canvas so even 1 scoop unmistakably shifts color!
+      // Re-coat the entire surface texture with the new rich mixed base color so the whole ball
+      // unmistakably turns red / gold / white / green / purple / blue — not just specks on brown!
       const ctx = this.texCtx;
       const s = this.texSize;
       ctx.save();
-      ctx.fillStyle = M02.rgb(pigment.color, mode === 'dust' ? amt * 0.58 : amt * 0.74);
+      ctx.fillStyle = M02.rgb(this.color, 0.88);
       ctx.fillRect(0, 0, s, s);
       ctx.restore();
 
-      // Adding dry earth visibly grows the ball and absorbs excess sogginess!
-      this.targetRadius = M02.clamp(this.targetRadius + (mode === 'dust' ? 1.8 : 4.2), 36, 68);
-      this.moisture = M02.clamp(this.moisture - (mode === 'dust' ? 0.08 : 0.12), 0.14, 1.0);
-      this.slump = Math.max(0, this.slump - 0.42);
+      // Subtle hand-painted watercolor variation in the new pigment's tones
+      this.paintSwirl(pigment.light || M02.shadeColor(this.color, 0.2), 0.42);
+      this.paintSwirl(pigment.color, 0.55);
+
+      // Adding earth visibly grows the ball and firms up excess sogginess
+      this.targetRadius = M02.clamp(this.targetRadius + (mode === 'dust' ? 2.4 : 4.2), 38, 66);
+      this.moisture = M02.clamp(this.moisture - (mode === 'dust' ? 0.06 : 0.09), 0.18, 1.0);
+      this.slump = Math.max(0, this.slump - 0.48);
       this.wobbleAmp = Math.min(0.24, this.wobbleAmp + 0.14);
 
       if (mode === 'dust' || pigment.isFineSand) {
-        // Fine sand dusting creates vibrant golden/pale speckled marble & preserves gloss!
-        this.paintSwirl(pigment.color, 0.58);
-        this.paintSpeckles(pigment.light || pigment.color, 55);
-        this.polish = Math.max(this.polish, 0.12);
+        // Golden fine sand adds rich gold base + sparkling golden flecks & boosts smoothness!
+        this.paintSpeckles(pigment.light || pigment.color, 44);
+        this.roundness = Math.min(1, this.roundness + 0.08);
+        this.polish = Math.min(1, this.polish + 0.05);
       } else if (mode === 'slip') {
         // Smooth creamy mud slip coats, rounds & heals cracks!
-        this.paintSwirl(pigment.color, 0.65);
-        this.moisture = M02.clamp(this.moisture + 0.14, 0.2, 0.8);
-        this.roundness = Math.min(1, this.roundness + 0.14);
-        this.polish = Math.min(1, this.polish + 0.06);
-        this.healCracks(0.85, pigment.light || pigment.color);
+        this.moisture = M02.clamp(this.moisture + 0.14, 0.22, 0.78);
+        this.roundness = Math.min(1, this.roundness + 0.16);
+        this.polish = Math.min(1, this.polish + 0.08);
+        this.healCracks(0.9, pigment.light || pigment.color);
       } else {
-        // Regular earth clump: bold marbled blend without erasing player's hard-earned shine!
-        this.paintSwirl(pigment.color, 0.72);
-        this.paintSwirl(pigment.light || pigment.color, 0.35);
-        this.paintSwirl(prevColor, 0.22);
-        this.polish = Math.max(0.05, this.polish - 0.04);
+        // Regular earth clump: preserves hard-earned shine while shifting color dramatically!
+        this.paintSpeckles(pigment.deep || M02.shadeColor(this.color, -0.2), 18);
+        this.polish = Math.max(0.05, this.polish - 0.02);
       }
     }
 
@@ -292,15 +293,18 @@
     // Core tactile interaction: rubbing/rolling the dorodango!
     // speedPx: pointer speed in logical px/sec
     // tool: 'hand' | 'cloth' | 'brush'
-    applyRub(speedPx, dt, tool) {
-      const normSpeed = M02.clamp(speedPx / 360, 0.22, 2.4);
+    // distPx: actual pointer travel distance this event (guarantees responsive progress at any drag speed!)
+    applyRub(speedPx, dt, tool, distPx) {
+      const normSpeed = M02.clamp(speedPx / 320, 0.35, 2.6);
+      const travel = distPx !== undefined ? distPx : speedPx * dt;
       this.rubCount += dt * normSpeed;
-      this.rubEnergy = M02.clamp(this.rubEnergy + dt * normSpeed * 1.6, 0, 1);
-      this.spinAngle += dt * normSpeed * 2.2;
-      this.wobbleAmp = Math.min(0.14, this.wobbleAmp + dt * 0.18);
+      this.rubEnergy = M02.clamp(this.rubEnergy + dt * normSpeed * 1.8, 0, 1);
+      this.spinAngle += dt * normSpeed * 2.4;
+      this.wobbleAmp = Math.min(0.15, this.wobbleAmp + dt * 0.22);
 
       const result = {
         stageCrossed: -1,
+        completed: false,
         cracked: false,
         tooWet: false,
         healed: false,
@@ -308,91 +312,75 @@
       };
 
       const prevStage = this.getPolishStage();
+      const wasComplete = this.polish >= 0.985;
 
-      if (tool === 'brush') {
-        // Wooden brush sweeps loose grit, smooths rough bumps, boosts early sheen!
-        this.roundness = Math.min(1, this.roundness + dt * 0.48 * normSpeed);
-        if (this.polish < 0.65) {
-          this.polish = Math.min(0.68, this.polish + dt * 0.26 * normSpeed);
-        }
-        this.moisture = Math.max(0.14, this.moisture - dt * 0.05 * normSpeed);
-        result.dustAmount = normSpeed * 1.3;
-        const newStage = this.getPolishStage();
-        if (newStage > prevStage) result.stageCrossed = newStage;
-        return result;
-      }
-
-      // If heavily drenched (>0.84), rubbing squishes & squeezes excess water out onto the table
-      // while gradually firming it back up so the player is NEVER locked out of polishing!
-      if (this.moisture > 0.84) {
+      // If heavily drenched (>0.86), rubbing squishes & squeezes excess water out onto the table
+      // while STILL visibly rounding & shining so the player is never stuck!
+      if (this.moisture > 0.86) {
         this.wobbleAmp = Math.min(0.24, this.wobbleAmp + dt * 0.32);
-        this.slump = Math.min(0.85, this.slump + dt * 0.08 * normSpeed);
-        this.moisture = Math.max(0.7, this.moisture - dt * 0.24 * normSpeed);
-        this.roundness = Math.min(1, this.roundness + dt * 0.14 * normSpeed);
-        this.polish = Math.min(1, this.polish + dt * 0.08 * normSpeed);
+        this.slump = Math.min(0.75, this.slump + dt * 0.06 * normSpeed);
+        this.moisture = Math.max(0.66, this.moisture - dt * 0.32 * normSpeed);
+        this.roundness = Math.min(1, this.roundness + dt * 0.24 * normSpeed + travel * 0.0005);
+        this.polish = Math.min(1, this.polish + dt * 0.14 * normSpeed + travel * 0.00035);
         result.tooWet = true;
-        return result;
-      }
+      } else {
+        // Gently recover any slump as you roll & shape the ball!
+        if (this.slump > 0) {
+          this.slump = Math.max(0, this.slump - dt * 0.6 * normSpeed);
+        }
 
-      // Gently recover any slump as you roll & shape the ball!
-      if (this.slump > 0) {
-        this.slump = Math.max(0, this.slump - dt * 0.45 * normSpeed);
-      }
+        // Step 1: Visibly round out lumpiness within a couple strokes!
+        if (this.roundness < 1) {
+          const rRate = (tool === 'cloth' ? 0.65 : tool === 'brush' ? 0.72 : 0.82) * normSpeed;
+          this.roundness = Math.min(1, this.roundness + dt * rRate + travel * 0.0014);
+        }
 
-      // Gently meld texture slightly as you roll
-      if (Math.random() < dt * 2.8 * normSpeed) {
-        this.paintSwirl(this.color, 0.1);
-      }
+        // Step 2: Dramatic, super-rewarding polish progression for ALL tools (hand, cloth, brush)!
+        const crackPenalty = this.cracks.length > 0 ? 0.72 : 1.0;
+        const toolMult = tool === 'cloth' ? 1.55 : tool === 'brush' ? 1.32 : 1.15;
+        const timeGain = dt * 0.36 * normSpeed * toolMult * this.glossBoost * crackPenalty;
+        const distGain = travel * 0.00072 * toolMult * crackPenalty;
+        this.polish = M02.clamp(this.polish + Math.max(timeGain, distGain), 0, 1.0);
 
-      // Step 1: Visibly round out lumpiness within a few satisfying strokes!
-      if (this.roundness < 1) {
-        const rRate = (tool === 'cloth' ? 0.48 : 0.68) * normSpeed;
-        this.roundness = Math.min(1, this.roundness + dt * rRate);
-      }
+        // Friction gently dries moisture
+        const dryFriction = dt * 0.015 * this.drySpeed;
+        this.moisture = Math.max(0.1, this.moisture - dryFriction);
 
-      // Step 2: Bold, rewarding polish progression (ざらざら -> さらさら -> つやつや -> ぴかぴか)
-      const crackPenalty = this.cracks.length > 0 ? 0.65 : 1.0;
-      const toolMult = tool === 'cloth' ? 1.55 : 1.0;
-      const stageEase = this.polish < 0.55 ? 1.15 : tool === 'cloth' ? 1.2 : 0.92;
-      const maxCap = tool === 'cloth' ? 1.0 : 0.96;
-      const idealMoistureFactor = this.moisture >= 0.16 && this.moisture <= 0.78 ? 1.15 : 0.85;
-
-      const pDelta =
-        dt * 0.34 * normSpeed * toolMult * stageEase * idealMoistureFactor * this.glossBoost * crackPenalty;
-      this.polish = M02.clamp(this.polish + pDelta, 0, maxCap);
-
-      // Friction gently dries moisture
-      const dryFriction = dt * (0.016 + (normSpeed > 1.45 ? 0.028 : 0)) * this.drySpeed;
-      this.moisture = Math.max(0.06, this.moisture - dryFriction);
-
-      // Over-vigorous rubbing when bone-dry can cause a realistic dry crack (repairable with water!)
-      if (
-        this.moisture < 0.14 &&
-        this.polish > 0.35 &&
-        normSpeed > 1.35 &&
-        this.cracks.length < 3 &&
-        Math.random() < dt * 0.42
-      ) {
-        if (this.spawnCrack()) {
-          result.cracked = true;
+        // Occasional realistic dry crack only if very dry & rubbing fast (and easy to heal with water!)
+        if (
+          this.moisture < 0.14 &&
+          this.polish > 0.38 &&
+          this.polish < 0.85 &&
+          normSpeed > 1.65 &&
+          this.cracks.length < 2 &&
+          Math.random() < dt * 0.28
+        ) {
+          if (this.spawnCrack()) {
+            result.cracked = true;
+          }
         }
       }
 
       // Fine dust puffs while rough/smoothing
-      result.dustAmount = this.polish < 0.65 ? normSpeed * (1 - this.polish * 0.75) : 0.15;
+      result.dustAmount = this.polish < 0.65 ? normSpeed * (1 - this.polish * 0.7) : 0.15;
 
       const newStage = this.getPolishStage();
       if (newStage > prevStage) {
         result.stageCrossed = newStage;
+      }
+      if (!wasComplete && this.polish >= 0.985) {
+        this.polish = 1.0;
+        this.roundness = 1.0;
+        result.completed = true;
       }
       return result;
     }
 
     // 0: ざらざら, 1: さらさら, 2: つやつや, 3: ぴかぴか
     getPolishStage() {
-      if (this.polish < 0.22) return 0;
-      if (this.polish < 0.5) return 1;
-      if (this.polish < 0.78) return 2;
+      if (this.polish < 0.2) return 0;
+      if (this.polish < 0.46) return 1;
+      if (this.polish < 0.74) return 2;
       return 3;
     }
 
@@ -500,14 +488,11 @@
       ctx.drawImage(this.texCanvas, -rx * 1.08, -ry * 1.08, rx * 2.16, ry * 2.16);
       ctx.restore();
 
-      // Moisture & polish richness modulation (wet = deeper glistening tone; dry matte = slightly dusty)
-      if (this.moisture > 0.54) {
-        const wetDark = (this.moisture - 0.54) * 0.36;
-        ctx.fillStyle = `rgba(30, 18, 10, ${wetDark})`;
-        ctx.fillRect(cx - rx - 4, drawY - ry - 4, rx * 2 + 8, ry * 2 + 8);
-      } else if (this.moisture < 0.2 && this.polish < 0.5) {
-        const dryPale = (0.2 - this.moisture) * 0.5;
-        ctx.fillStyle = `rgba(245, 232, 208, ${dryPale})`;
+      // Moisture modulation (gentle rich deepening without turning white/gold muddy brown!)
+      if (this.moisture > 0.64) {
+        const wetDark = (this.moisture - 0.64) * 0.24;
+        const wetCol = M02.shadeColor(this.color, -0.45);
+        ctx.fillStyle = M02.rgb(wetCol, wetDark);
         ctx.fillRect(cx - rx - 4, drawY - ry - 4, rx * 2 + 8, ry * 2 + 8);
       }
 
@@ -602,16 +587,18 @@
         ctx.restore();
       }
 
-      // 7. 3D Painterly Volume Shading (light direction follows live sunAngle!)
-      const lx = cx + Math.cos(sunAngle) * rx * 0.38;
-      const ly = drawY + Math.sin(sunAngle) * ry * 0.42;
-      const volGrad = ctx.createRadialGradient(lx, ly, R * 0.08, cx, drawY, R * 1.08);
-      const hiAlpha = M02.lerp(0.18, 0.34, this.polish);
-      const darkAlpha = M02.lerp(0.46, 0.62, this.polish);
-      volGrad.addColorStop(0, `rgba(255, 248, 228, ${hiAlpha})`);
-      volGrad.addColorStop(0.44, 'rgba(255, 244, 218, 0)');
-      volGrad.addColorStop(0.76, `rgba(52, 28, 16, ${darkAlpha * 0.52})`);
-      volGrad.addColorStop(1, `rgba(32, 16, 8, ${darkAlpha})`);
+      // 7. 3D Painterly Volume Shading (harmonious hue-matched shadows so white stays bright ivory & gold stays vivid!)
+      const lx = cx + Math.cos(sunAngle) * rx * 0.36;
+      const ly = drawY + Math.sin(sunAngle) * ry * 0.4;
+      const volGrad = ctx.createRadialGradient(lx, ly, R * 0.08, cx, drawY, R * 1.1);
+      const hiAlpha = M02.lerp(0.16, 0.36, this.polish);
+      const darkAlpha = M02.lerp(0.38, 0.54, this.polish);
+      const shadowCol = M02.shadeColor(this.color, -0.62);
+      const deepShadowCol = M02.shadeColor(this.color, -0.78);
+      volGrad.addColorStop(0, `rgba(255, 252, 240, ${hiAlpha})`);
+      volGrad.addColorStop(0.45, 'rgba(255, 248, 230, 0)');
+      volGrad.addColorStop(0.78, M02.rgb(shadowCol, darkAlpha * 0.58));
+      volGrad.addColorStop(1, M02.rgb(deepShadowCol, darkAlpha));
       ctx.fillStyle = volGrad;
       ctx.fillRect(cx - rx - 4, drawY - ry - 4, rx * 2 + 8, ry * 2 + 8);
 
@@ -624,79 +611,83 @@
         drawY + ry * 0.75,
         R * 0.85
       );
-      const bounceStr = M02.lerp(0.12, 0.34, this.polish) + sunWarmth * 0.1;
-      bounceGrad.addColorStop(0, `rgba(252, 208, 138, ${bounceStr})`);
-      bounceGrad.addColorStop(1, 'rgba(252, 208, 138, 0)');
+      const bounceStr = M02.lerp(0.14, 0.38, this.polish) + sunWarmth * 0.1;
+      bounceGrad.addColorStop(0, `rgba(255, 224, 166, ${bounceStr})`);
+      bounceGrad.addColorStop(1, 'rgba(255, 224, 166, 0)');
       ctx.fillStyle = bounceGrad;
       ctx.fillRect(cx - rx - 4, drawY - ry - 4, rx * 2 + 8, ry * 2 + 8);
 
-      // 8. Satin -> Glossy -> Mirror Specular Reflections (bold & unmistakably visible per stage!)
+      // 8. Satin -> Glossy -> Mirror Specular Reflections (HUGE crisp white highlights matching m02.jpg!)
       const effectiveGloss = M02.clamp(
-        this.polish + (this.moisture > 0.62 ? (this.moisture - 0.62) * 0.42 : 0),
+        this.polish + (this.moisture > 0.62 ? (this.moisture - 0.62) * 0.35 : 0),
         0,
         1
       );
 
-      // Soft satin broad sheen (starts early at さらさら ~0.16!)
-      if (effectiveGloss > 0.15) {
-        const satin = M02.smoothstep(0.15, 0.58, effectiveGloss);
-        const sx = cx + Math.cos(sunAngle) * rx * 0.34;
-        const sy = drawY + Math.sin(sunAngle) * ry * 0.34;
-        const sg = ctx.createRadialGradient(sx, sy, 0, sx, sy, R * 0.6);
-        sg.addColorStop(0, `rgba(255, 253, 242, ${0.46 * satin})`);
-        sg.addColorStop(0.55, `rgba(255, 248, 224, ${0.18 * satin})`);
-        sg.addColorStop(1, 'rgba(255, 248, 224, 0)');
+      // Soft satin broad sheen (starts right at Stage 1 ~0.14!)
+      if (effectiveGloss > 0.12) {
+        const satin = M02.smoothstep(0.12, 0.52, effectiveGloss);
+        const sx = cx + Math.cos(sunAngle) * rx * 0.32;
+        const sy = drawY + Math.sin(sunAngle) * ry * 0.32;
+        const sg = ctx.createRadialGradient(sx, sy, 0, sx, sy, R * 0.66);
+        sg.addColorStop(0, `rgba(255, 254, 246, ${0.55 * satin})`);
+        sg.addColorStop(0.55, `rgba(255, 250, 232, ${0.22 * satin})`);
+        sg.addColorStop(1, 'rgba(255, 250, 232, 0)');
         ctx.fillStyle = sg;
         ctx.beginPath();
-        ctx.arc(sx, sy, R * 0.6, 0, Math.PI * 2);
+        ctx.arc(sx, sy, R * 0.66, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Crisp curved sky/window glossy reflection (bold from つやつや ~0.38!)
-      if (effectiveGloss > 0.36) {
-        const gloss = M02.smoothstep(0.36, 0.82, effectiveGloss);
+      // BIG crisp curved white window glossy reflection (bold from Stage 2 ~0.34 -> dazzling mirror at 1.0!)
+      if (effectiveGloss > 0.32) {
+        const gloss = M02.smoothstep(0.32, 0.85, effectiveGloss);
         ctx.save();
         ctx.translate(cx, drawY);
-        ctx.rotate(sunAngle + Math.PI * 0.75);
+        ctx.rotate(sunAngle + Math.PI * 0.5);
 
-        // Bold curved sky-window reflection (the iconic gleaming look of m02.jpg!)
-        ctx.fillStyle = `rgba(255, 254, 248, ${0.72 * gloss})`;
+        // Large curved primary white mirror window reflection (just like the jewel balls on m02.jpg's shelf!)
+        ctx.fillStyle = `rgba(255, 255, 252, ${0.86 * gloss})`;
         ctx.beginPath();
-        ctx.ellipse(0, -ry * 0.43, rx * 0.31, ry * 0.155, -0.18, 0, Math.PI * 2);
+        ctx.ellipse(0, -ry * 0.44, rx * (0.26 + 0.14 * gloss), ry * (0.14 + 0.08 * gloss), 0, 0, Math.PI * 2);
         ctx.fill();
 
-        // Secondary crisp highlight bead
-        ctx.fillStyle = `rgba(255, 255, 252, ${0.88 * gloss})`;
+        // Crisp secondary bright white reflection oval beside it
+        ctx.fillStyle = `rgba(255, 255, 255, ${0.95 * gloss})`;
         ctx.beginPath();
-        ctx.ellipse(-rx * 0.2, -ry * 0.35, rx * 0.095, ry * 0.06, -0.35, 0, Math.PI * 2);
+        ctx.ellipse(-rx * 0.28, -ry * 0.24, rx * (0.09 + 0.04 * gloss), ry * (0.065 + 0.03 * gloss), -0.45, 0, Math.PI * 2);
         ctx.fill();
 
-        // Rim environment sky sheen on upper right crescent
+        // Curved glass-like rim sky crescent across the upper dome
         if (gloss > 0.25) {
-          ctx.strokeStyle = `rgba(232, 248, 255, ${0.42 * gloss})`;
-          ctx.lineWidth = Math.max(1.8, R * 0.085);
+          ctx.strokeStyle = `rgba(242, 250, 255, ${0.56 * gloss})`;
+          ctx.lineWidth = Math.max(2.2, R * 0.105);
+          ctx.lineCap = 'round';
           ctx.beginPath();
-          ctx.arc(0, 0, R * 0.85, -Math.PI * 0.78, -Math.PI * 0.22);
+          ctx.arc(0, 0, R * 0.83, -Math.PI * 0.78, -Math.PI * 0.22);
           ctx.stroke();
         }
         ctx.restore();
       }
 
-      // Mirror-polish pinpoint diamond highlight (ぴかぴか > 0.65)
-      if (effectiveGloss > 0.64) {
-        const mirror = M02.smoothstep(0.64, 0.94, effectiveGloss);
-        const hx = cx + Math.cos(sunAngle) * rx * 0.38;
-        const hy = drawY + Math.sin(sunAngle) * ry * 0.38;
+      // Mirror-polish dazzling pure-white diamond glint + subtle inner specular arc (ぴかぴか > 0.62!)
+      if (effectiveGloss > 0.6) {
+        const mirror = M02.smoothstep(0.6, 0.94, effectiveGloss);
+        const hx = cx + Math.cos(sunAngle) * rx * 0.36;
+        const hy = drawY + Math.sin(sunAngle) * ry * 0.36;
 
-        ctx.fillStyle = `rgba(255, 255, 255, ${0.98 * mirror})`;
+        ctx.fillStyle = `rgba(255, 255, 255, ${1.0 * mirror})`;
         ctx.beginPath();
-        ctx.ellipse(hx, hy, R * 0.15, R * 0.095, sunAngle + 0.6, 0, Math.PI * 2);
+        ctx.ellipse(hx, hy, R * 0.21, R * 0.13, sunAngle + Math.PI * 0.5, 0, Math.PI * 2);
         ctx.fill();
 
-        ctx.fillStyle = `rgba(255, 253, 236, ${0.68 * mirror})`;
+        // Opposing soft lower-left glass bounce crescent
+        ctx.strokeStyle = `rgba(255, 248, 224, ${0.42 * mirror})`;
+        ctx.lineWidth = Math.max(1.8, R * 0.065);
+        ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.arc(hx + R * 0.22, hy + R * 0.09, R * 0.055, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.arc(cx, drawY, R * 0.84, Math.PI * 0.22, Math.PI * 0.74);
+        ctx.stroke();
       }
 
       // Glistening wet water-sheen droplets when freshly watered!
