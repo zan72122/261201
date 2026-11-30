@@ -79,6 +79,9 @@ window.HoshiBeach = window.HoshiBeach || {};
     // 14. Magical Floating Fireflies (iconic yellow-green halos with tiny ink wings)
     this._drawFireflies(g, world, w, h, t);
 
+    // 14b. Glowing Collected Star-Comets arcing visibly from the beach into matching bottles!
+    this._drawFlyingStars(g, world, w, h, t);
+
     // 15. Active Finger Dragging Visuals (swirling scooped star-sand OR carried treasure)
     this._drawScoopOverlay(g, world, w, h, t);
 
@@ -503,20 +506,19 @@ window.HoshiBeach = window.HoshiBeach || {};
     // 2. Bioluminescent Moon Jellyfish & Baby Sea Turtle softly inside the translucent surf
     this._drawJellyfishAndTurtle(g, world, w, h, t);
 
-    // 3. Painterly Curling Watercolor Surf Swells & Frothy Foam Webs (matching assets/m08.jpg!)
-    // Rich diagonal deep-teal troughs & curling seafoam crests instead of flat parallel lines
+    // 3. Painterly Curling Watercolor Surf Swells & Continuous Frothy Foam Lace (matching assets/m08.jpg!)
     for (let layer = 0; layer < 3; layer++) {
-      const offsetY = (0.042 + layer * 0.082) * h;
-      const phaseShift = layer * 1.75;
-      const crestLift = Math.sin(t * 1.15 - phaseShift) * 8;
+      const offsetY = (0.045 + layer * 0.088) * h;
+      const phaseShift = layer * 1.85;
+      const crestLift = Math.sin(t * 1.12 - phaseShift) * 7.5;
 
-      // Filled organic trough band with undulating upper curl
+      // Filled organic deep-blue wave trough with undulating upper curl
       g.beginPath();
       for (let i = 0; i <= steps; i++) {
         const nx = i / steps;
         const base = world.getCurrentShoreY(nx) * h + offsetY + crestLift;
-        const curl = Math.sin(nx * 13 + t * 1.25 + layer * 2.3) * (7 + layer * 2.5)
-                   + Math.cos(nx * 29 - t * 0.95 + layer) * 3.5;
+        const curl = Math.sin(nx * 11 + t * 1.15 + layer * 2.1) * (8 + layer * 3.0)
+                   + Math.cos(nx * 25 - t * 0.85 + layer) * 3.8;
         if (i === 0) g.moveTo(nx * w, base + curl);
         else g.lineTo(nx * w, base + curl);
       }
@@ -524,57 +526,81 @@ window.HoshiBeach = window.HoshiBeach || {};
       g.lineTo(0, h);
       g.closePath();
       g.fillStyle = layer === 0
-        ? 'rgba(20, 62, 98, 0.36)'
+        ? 'rgba(18, 56, 92, 0.38)'
         : layer === 1
-          ? 'rgba(14, 46, 80, 0.42)'
-          : 'rgba(10, 32, 62, 0.46)';
+          ? 'rgba(13, 42, 76, 0.44)'
+          : 'rgba(9, 28, 58, 0.50)';
       g.fill();
 
-      // Broken frothy watercolor white-cyan foam tufts dancing along the curling wave crest!
+      // Continuous painterly watercolor seafoam crest ribbon (soft glowing cyan backwash + bright curling white crest!)
+      g.save();
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
+      // Backwash lacy cyan shimmer
+      g.beginPath();
       for (let i = 0; i <= steps; i++) {
         const nx = i / steps;
-        const base = world.getCurrentShoreY(nx) * h + offsetY + crestLift;
-        const curl = Math.sin(nx * 13 + t * 1.25 + layer * 2.3) * (7 + layer * 2.5)
-                   + Math.cos(nx * 29 - t * 0.95 + layer) * 3.5;
-        const crestWave = 0.5 + 0.5 * Math.sin(nx * 19 - t * 1.8 + layer * 1.7);
-        if (crestWave > 0.36) {
-          const rx = (5 + crestWave * 14) * (w / 1200);
-          const ry = (1.6 + crestWave * 3.2) * (w / 1200);
-          g.fillStyle = 'rgba(232, 249, 255, ' + ((crestWave - 0.32) * (layer === 0 ? 0.85 : 0.58)).toFixed(2) + ')';
-          g.beginPath();
-          g.ellipse(nx * w, base + curl - 1.5, rx, ry, 0.32, 0, Math.PI * 2);
-          g.fill();
-        }
+        const base = world.getCurrentShoreY(nx) * h + offsetY + crestLift + 2;
+        const curl = Math.sin(nx * 11 + t * 1.15 + layer * 2.1) * (8 + layer * 3.0)
+                   + Math.cos(nx * 25 - t * 0.85 + layer) * 3.8;
+        if (i === 0) g.moveTo(nx * w, base + curl);
+        else g.lineTo(nx * w, base + curl);
       }
+      g.strokeStyle = layer === 0
+        ? 'rgba(148, 224, 246, 0.34)'
+        : 'rgba(128, 204, 232, ' + (0.24 - layer * 0.05).toFixed(2) + ')';
+      g.lineWidth = (layer === 0 ? 12 : 8.5) * (w / 1200);
+      g.stroke();
+
+      // Continuous variable-intensity breaking white foam edge (natural watercolor brushstrokes, zero beaded dots!)
+      g.beginPath();
+      for (let i = 0; i <= steps * 2; i++) {
+        const nx = i / (steps * 2);
+        const base = world.getCurrentShoreY(nx) * h + offsetY + crestLift - 1;
+        const curl = Math.sin(nx * 11 + t * 1.15 + layer * 2.1) * (8 + layer * 3.0)
+                   + Math.cos(nx * 25 - t * 0.85 + layer) * 3.8
+                   + Math.sin(nx * 48 + t * 1.9 + layer) * 1.8;
+        if (i === 0) g.moveTo(nx * w, base + curl);
+        else g.lineTo(nx * w, base + curl);
+      }
+      g.strokeStyle = layer === 0
+        ? 'rgba(238, 251, 255, 0.72)'
+        : 'rgba(218, 242, 252, ' + (0.48 - layer * 0.11).toFixed(2) + ')';
+      g.lineWidth = (layer === 0 ? 3.2 : 2.1) * (w / 1200);
+      g.stroke();
+      g.restore();
     }
 
-    // 4. Organic Lacy Scalloped Shoreline Foam Lip (multiple frothy puffs, never a hard digital line!)
+    // 4. Organic Lacy Scalloped Shoreline Foam Lip (soft feathery foam edge where wave meets wet sand!)
     g.beginPath();
     for (let i = 0; i <= steps * 2; i++) {
       const nx = i / (steps * 2);
       const sy = world.getCurrentShoreY(nx) * h
-               + Math.sin(nx * 34 + t * 1.8) * 3.2
-               + Math.cos(nx * 67 - t * 1.3) * 1.6;
+               + Math.sin(nx * 32 + t * 1.7) * 3.4
+               + Math.cos(nx * 64 - t * 1.2) * 1.6;
       if (i === 0) g.moveTo(nx * w, sy);
       else g.lineTo(nx * w, sy);
     }
-    g.strokeStyle = 'rgba(164, 232, 252, 0.36)';
-    g.lineWidth = 9.0;
+    g.strokeStyle = 'rgba(164, 232, 252, 0.42)';
+    g.lineWidth = 10.5;
     g.stroke();
-    g.strokeStyle = 'rgba(244, 252, 255, 0.86)';
-    g.lineWidth = 2.8;
+    g.strokeStyle = 'rgba(246, 253, 255, 0.90)';
+    g.lineWidth = 3.0;
     g.stroke();
 
-    // Frothy scalloped foam puffs along the breaking shoreline lip
-    for (let i = 0; i < 42; i++) {
-      const nx = (i + 0.5) / 42;
-      const sy = world.getCurrentShoreY(nx) * h + Math.sin(nx * 34 + t * 1.8) * 3.2;
-      const puff = 0.5 + 0.5 * Math.sin(i * 2.7 + t * 2.1);
-      g.fillStyle = 'rgba(244, 253, 255, ' + (0.32 + puff * 0.45).toFixed(2) + ')';
-      g.beginPath();
-      g.ellipse(nx * w, sy + 2, (4 + puff * 8.5) * (w / 1200), (1.8 + puff * 2.6) * (w / 1200), 0.3, 0, Math.PI * 2);
-      g.fill();
+    // Soft lacy trailing foam tendrils right behind the breaking shoreline lip
+    g.beginPath();
+    for (let i = 0; i <= steps * 2; i++) {
+      const nx = i / (steps * 2);
+      const sy = world.getCurrentShoreY(nx) * h + 7
+               + Math.sin(nx * 26 - t * 1.4) * 4.2
+               + Math.cos(nx * 54 + t * 1.8) * 1.8;
+      if (i === 0) g.moveTo(nx * w, sy);
+      else g.lineTo(nx * w, sy);
     }
+    g.strokeStyle = 'rgba(224, 248, 255, 0.36)';
+    g.lineWidth = 2.0;
+    g.stroke();
 
     // 5. Clinging & popping seafoam bubbles left on wet sand as the wave recedes!
     for (let i = 0; i < world.foamBubbles.length; i++) {
@@ -1010,36 +1036,39 @@ window.HoshiBeach = window.HoshiBeach || {};
     const bw = pos.bw * shape.widthMul;
     const bh = pos.bh * shape.heightMul;
 
-    // Gentle pop-in scale & tap wobble tilt
+    // Gentle pop-in scale, juicy bounce when star splashes in, & tap wobble tilt
     const pop = b.placeAnim < 1 ? (0.45 + 0.55 * Math.sin(b.placeAnim * Math.PI * 0.62) / Math.sin(Math.PI * 0.62)) : 1;
+    const bounceSquish = b.bounceTimer > 0 ? Math.sin(b.bounceTimer * Math.PI * 2.2) * 0.08 * b.bounceTimer : 0;
     const tilt = b.shakeTimer > 0 ? Math.sin(b.shakeTimer * 28) * 0.13 * (b.shakeTimer / 0.65) * b.shakeDir : 0;
     const isActiveOpen = !b.corked && world.activeBottleId === b.id;
 
     g.save();
     g.translate(pos.x, pos.y);
     g.rotate(tilt);
-    g.scale(pop, pop);
+    g.scale(pop * (1 + bounceSquish), pop * (1 - bounceSquish * 0.85));
 
-    // 1. Colored moonlight glow pool cast onto the surrounding sand (additive screen light — zero dark rings!)
+    // 1. Colored moonlight glow pool cast onto the surrounding sand (radiant permanent lantern light when corked!)
     if (b.layers.length > 0) {
       const domColor = HB.SAND_BY_ID[b.layers[b.layers.length - 1].colorId] || HB.SAND_COLORS[0];
-      let glowBoost = 0.24 + (b.layers.length / HB.MAX_LAYERS) * 0.32;
+      let glowBoost = 0.28 + (b.layers.length / HB.MAX_LAYERS) * 0.42;
       if (b.corked) {
+        glowBoost += 0.22; // Completed bottles shine brightly and permanently on the beach!
         if (b.glowMode === 1) glowBoost *= 0.85 + 0.45 * Math.sin(b.shimmerPhase * 1.5);
-        else if (b.glowMode === 2) glowBoost *= 1.15;
+        else if (b.glowMode === 2) glowBoost *= 1.18;
         else if (b.glowMode === 3) glowBoost *= 0.9 + 0.35 * Math.sin(t * 2.5 + slot.index);
       }
-      if (b.innerSwirl > 0) glowBoost += b.innerSwirl * 0.3;
+      if (b.innerSwirl > 0) glowBoost += b.innerSwirl * 0.35;
+      if (b.splashTimer > 0) glowBoost += b.splashTimer * 0.32;
 
-      const aura = g.createRadialGradient(0, -bh * 0.34, bw * 0.12, 0, -bh * 0.25, bw * 1.75);
+      const aura = g.createRadialGradient(0, -bh * 0.36, bw * 0.12, 0, -bh * 0.25, bw * (b.corked ? 2.15 : 1.78));
       aura.addColorStop(0, domColor.glow);
       aura.addColorStop(1, 'rgba(255, 255, 255, 0)');
       g.save();
       g.globalCompositeOperation = 'screen';
-      g.globalAlpha = HB.clamp(glowBoost, 0.14, 0.72);
+      g.globalAlpha = HB.clamp(glowBoost, 0.18, 0.88);
       g.fillStyle = aura;
       g.beginPath();
-      g.ellipse(0, -bh * 0.22, bw * 1.65, bh * 0.72, 0, 0, Math.PI * 2);
+      g.ellipse(0, -bh * 0.24, bw * (b.corked ? 1.95 : 1.65), bh * (b.corked ? 0.84 : 0.72), 0, 0, Math.PI * 2);
       g.fill();
       g.restore();
     }
@@ -1079,66 +1108,99 @@ window.HoshiBeach = window.HoshiBeach || {};
     const chamberTop = -bh * 0.70;
     const layerH = (chamberBot - chamberTop) / HB.MAX_LAYERS;
 
-    // Draw poured sand layers from bottom (index 0) to top in exact order!
+    // Draw poured liquid/star-sand layers from bottom (index 0) to top in exact order!
+    // Each of the 5 layers raises the surface by a bold, unmistakable +20% with a sloshing luminous meniscus!
     let curY = chamberBot;
     for (let li = 0; li < b.layers.length; li++) {
       const layer = b.layers[li];
       const col = HB.SAND_BY_ID[layer.colorId] || HB.SAND_COLORS[0];
+      const isTopLayer = li === b.layers.length - 1;
       const hThis = layerH * HB.smoothstep(0, 1, layer.fill);
       const nextY = curY - hThis;
-      const waveAmp = bw * 0.065;
+      const waveAmp = bw * 0.068;
+      const slosh = isTopLayer ? b.sloshAmp * bw * 0.085 : 0;
       const seed = layer.seed;
 
-      // Wavy hand-painted horizontal sand strata band
+      const evalTopY = function (u) {
+        return nextY
+          + Math.sin(u * Math.PI * 2.1 + seed) * waveAmp
+          + Math.cos(u * Math.PI * 4.2 + seed * 0.7) * waveAmp * 0.32
+          + Math.sin(u * Math.PI * 2.0 + b.sloshPhase) * slosh;
+      };
+
+      // Wavy hand-painted horizontal sand/liquid band
       g.beginPath();
       g.moveTo(-bw * 0.6, curY + waveAmp * 1.4);
-      g.lineTo(-bw * 0.6, nextY);
-      const segs = 12;
+      g.lineTo(-bw * 0.6, evalTopY(0));
+      const segs = 14;
       for (let s = 0; s <= segs; s++) {
         const u = s / segs;
         const px = (-0.55 + u * 1.1) * bw;
-        const wy = nextY + Math.sin(u * Math.PI * 2.2 + seed) * waveAmp
-                         + Math.cos(u * Math.PI * 4.5 + seed * 0.7) * waveAmp * 0.35;
-        g.lineTo(px, wy);
+        g.lineTo(px, evalTopY(u));
       }
       g.lineTo(bw * 0.6, curY + waveAmp * 1.4);
       g.closePath();
 
-      // Cylindrical 3D watercolor shading (darker curved sides, glowing sunlit core!)
+      // Cylindrical 3D watercolor shading (darker curved sides, luminous glowing center!)
       const lGrad = g.createLinearGradient(-bw * 0.5, 0, bw * 0.5, 0);
       lGrad.addColorStop(0.0, col.dark);
-      lGrad.addColorStop(0.24, col.mid);
-      lGrad.addColorStop(0.52, col.light);
-      lGrad.addColorStop(0.80, col.mid);
+      lGrad.addColorStop(0.22, col.mid);
+      lGrad.addColorStop(0.50, col.light);
+      lGrad.addColorStop(0.78, col.mid);
       lGrad.addColorStop(1.0, col.dark);
       g.fillStyle = lGrad;
       g.fill();
 
-      // Subtle darker watercolor pigment settling line along layer top edge
-      g.strokeStyle = 'rgba(34, 28, 48, 0.22)';
-      g.lineWidth = 1.1;
+      // Subtle inner tonal watercolor brush ribbon across mid-layer (matches assets/m08.jpg organic strata!)
+      g.save();
+      g.globalAlpha = 0.24;
+      g.strokeStyle = col.dark;
+      g.lineWidth = Math.max(2.2, hThis * 0.22);
       g.beginPath();
       for (let s = 0; s <= segs; s++) {
         const u = s / segs;
         const px = (-0.55 + u * 1.1) * bw;
-        const wy = nextY + Math.sin(u * Math.PI * 2.2 + seed) * waveAmp
-                         + Math.cos(u * Math.PI * 4.5 + seed * 0.7) * waveAmp * 0.35;
+        const my = HB.lerp(evalTopY(u), curY, 0.56) + Math.sin(u * 5 + seed) * 1.8;
+        if (s === 0) g.moveTo(px, my);
+        else g.lineTo(px, my);
+      }
+      g.stroke();
+      g.restore();
+
+      // Crisp luminous liquid meniscus highlight on the TOP surface so fill height is crystal-clear!
+      g.beginPath();
+      for (let s = 0; s <= segs; s++) {
+        const u = s / segs;
+        const px = (-0.55 + u * 1.1) * bw;
+        const wy = evalTopY(u);
         if (s === 0) g.moveTo(px, wy);
         else g.lineTo(px, wy);
       }
-      g.stroke();
+      if (isTopLayer) {
+        g.strokeStyle = col.meniscus || '#ffffff';
+        g.lineWidth = Math.max(2.6, bw * 0.055);
+        g.stroke();
+        // Secondary luminous sheen right beneath the meniscus
+        g.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+        g.lineWidth = Math.max(1.2, bw * 0.025);
+        g.stroke();
+      } else {
+        g.strokeStyle = 'rgba(34, 28, 48, 0.24)';
+        g.lineWidth = 1.15;
+        g.stroke();
+      }
 
       // Fine sparkling star-sand mineral grains trapped inside this layer
       const pr = HB.mulberry32(seed + 17);
       const swirlBoost = b.innerSwirl > 0.05 ? b.innerSwirl : 0;
-      for (let k = 0; k < 10; k++) {
+      for (let k = 0; k < 12; k++) {
         const gx = (pr() - 0.5) * bw * 0.78;
         const gy = HB.lerp(nextY + 2, curY - 2, pr()) - swirlBoost * Math.sin(t * 7 + k) * 5;
         const tw = 0.4 + 0.6 * Math.sin(b.shimmerPhase * 1.8 + k * 1.9 + li);
         g.fillStyle = col.spark;
-        g.globalAlpha = 0.35 + tw * 0.55;
+        g.globalAlpha = 0.40 + tw * 0.55;
         g.beginPath();
-        g.arc(gx, gy, (1.0 + pr() * 1.3) * (w / 1200), 0, Math.PI * 2);
+        g.arc(gx, gy, (1.0 + pr() * 1.4) * (w / 1200), 0, Math.PI * 2);
         g.fill();
       }
       g.globalAlpha = 1;
@@ -1146,11 +1208,24 @@ window.HoshiBeach = window.HoshiBeach || {};
       // Embedded shell / pearl / star-gem nestled right inside the sand layer!
       if (layer.embed) {
         const ex = ((seed % 3) - 1) * bw * 0.16;
-        const ey = nextY + hThis * 0.32;
-        HB.drawTreasure(g, layer.embed, ex, ey, bw * 0.16, ((seed % 7) - 3) * 0.15);
+        const ey = nextY + hThis * 0.34;
+        HB.drawTreasure(g, layer.embed, ex, ey, bw * 0.17, ((seed % 7) - 3) * 0.15);
       }
 
       curY = nextY;
+    }
+
+    // Rising luminous champagne star-bubbles inside freshly poured liquid/sand!
+    if (b.bubbles && b.bubbles.length > 0 && b.layers.length > 0) {
+      for (let bi = 0; bi < b.bubbles.length; bi++) {
+        const bb = b.bubbles[bi];
+        const bx = bb.xFrac * bw;
+        const by = HB.lerp(chamberBot - 4, curY + 2, bb.yFrac);
+        g.fillStyle = 'rgba(255, 255, 255, ' + (bb.life * 0.72).toFixed(2) + ')';
+        g.beginPath();
+        g.arc(bx, by, bb.r * (w / 1200), 0, Math.PI * 2);
+        g.fill();
+      }
     }
 
     // Swirling floating stardust inside bottle when tapped/shaken or in rainbow glow mode!
@@ -1305,6 +1380,42 @@ window.HoshiBeach = window.HoshiBeach || {};
       // Hanging charm swinging gently
       const swing = Math.sin(t * 2.2 + slot.index) * 0.12 + tilt * 1.4;
       HB.drawTreasure(g, b.neckCharm, Math.sin(swing) * 4, -bh * 0.78, bw * 0.19, swing);
+    }
+
+    // 8. Bright Mouth Splash Crown when a collected star pours into the bottle!
+    if (b.splashTimer > 0.02 && b.layers.length > 0) {
+      const topCol = HB.SAND_BY_ID[b.layers[b.layers.length - 1].colorId] || HB.SAND_COLORS[1];
+      const spR = bw * (0.35 + (1 - b.splashTimer) * 0.65);
+      g.save();
+      g.globalCompositeOperation = 'screen';
+      const sg = g.createRadialGradient(0, -bh * 0.96, 1, 0, -bh * 0.96, spR);
+      sg.addColorStop(0, '#ffffff');
+      sg.addColorStop(0.45, topCol.glow);
+      sg.addColorStop(1, 'rgba(255,255,255,0)');
+      g.globalAlpha = b.splashTimer * 0.9;
+      g.fillStyle = sg;
+      g.beginPath();
+      g.arc(0, -bh * 0.96, spR, 0, Math.PI * 2);
+      g.fill();
+      g.restore();
+    }
+
+    // 9. Gently rising starlight motes around completed corked bottles (signals permanent radiant treasure!)
+    if (b.corked && b.layers.length > 0) {
+      const topCol = HB.SAND_BY_ID[b.layers[b.layers.length - 1].colorId] || HB.SAND_COLORS[0];
+      g.save();
+      for (let m = 0; m < 4; m++) {
+        const phase = (t * 0.42 + m * 0.25 + slot.index * 0.19) % 1;
+        const mx = Math.sin(phase * Math.PI * 2.5 + m * 2.1 + slot.index) * bw * 0.56;
+        const my = -bh * (0.18 + phase * 0.92);
+        const ma = Math.sin(phase * Math.PI) * 0.78;
+        g.globalAlpha = ma;
+        g.fillStyle = topCol.spark;
+        g.beginPath();
+        g.arc(mx, my, (1.5 + (m % 2) * 0.9) * (w / 1200), 0, Math.PI * 2);
+        g.fill();
+      }
+      g.restore();
     }
 
     g.restore();
@@ -1830,6 +1941,56 @@ window.HoshiBeach = window.HoshiBeach || {};
       g.beginPath();
       g.arc(x, y + r * 0.25, r * (0.72 + glowPulse * 0.3), 0, Math.PI * 2);
       g.fill();
+    }
+    g.restore();
+  };
+
+  Renderer.prototype._drawFlyingStars = function (g, world, w, h, t) {
+    if (!world.flyingStars || !world.flyingStars.length) return;
+    g.save();
+    for (let i = 0; i < world.flyingStars.length; i++) {
+      const fs = world.flyingStars[i];
+      const col = HB.SAND_BY_ID[fs.colorId] || HB.SAND_COLORS[1];
+
+      // Luminous comet trail ribbon
+      if (fs.trail.length >= 2) {
+        for (let k = 1; k < fs.trail.length; k++) {
+          const a = fs.trail[k - 1];
+          const b = fs.trail[k];
+          const frac = k / fs.trail.length;
+          g.strokeStyle = col.light;
+          g.globalAlpha = frac * 0.75;
+          g.lineWidth = (2.5 + frac * 7.5) * (w / 1200);
+          g.lineCap = 'round';
+          g.beginPath();
+          g.moveTo(a.nx * w, a.ny * h);
+          g.lineTo(b.nx * w, b.ny * h);
+          g.stroke();
+        }
+      }
+      g.globalAlpha = 1;
+
+      const x = (fs.curNx !== undefined ? fs.curNx : fs.startNx) * w;
+      const y = (fs.curNy !== undefined ? fs.curNy : fs.startNy) * h;
+      const r = 10.5 * (w / 1200);
+
+      // Radiant glowing halo around flying star
+      const halo = g.createRadialGradient(x, y, 0, x, y, r * 3.0);
+      halo.addColorStop(0, '#ffffff');
+      halo.addColorStop(0.35, col.glow);
+      halo.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = halo;
+      g.beginPath();
+      g.arc(x, y, r * 3.0, 0, Math.PI * 2);
+      g.fill();
+
+      // Spinning bright 5-point star-sand crystal
+      HB.drawStarSandShape(g, x, y, r * 1.15, t * 7.5 + i);
+      g.fillStyle = '#ffffff';
+      g.fill();
+      g.strokeStyle = col.mid;
+      g.lineWidth = 1.6;
+      g.stroke();
     }
     g.restore();
   };
