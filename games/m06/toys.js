@@ -17,7 +17,8 @@
     const seq = ['car', 'robot', 'bunny', 'musicbox', 'ball', 'duck', 'teddy', 'train'];
     const kind = orderIndex < seq.length ? seq[orderIndex] : seq[orderIndex % seq.length];
     const variant = Math.floor(orderIndex / seq.length);
-    const customers = ['fox', 'bear', 'bunny', 'kitten', 'puppy', 'squirrel'];
+    // Start with the adorable Cat customer right away, and bring her & animal friends back!
+    const customers = ['kitten', 'bunny', 'bear', 'kitten', 'fox', 'puppy', 'squirrel'];
     const customerSpecies = customers[orderIndex % customers.length];
 
     const paletteOverrides = {
@@ -43,82 +44,85 @@
       scale: 1.12,
       shakeTimer: 0,
       happyBounce: 0,
+      celebrateTime: 0,
       blinkTimer: 0,
       oiledShine: 0,
       polished: 0,
-      glueSpots: [], // { ox, oy, radius, wet: 1..0 }
+      glueSpots: [],
       custom: {
         stitchColor: THREAD_COLORS[orderIndex % THREAD_COLORS.length],
         buttonColor: BUTTON_COLORS[orderIndex % BUTTON_COLORS.length],
         patchStyle: PATCH_STYLES[orderIndex % PATCH_STYLES.length],
       },
       tasks: [],
-      // Floor AI properties once repaired
       floor: null,
     };
 
-    // Build rich 2-to-3 step repair combinations per toy
+    // Every broken spot is visually separated & independent (NO prerequisite order locks!)
     if (kind === 'car') {
       toy.tasks = [
-        { id: 'axle_oil', type: 'oil', ox: 56, oy: 42, r: 48, progress: 0, done: false },
-        { id: 'front_wheel', type: 'wheel', ox: 56, oy: 42, r: 54, progress: 0, done: false, requires: 'axle_oil' },
-        { id: 'hood_wash', type: 'wash', ox: -16, oy: -12, r: 52, progress: 0, done: false },
+        { id: 'front_wheel', type: 'wheel', ox: 56, oy: 40, r: 58, progress: 0, done: false },
+        { id: 'hood_wash', type: 'wash', ox: -16, oy: -12, r: 54, progress: 0, done: false },
+        { id: 'bumper_rust', type: 'oil', ox: -78, oy: 12, r: 52, progress: 0, done: false },
       ];
       if (variant > 0) {
-        toy.tasks[2] = { id: 'bumper_screw', type: 'screw', ox: 96, oy: 18, r: 46, progress: 0, done: false };
+        toy.tasks[2] = { id: 'bumper_screw', type: 'screw', ox: -78, oy: 12, r: 52, progress: 0, done: false };
       }
     } else if (kind === 'robot') {
       toy.tasks = [
-        { id: 'chest_screw', type: 'screw', ox: -14, oy: 18, r: 48, progress: 0, done: false },
-        { id: 'joint_oil', type: 'oil', ox: 44, oy: 8, r: 48, progress: 0, done: false },
-        { id: 'antenna_hammer', type: 'hammer', ox: 0, oy: -94, r: 48, progress: 0, done: false },
+        { id: 'chest_screw', type: 'screw', ox: -16, oy: 18, r: 52, progress: 0, done: false },
+        { id: 'joint_oil', type: 'oil', ox: 44, oy: 10, r: 52, progress: 0, done: false },
+        { id: 'antenna_hammer', type: 'hammer', ox: 0, oy: -94, r: 54, progress: 0, done: false },
       ];
       if (variant > 0) {
-        toy.tasks.push({ id: 'panel_wash', type: 'wash', ox: 12, oy: -38, r: 46, progress: 0, done: false });
+        toy.tasks.push({ id: 'panel_wash', type: 'wash', ox: 14, oy: -40, r: 48, progress: 0, done: false });
       }
     } else if (kind === 'bunny') {
       toy.tasks = [
-        { id: 'arm_stitch', type: 'stitch', ox: 36, oy: 24, r: 52, progress: 0, done: false },
-        { id: 'ear_glue', type: 'glue', ox: 52, oy: -52, r: 48, progress: 0, done: false },
-        { id: 'ear_patch', type: 'patch', ox: 52, oy: -52, r: 50, progress: 0, done: false, requires: 'ear_glue' },
+        { id: 'arm_stitch', type: 'stitch', ox: 36, oy: 24, r: 54, progress: 0, done: false },
+        { id: 'ear_patch', type: 'patch', ox: 52, oy: -52, r: 54, progress: 0, done: false },
+        { id: 'belly_button', type: 'button', ox: -6, oy: 28, r: 50, progress: 0, done: false },
       ];
-      if (variant > 0) {
-        toy.tasks[1] = { id: 'belly_button', type: 'button', ox: 0, oy: 28, r: 46, progress: 0, done: false };
-        toy.tasks.splice(2, 1);
-      }
     } else if (kind === 'musicbox') {
       toy.tasks = [
-        { id: 'gear_oil', type: 'oil', ox: -36, oy: 18, r: 48, progress: 0, done: false },
-        { id: 'box_wind', type: 'wind', ox: 64, oy: 16, r: 52, progress: 0, done: false, requires: 'gear_oil' },
-        { id: 'lid_glue', type: 'glue', ox: 4, oy: -40, r: 48, progress: 0, done: false },
+        { id: 'gear_oil', type: 'oil', ox: -32, oy: 18, r: 52, progress: 0, done: false },
+        { id: 'box_wind', type: 'wind', ox: 64, oy: 16, r: 54, progress: 0, done: false },
+        { id: 'lid_glue', type: 'glue', ox: 4, oy: -40, r: 52, progress: 0, done: false },
       ];
     } else if (kind === 'ball') {
       toy.tasks = [
-        { id: 'hole_glue', type: 'glue', ox: 26, oy: -12, r: 48, progress: 0, done: false },
-        { id: 'hole_patch', type: 'patch', ox: 26, oy: -12, r: 50, progress: 0, done: false, requires: 'hole_glue' },
-        { id: 'ball_pump', type: 'pump', ox: -24, oy: 8, r: 62, progress: 0, done: false, requires: 'hole_patch' },
+        { id: 'hole_patch', type: 'patch', ox: 28, oy: -10, r: 54, progress: 0, done: false },
+        { id: 'ball_pump', type: 'pump', ox: -24, oy: 12, r: 64, progress: 0, done: false },
+        { id: 'mud_wash', type: 'wash', ox: -8, oy: -18, r: 52, progress: 0, done: false },
       ];
     } else if (kind === 'duck') {
       toy.tasks = [
-        { id: 'mud_wash', type: 'wash', ox: -10, oy: 12, r: 54, progress: 0, done: false },
-        { id: 'duck_wind', type: 'wind', ox: 54, oy: 18, r: 50, progress: 0, done: false },
-        { id: 'wing_stitch', type: 'stitch', ox: 12, oy: 18, r: 48, progress: 0, done: false },
+        { id: 'mud_wash', type: 'wash', ox: -14, oy: 12, r: 56, progress: 0, done: false },
+        { id: 'duck_wind', type: 'wind', ox: 54, oy: 18, r: 52, progress: 0, done: false },
+        { id: 'wing_stitch', type: 'stitch', ox: 12, oy: 18, r: 50, progress: 0, done: false },
       ];
     } else if (kind === 'teddy') {
       toy.tasks = [
-        { id: 'belly_stitch', type: 'stitch', ox: -22, oy: 28, r: 52, progress: 0, done: false },
-        { id: 'eye_button', type: 'button', ox: 18, oy: -38, r: 46, progress: 0, done: false },
-        { id: 'mud_wash', type: 'wash', ox: 22, oy: 34, r: 50, progress: 0, done: false },
+        { id: 'belly_stitch', type: 'stitch', ox: -22, oy: 28, r: 54, progress: 0, done: false },
+        { id: 'eye_button', type: 'button', ox: 18, oy: -38, r: 50, progress: 0, done: false },
+        { id: 'mud_wash', type: 'wash', ox: 22, oy: 34, r: 52, progress: 0, done: false },
       ];
     } else if (kind === 'train') {
       toy.tasks = [
-        { id: 'wheel_attach', type: 'wheel', ox: -40, oy: 44, r: 52, progress: 0, done: false },
-        { id: 'boiler_screw', type: 'screw', ox: 36, oy: 10, r: 48, progress: 0, done: false },
-        { id: 'stack_hammer', type: 'hammer', ox: 52, oy: -48, r: 48, progress: 0, done: false },
+        { id: 'wheel_attach', type: 'wheel', ox: -40, oy: 44, r: 56, progress: 0, done: false },
+        { id: 'boiler_screw', type: 'screw', ox: 36, oy: 10, r: 52, progress: 0, done: false },
+        { id: 'stack_hammer', type: 'hammer', ox: 52, oy: -48, r: 52, progress: 0, done: false },
       ];
     }
 
     return toy;
+  }
+
+  function getRepairRatio(toy) {
+    if (!toy || !toy.tasks.length) return 1;
+    let sum = 0;
+    for (const tk of toy.tasks) sum += tk.done ? 1 : tk.progress;
+    return sum / toy.tasks.length;
   }
 
   function isTaskActive(toy, task) {
@@ -136,17 +140,26 @@
     return toy.tasks.filter((t) => isTaskActive(toy, t));
   }
 
-  // Helper: pulsing target hint ring when player holds a matching tool!
+  // Helper: clearly visible warm inviting target ring on every broken part (zero text!)
   function drawTaskCue(ctx, x, y, r, t, isMatch) {
     ctx.save();
-    const pulse = 0.7 + 0.3 * Math.sin(t * (isMatch ? 8 : 3.5));
-    ctx.strokeStyle = isMatch
-      ? `rgba(255, 224, 96, ${0.75 + pulse * 0.25})`
-      : `rgba(255, 244, 198, ${0.22 + pulse * 0.22})`;
-    ctx.lineWidth = isMatch ? 4 : 2.2;
-    ctx.setLineDash([7, 6]);
+    const pulse = 0.65 + 0.35 * Math.sin(t * (isMatch ? 9 : 4.2));
+    // Soft luminous glow disk so broken spots stand out immediately!
+    const gg = ctx.createRadialGradient(x, y, 4, x, y, r * 0.72);
+    gg.addColorStop(0, isMatch ? 'rgba(255, 240, 148, 0.42)' : 'rgba(255, 242, 178, 0.24)');
+    gg.addColorStop(1, 'rgba(255, 240, 148, 0)');
+    ctx.fillStyle = gg;
     ctx.beginPath();
-    ctx.arc(x, y, r * (0.68 + pulse * 0.08), 0, Math.PI * 2);
+    ctx.arc(x, y, r * 0.72, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = isMatch
+      ? `rgba(255, 224, 88, ${0.82 + pulse * 0.18})`
+      : `rgba(255, 246, 200, ${0.48 + pulse * 0.34})`;
+    ctx.lineWidth = isMatch ? 4.2 : 2.8;
+    ctx.setLineDash([7, 5]);
+    ctx.beginPath();
+    ctx.arc(x, y, r * (0.58 + pulse * 0.09), 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.restore();
@@ -297,22 +310,58 @@
     const { heldToolId = null, isOnFloor = false } = opts;
     ctx.save();
 
+    const fullyFixed = isToyFullyRepaired(toy);
+    const repairRatio = getRepairRatio(toy);
+
     const shake = toy.shakeTimer > 0 ? Math.sin(toy.shakeTimer * 42) * 7 * Math.min(1, toy.shakeTimer * 2) : 0;
     const bounce = toy.happyBounce > 0 ? -Math.abs(Math.sin(toy.happyBounce * 10)) * 22 * Math.min(1, toy.happyBounce) : 0;
     const floorBob = isOnFloor && toy.floor ? toy.floor.bobY : 0;
     const faceDir = isOnFloor && toy.floor ? toy.floor.dir : 1;
 
-    ctx.translate(toy.x + shake, toy.y + bounce + floorBob);
+    // Lively wake-up celebration animation right on the workbench once fully fixed!
+    let wakeX = 0, wakeY = 0, wakeRot = 0;
+    if (fullyFixed && !isOnFloor) {
+      if (toy.kind === 'car' || toy.kind === 'train') {
+        wakeX = Math.sin(t * 7) * 26;
+        wakeY = -Math.abs(Math.sin(t * 14)) * 9;
+      } else if (toy.kind === 'ball' || toy.kind === 'bunny' || toy.kind === 'teddy') {
+        wakeY = -Math.abs(Math.sin(t * 9)) * 34;
+        wakeRot = Math.sin(t * 4.5) * 0.12;
+      } else {
+        wakeY = -Math.abs(Math.sin(t * 8)) * 18;
+        wakeRot = Math.sin(t * 10) * 0.14;
+      }
+    }
+
+    ctx.translate(toy.x + shake + wakeX, toy.y + bounce + floorBob + wakeY);
+    ctx.rotate(wakeRot);
     ctx.scale(toy.scale * faceDir, toy.scale);
+
+    // Warm golden glow halo growing as the toy comes back to life!
+    if (repairRatio > 0.25 && !isOnFloor) {
+      const aura = ctx.createRadialGradient(0, 0, 20, 0, 0, 120);
+      aura.addColorStop(0, `rgba(255, 240, 160, ${(repairRatio - 0.25) * 0.42})`);
+      aura.addColorStop(1, 'rgba(255, 240, 160, 0)');
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(0, 0, 120, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     // Ground/workbench soft contact shadow
     ctx.fillStyle = 'rgba(54, 30, 12, 0.25)';
     ctx.beginPath();
-    ctx.ellipse(0, 62, 78, 16, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 62 - wakeY * 0.5, 78, 16, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    const fullyFixed = isToyFullyRepaired(toy);
     const taskBy = (id) => toy.tasks.find((tk) => tk.id === id);
+
+    // Visible color restoration: broken toys start gently faded/dusty and brighten vibrantly as each part is fixed!
+    if (!isOnFloor && repairRatio < 1 && 'filter' in ctx) {
+      const sat = Math.round(52 + repairRatio * 52);
+      const bri = Math.round(88 + repairRatio * 14);
+      ctx.filter = `saturate(${sat}%) brightness(${bri}%)`;
+    }
 
     // Draw specific toy illustration
     if (toy.kind === 'car') {
@@ -333,26 +382,26 @@
       drawWoodenTrainToy(ctx, toy, t, fullyFixed, taskBy, isOnFloor);
     }
 
-    // Glossy oiled / brushed sparkles on repaired toys!
-    if (toy.polished > 0 || toy.oiledShine > 0 || fullyFixed) {
-      const spCount = toy.polished > 0 ? 3 : 1;
+    if ('filter' in ctx) ctx.filter = 'none';
+
+    // Glossy oiled / brushed / restored sparkles!
+    if (toy.polished > 0 || toy.oiledShine > 0 || repairRatio >= 0.65) {
+      const spCount = fullyFixed ? 4 : toy.polished > 0 ? 3 : 2;
       for (let i = 0; i < spCount; i++) {
-        const a = t * 1.4 + i * 2.1;
-        const sx = Math.cos(a) * 48;
-        const sy = -24 + Math.sin(a * 1.3) * 28;
-        const sr = (0.4 + 0.6 * Math.abs(Math.sin(t * 3 + i))) * (toy.polished > 0 ? 9 : 6);
-        if (sr > 2.5) drawTinyStar(ctx, sx, sy, sr, 'rgba(255, 249, 206, 0.9)');
+        const a = t * 1.6 + i * 1.8;
+        const sx = Math.cos(a) * 58;
+        const sy = -22 + Math.sin(a * 1.3) * 32;
+        const sr = (0.45 + 0.55 * Math.abs(Math.sin(t * 3.5 + i))) * (fullyFixed ? 10 : 7);
+        if (sr > 2.5) drawTinyStar(ctx, sx, sy, sr, 'rgba(255, 249, 206, 0.92)');
       }
     }
 
-    // Active task cues on the workbench (zero text, pure visual pulsing ring)
+    // Clear inviting rings on EVERY unfinished broken spot so kids see what to tap/drag immediately!
     if (!isOnFloor) {
       for (const tk of toy.tasks) {
         if (!isTaskActive(toy, tk)) continue;
-        const match = heldToolId && toolMatchesTask(heldToolId, tk.type);
-        if (match || tk.type === 'wheel' || tk.type === 'wind' || tk.type === 'pump') {
-          drawTaskCue(ctx, tk.ox, tk.oy, tk.r, t, match);
-        }
+        const match = Boolean(heldToolId);
+        drawTaskCue(ctx, tk.ox, tk.oy, tk.r, t, match);
       }
     }
 
@@ -377,12 +426,12 @@
   // 1. Iconic Red Vintage Sports Car (matching m06.jpg workbench hero!)
   function drawRedSportsCar(ctx, toy, t, fixed, taskBy, isOnFloor) {
     const wheelTask = taskBy('front_wheel');
-    const oilTask = taskBy('axle_oil');
+    const rustTask = taskBy('bumper_rust');
     const washTask = taskBy('hood_wash');
     const screwTask = taskBy('bumper_screw');
     const hasFrontWheel = !wheelTask || wheelTask.done;
     const tilt = hasFrontWheel ? 0 : 0.085;
-    const spin = isOnFloor ? t * 6.5 : fixed ? t * 2.5 : 0;
+    const spin = isOnFloor ? t * 6.5 : fixed ? t * 7.5 : 0;
 
     ctx.save();
     ctx.rotate(tilt);
@@ -469,15 +518,11 @@
       roundRect(ctx, 44, 34, 24, 12, 4); ctx.fill(); inkOutline(ctx, 2);
       ctx.beginPath(); ctx.arc(56, 40, 8, 0, Math.PI * 2);
       ctx.fillStyle = '#b4bdc2'; ctx.fill(); inkOutline(ctx, 1.8);
-      if (oilTask && !oilTask.done) {
-        drawRustSpot(ctx, 56, 40, 1 - oilTask.progress, t);
-      } else {
-        // Gleaming oiled axle shine!
-        ctx.fillStyle = 'rgba(244, 186, 62, 0.65)';
-        ctx.beginPath(); ctx.arc(56, 40, 11, 0, Math.PI * 2); ctx.fill();
-      }
     }
 
+    if (rustTask && !rustTask.done) {
+      drawRustSpot(ctx, rustTask.ox, rustTask.oy, 1 - rustTask.progress, t);
+    }
     if (washTask && !washTask.done) {
       drawMudSpot(ctx, washTask.ox, washTask.oy, 1 - washTask.progress);
     }
@@ -874,6 +919,7 @@
     const glueTask = taskBy('hole_glue');
     const patchTask = taskBy('hole_patch');
     const pumpTask = taskBy('ball_pump');
+    const washTask = taskBy('mud_wash');
     const inflate = pumpTask ? pumpTask.progress : 1;
 
     ctx.save();
@@ -937,6 +983,10 @@
       if (glueTask && glueTask.progress > 0) {
         drawGluePuddleOnToy(ctx, px, py, glueTask.progress, 0.8);
       }
+    }
+
+    if (washTask && !washTask.done) {
+      drawMudSpot(ctx, washTask.ox, washTask.oy, 1 - washTask.progress);
     }
 
     // Cute happy painted face once inflated!
@@ -1220,6 +1270,7 @@
     BUTTON_COLORS,
     PATCH_STYLES,
     createToyOrder,
+    getRepairRatio,
     isTaskActive,
     isToyFullyRepaired,
     getActiveTasks,
