@@ -154,15 +154,17 @@
         return;
       }
 
-      // 7. Check golden sun (warm sunbeam shimmer ripple!)
+      // 7. Check golden sun (warm sunbeam shimmer ripple -> watered buds burst toward bloom!)
       if (world.hitTestSun(pt.x, pt.y)) {
         world.triggerSunPulse();
-        // Flowers perk up & sparkle in sunlight!
-        flowerMgr.getBloomingPlants().forEach((pl) => {
-          pl.tapBounce = Math.max(pl.tapBounce, 0.5);
-          if (Math.random() < 0.45) {
+        flowerMgr.getAllPlants().forEach((pl) => {
+          pl.tapBounce = Math.max(pl.tapBounce, 0.55);
+          if (!pl.bloomed && pl.plot.moisture > 0.25) {
+            pl.growth = Math.min(0.99, pl.growth + 0.25);
+          }
+          if (Math.random() < 0.5) {
             const h = pl.getHeadPosition(world);
-            flowerMgr.spawnFragranceSparkles(h.x, h.y, { r: 255, g: 244, b: 170 }, 3);
+            flowerMgr.spawnFragranceSparkles(h.x, h.y, { r: 255, g: 244, b: 170 }, 4);
           }
         });
         return;
@@ -368,6 +370,12 @@
         const plants = flowerMgr.getAllPlants();
         const blooms = flowerMgr.getBloomingPlants();
         const emptyPlots = world.plots.filter((p) => !p.plant);
+        const tiers = { dry: 0, balanced: 0, lush: 0 };
+        const speciesSet = new Set();
+        blooms.forEach((b) => {
+          tiers[b.waterTier] = (tiers[b.waterTier] || 0) + 1;
+          speciesSet.add(b.species);
+        });
         return {
           frameCount,
           time: world.time,
@@ -376,7 +384,11 @@
           totalPlots: world.plots.length,
           plantCount: plants.length,
           bloomCount: blooms.length,
+          speciesBloomed: Array.from(speciesSet),
+          waterTiers: tiers,
           hybridCount: flowerMgr.getHybridCount(),
+          beeSpawnedPlants: plants.filter((p) => p.fromBee).length,
+          floatingSeedCount: flowerMgr.floatingSeeds.length,
           wetPatchCount: world.wetPatches.length,
           avgMoisture: world.plots.reduce((s, p) => s + p.moisture, 0) / world.plots.length,
           beeCount: creatures.bees.length,
@@ -384,6 +396,7 @@
           butterflyCount: creatures.butterflies.length,
           ladybugCount: creatures.ladybugs.length,
           birdMood: creatures.guardianBird.mood,
+          friendBirdActive: creatures.friendBird.active,
           birdPos: { x: Math.round(creatures.guardianBird.x), y: Math.round(creatures.guardianBird.y) },
           wateringCan: { x: Math.round(tools.wateringCan.x), y: Math.round(tools.wateringCan.y) },
           pouches: tools.pouches.map((p) => ({ species: p.species, x: Math.round(p.x), y: Math.round(p.y) })),
