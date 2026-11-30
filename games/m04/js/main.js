@@ -5,6 +5,7 @@
   const U = Garden.Utils;
 
   function boot() {
+    const tBootStart = performance.now();
     const canvas = document.getElementById('garden-canvas');
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -40,17 +41,22 @@
     window.addEventListener('resize', handleResize);
 
     // =========================================================================
-    // Unified Touch & Pointer Interaction (Tap + Drag seamlessly mixed!)
+    // Unified Touch & Pointer Interaction
+    //   Supports BOTH:
+    //   (A) Tap tool/seed to SELECT (glows/bounces!) -> Tap/Drag/Hold anywhere on garden!
+    //   (B) Direct drag from watering can / seed pouch onto soil/flowers!
     // =========================================================================
     const dragState = {
       active: false,
       pointerId: null,
-      kind: null, // 'can' | 'pouch' | 'bee' | 'cloud'
+      kind: null, // 'can' | 'pouch' | 'bee' | 'cloud' | 'remote_water' | 'remote_sow'
       target: null,
       startX: 0,
       startY: 0,
       offsetX: 0,
       offsetY: 0,
+      lastSowX: 0,
+      lastSowY: 0,
       moved: false
     };
 
@@ -67,8 +73,9 @@
       Garden.Sound.unlock();
       const pt = getPointerPos(e);
 
-      // 1. Check watering can first
+      // 1. Tap or drag Watering Can -> SELECT it immediately & prepare drag!
       if (tools.wateringCan.hitTest(pt.x, pt.y)) {
+        tools.selectWateringCan();
         dragState.active = true;
         dragState.pointerId = e.pointerId;
         dragState.kind = 'can';
@@ -78,15 +85,15 @@
         dragState.offsetX = tools.wateringCan.x - pt.x;
         dragState.offsetY = tools.wateringCan.y - pt.y;
         dragState.moved = false;
-        tools.wateringCan.dragging = true;
         if (canvas.setPointerCapture) canvas.setPointerCapture(e.pointerId);
         return;
       }
 
-      // 2. Check seed pouches
+      // 2. Tap or drag any Seed Pouch -> SELECT it immediately & prepare drag!
       for (let i = tools.pouches.length - 1; i >= 0; i--) {
         const pouch = tools.pouches[i];
         if (pouch.hitTest(pt.x, pt.y)) {
+          tools.selectPouch(pouch);
           dragState.active = true;
           dragState.pointerId = e.pointerId;
           dragState.kind = 'pouch';
@@ -96,48 +103,18 @@
           dragState.offsetX = pouch.x - pt.x;
           dragState.offsetY = pouch.y - pt.y;
           dragState.moved = false;
-          pouch.dragging = true;
           if (canvas.setPointerCapture) canvas.setPointerCapture(e.pointerId);
           return;
         }
       }
 
-      // 3. Check bumblebees (tap = surprise zip, drag = gentle guided pollination!)
-      const bee = creatures.hitTestBee(pt.x, pt.y);
-      if (bee) {
-        dragState.active = true;
-        dragState.pointerId = e.pointerId;
-        dragState.kind = 'bee';
-        dragState.target = bee;
-        dragState.startX = pt.x;
-        dragState.startY = pt.y;
-        dragState.offsetX = bee.x - pt.x;
-        dragState.offsetY = bee.y - pt.y;
-        dragState.moved = false;
-        if (canvas.setPointerCapture) canvas.setPointerCapture(e.pointerId);
-        return;
-      }
-
-      // 4. Check Guardian Bird (and companion bird!)
+      // 3. Resident creatures & sky always stay interactive!
       const bird = creatures.hitTestBird(pt.x, pt.y);
       if (bird) {
         bird.tapSing(flowerMgr.getBloomingPlants().length);
         return;
       }
 
-      // 5. Check butterflies & ladybugs
-      const bfly = creatures.hitTestButterfly(pt.x, pt.y);
-      if (bfly) {
-        bfly.tapFlutter(flowerMgr);
-        return;
-      }
-      const bug = creatures.hitTestLadybug(pt.x, pt.y);
-      if (bug) {
-        bug.tapPlay(flowerMgr, world);
-        return;
-      }
-
-      // 6. Check sky clouds (tap = squeeze sunshower, drag = slide cloud!)
       const cloud = world.hitTestCloud(pt.x, pt.y);
       if (cloud) {
         dragState.active = true;
@@ -154,7 +131,6 @@
         return;
       }
 
-      // 7. Check golden sun (warm sunbeam shimmer ripple -> watered buds burst toward bloom!)
       if (world.hitTestSun(pt.x, pt.y)) {
         world.triggerSunPulse();
         flowerMgr.getAllPlants().forEach((pl) => {
@@ -170,11 +146,67 @@
         return;
       }
 
-      // 8. Tap flowers, buds, or border flowers
+      // 4. If WATERING CAN IS SELECTED -> Tap / Drag / Long-press ANY flower, soil, or grass pours water right there!
+      if (tools.selected && tools.selected.kind === 'can' && pt.y > H * 0.30) {
+        tools.wateringCan.startRemotePour(pt.x, pt.y, true);
+        dragState.active = true;
+        dragState.pointerId = e.pointerId;
+        dragState.kind = 'remote_water';
+        dragState.target = tools.wateringCan;
+        dragState.startX = pt.x;
+        dragState.startY = pt.y;
+        dragState.moved = false;
+        if (canvas.setPointerCapture) canvas.setPointerCapture(e.pointerId);
+        return;
+      }
+
+      // 5. If A SEED POUCH IS SELECTED -> Tap / Drag ANY empty soil or meadow grass plants right there!
+      if (tools.selected && tools.selected.kind === 'pouch' && pt.y > H * 0.33 && pt.y < H * 0.87) {
+        const pouch = tools.selected.pouch;
+        tools.sowAtSpot(pt.x, pt.y, pouch);
+        dragState.active = true;
+        dragState.pointerId = e.pointerId;
+        dragState.kind = 'remote_sow';
+        dragState.target = pouch;
+        dragState.startX = pt.x;
+        dragState.startY = pt.y;
+        dragState.lastSowX = pt.x;
+        dragState.lastSowY = pt.y;
+        dragState.moved = false;
+        if (canvas.setPointerCapture) canvas.setPointerCapture(e.pointerId);
+        return;
+      }
+
+      // 6. Otherwise (no tool selected), tap/drag bees, butterflies, ladybugs, flowers, soil, meadow!
+      const bee = creatures.hitTestBee(pt.x, pt.y);
+      if (bee) {
+        dragState.active = true;
+        dragState.pointerId = e.pointerId;
+        dragState.kind = 'bee';
+        dragState.target = bee;
+        dragState.startX = pt.x;
+        dragState.startY = pt.y;
+        dragState.offsetX = bee.x - pt.x;
+        dragState.offsetY = bee.y - pt.y;
+        dragState.moved = false;
+        if (canvas.setPointerCapture) canvas.setPointerCapture(e.pointerId);
+        return;
+      }
+
+      const bfly = creatures.hitTestButterfly(pt.x, pt.y);
+      if (bfly) {
+        bfly.tapFlutter(flowerMgr);
+        return;
+      }
+      const bug = creatures.hitTestLadybug(pt.x, pt.y);
+      if (bug) {
+        bug.tapPlay(flowerMgr, world);
+        return;
+      }
+
       const plantHit = flowerMgr.tapPlantAt(pt.x, pt.y);
       if (plantHit) {
         if (plantHit.type === 'bloom') {
-          // Nearby bee notices the fragrant flower!
           const freeBee = creatures.bees.find((b) => b.mood === 'curious' || b.mood === 'flying');
           if (freeBee) {
             freeBee.targetPlant = plantHit.plant;
@@ -184,14 +216,12 @@
         return;
       }
 
-      // 9. Tap bare soil furrow -> crumbling dirt clods & tiny dampness puff
       if (world.isPointOnFurrow(pt.x, pt.y, 1.15)) {
         world.spawnSoilCrumble(pt.x, pt.y, 8);
         Garden.Sound.playSoilCrumble();
         return;
       }
 
-      // 10. Gentle tap on meadow grass or sky -> soft fragrant breeze!
       world.triggerBreeze(0.85);
       flowerMgr.triggerBreezePetals();
     });
@@ -205,11 +235,25 @@
       }
 
       if (dragState.kind === 'can') {
-        tools.wateringCan.x = U.clamp(pt.x + dragState.offsetX, 40, W - 50);
-        tools.wateringCan.y = U.clamp(pt.y + dragState.offsetY, 60, H - 30);
+        if (dragState.moved) {
+          tools.wateringCan.dragging = true;
+          tools.wateringCan.x = U.clamp(pt.x + dragState.offsetX, 40, W - 50);
+          tools.wateringCan.y = U.clamp(pt.y + dragState.offsetY, 60, H - 30);
+        }
       } else if (dragState.kind === 'pouch') {
-        dragState.target.x = U.clamp(pt.x + dragState.offsetX, 30, W - 30);
-        dragState.target.y = U.clamp(pt.y + dragState.offsetY, 60, H - 30);
+        if (dragState.moved) {
+          dragState.target.dragging = true;
+          dragState.target.x = U.clamp(pt.x + dragState.offsetX, 30, W - 30);
+          dragState.target.y = U.clamp(pt.y + dragState.offsetY, 60, H - 30);
+        }
+      } else if (dragState.kind === 'remote_water') {
+        tools.wateringCan.updateRemotePour(U.clamp(pt.x, 30, W - 30), U.clamp(pt.y, H * 0.33, H * 0.94));
+      } else if (dragState.kind === 'remote_sow') {
+        if (pt.y > H * 0.33 && pt.y < H * 0.87 && U.dist(pt.x, pt.y, dragState.lastSowX, dragState.lastSowY) > 58 * (H / 800)) {
+          tools.sowAtSpot(pt.x, pt.y, dragState.target);
+          dragState.lastSowX = pt.x;
+          dragState.lastSowY = pt.y;
+        }
       } else if (dragState.kind === 'bee' && dragState.moved) {
         const bee = dragState.target;
         if (bee.mood !== 'guided') {
@@ -237,9 +281,8 @@
         }
       } else if (dragState.kind === 'pouch') {
         dragState.target.dragging = false;
-        if (!dragState.moved) {
-          tools.tapSeedPouch(dragState.target);
-        }
+      } else if (dragState.kind === 'remote_water') {
+        tools.wateringCan.endRemotePourHold();
       } else if (dragState.kind === 'bee') {
         if (!dragState.moved) {
           dragState.target.tapSurprise(flowerMgr, world);
@@ -264,11 +307,11 @@
     canvas.addEventListener('pointercancel', endDrag);
 
     // =========================================================================
-    // Living World Event Director ("次々と新しいことが起きる" — every 18-32s!)
+    // Living World Event Director (continuous joyful autonomous life!)
     // =========================================================================
-    let breezeTimer = 14;
-    let sunshowerTimer = 32;
-    let idleSeedTimer = 24;
+    let breezeTimer = 15;
+    let sunshowerTimer = 36;
+    let idleSeedTimer = 30;
 
     function updateWorldEvents(dt) {
       breezeTimer -= dt;
@@ -280,19 +323,17 @@
 
       sunshowerTimer -= dt;
       if (sunshowerTimer <= 0) {
-        sunshowerTimer = 42 + Math.random() * 16;
-        // Pick a cloud over the central garden to sprinkle a refreshing sunshower + rainbow!
+        sunshowerTimer = 44 + Math.random() * 16;
         const midClouds = world.clouds.filter((c) => c.x > W * 0.15 && c.x < W * 0.85);
         world.triggerSunshower(midClouds.length > 0 ? U.pick(midClouds) : world.clouds[0]);
       }
 
-      // Even during long idle periods, blooming flowers occasionally drift a tiny hybrid seed on the breeze!
       idleSeedTimer -= dt;
       if (idleSeedTimer <= 0) {
-        idleSeedTimer = 26 + Math.random() * 14;
+        idleSeedTimer = 28 + Math.random() * 14;
         const blooms = flowerMgr.getBloomingPlants();
-        const empties = world.plots.filter((p) => !p.plant);
-        if (blooms.length >= 2 && empties.length > 6 && flowerMgr.floatingSeeds.length === 0) {
+        const empties = world.plots.filter((p) => !p.isLawnPlot && !p.plant);
+        if (blooms.length >= 2 && empties.length > 14 && flowerMgr.floatingSeeds.length === 0) {
           const b1 = U.pick(blooms);
           const b2 = U.pick(blooms);
           const h = b1.getHeadPosition(world);
@@ -302,17 +343,33 @@
             centerColor: { ...b1.centerColor },
             pattern: U.pick(['ombre', 'bicolor', 'speckled']),
             generation: Math.min(6, Math.max(b1.generation, b2.generation) + 1),
-            isHybrid: true
+            isHybrid: true,
+            fromBee: true
           });
         }
       }
     }
 
     // =========================================================================
-    // Main Continuous requestAnimationFrame Loop
+    // Render & Continuous requestAnimationFrame Loop (Instant First Paint!)
     // =========================================================================
     let lastTs = performance.now();
     let frameCount = 0;
+
+    function renderScene() {
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      world.drawSkyAndBackdrop(ctx);
+      creatures.drawBirds(ctx);
+      world.drawGrassLayer(ctx);
+      flowerMgr.drawAllPlantsAndBorders(ctx);
+      creatures.drawLadybugs(ctx);
+      flowerMgr.drawParticles(ctx);
+      creatures.drawFlyingCreaturesAndPollen(ctx);
+      tools.draw(ctx, world.time);
+      world.drawRainAndSunOverlay(ctx);
+      ctx.restore();
+    }
 
     function tick(now) {
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
@@ -327,49 +384,22 @@
       updateWorldEvents(dt);
       Garden.Sound.update(dt);
 
-      // Render complete storybook watercolor painting
-      ctx.save();
-      ctx.scale(dpr, dpr);
-
-      // 1. Sky, drifting clouds, rainbow, golden sunbeams, rolling hills, shed, furrows & liquid wet soil
-      world.drawSkyAndBackdrop(ctx);
-
-      // 2. Guardian Bird(s) perched on the cozy shed
-      creatures.drawBirds(ctx);
-
-      // 3. Swaying meadow grass layer
-      world.drawGrassLayer(ctx);
-
-      // 4. Depth-sorted furrow flowers + lush framing border flowers
-      flowerMgr.drawAllPlantsAndBorders(ctx);
-
-      // 5. Cute spotted ladybugs crawling on stems & blooms
-      creatures.drawLadybugs(ctx);
-
-      // 6. Detached drifting petals, floating hybrid seeds & fragrance sparkles
-      flowerMgr.drawParticles(ctx);
-
-      // 7. Flying bumblebees (with golden stardust pollen trails) & watercolor butterflies
-      creatures.drawFlyingCreaturesAndPollen(ctx);
-
-      // 8. Interactive picture-book watering can & cloth seed pouches (+ falling water/seeds)
-      tools.draw(ctx);
-
-      // 9. Sunshower rain streaks, subtle golden-hour glaze & cold-press watercolor paper grain
-      world.drawRainAndSunOverlay(ctx);
-
-      ctx.restore();
+      renderScene();
       requestAnimationFrame(tick);
     }
 
+    // Paint frame 1 SYNCHRONOUSLY right away so the screen is NEVER blank on load!
+    renderScene();
+    frameCount = 1;
+    const firstPaintMs = Math.round(performance.now() - tBootStart);
     requestAnimationFrame(tick);
 
-    // Lightweight read-only telemetry hook for automated headless browser verification
+    // Read-only telemetry hook for automated headless browser verification
     global.__GARDEN__ = {
       getState: function () {
         const plants = flowerMgr.getAllPlants();
         const blooms = flowerMgr.getBloomingPlants();
-        const emptyPlots = world.plots.filter((p) => !p.plant);
+        const emptyFurrowPlots = world.plots.filter((p) => !p.isLawnPlot && !p.plant);
         const tiers = { dry: 0, balanced: 0, lush: 0 };
         const speciesSet = new Set();
         blooms.forEach((b) => {
@@ -377,20 +407,29 @@
           speciesSet.add(b.species);
         });
         return {
+          firstPaintMs,
           frameCount,
           time: world.time,
           width: W,
           height: H,
+          selectedTool: tools.getSelectedSummary(),
+          wateringCanPouring: !!(tools.wateringCan.dragging || tools.wateringCan.remotePourTarget || tools.wateringCan.tapPourTimer > 0),
+          waterDropCount: tools.wateringCan.drops.length,
           totalPlots: world.plots.length,
+          emptyFurrowCount: emptyFurrowPlots.length,
+          lawnPlotCount: world.plots.filter((p) => p.isLawnPlot).length,
           plantCount: plants.length,
           bloomCount: blooms.length,
           speciesBloomed: Array.from(speciesSet),
           waterTiers: tiers,
-          plantDetails: plants.slice(0, 8).map((p) => ({
+          plantDetails: plants.map((p) => ({
             id: p.plot.id,
+            isLawn: !!p.plot.isLawnPlot,
             x: Math.round(p.x),
             y: Math.round(p.y),
             species: p.species,
+            growth: Number(p.growth.toFixed(2)),
+            bloomed: p.bloomed,
             waterTier: p.waterTier,
             sizeMultiplier: Number(p.sizeMultiplier.toFixed(2)),
             stemStretch: Number(p.stemStretch.toFixed(2)),
@@ -410,9 +449,9 @@
           birdMood: creatures.guardianBird.mood,
           friendBirdActive: creatures.friendBird.active,
           birdPos: { x: Math.round(creatures.guardianBird.x), y: Math.round(creatures.guardianBird.y) },
-          wateringCan: { x: Math.round(tools.wateringCan.x), y: Math.round(tools.wateringCan.y) },
-          pouches: tools.pouches.map((p) => ({ species: p.species, x: Math.round(p.x), y: Math.round(p.y) })),
-          sampleEmptyPlot: emptyPlots[0] ? { id: emptyPlots[0].id, x: Math.round(emptyPlots[0].x), y: Math.round(emptyPlots[0].y) } : null,
+          wateringCan: { x: Math.round(tools.wateringCan.x), y: Math.round(tools.wateringCan.y), selected: tools.wateringCan.selected },
+          pouches: tools.pouches.map((p) => ({ species: p.species, x: Math.round(p.x), y: Math.round(p.y), selected: p.selected })),
+          sampleEmptyPlot: emptyFurrowPlots[0] ? { id: emptyFurrowPlots[0].id, x: Math.round(emptyFurrowPlots[0].x), y: Math.round(emptyFurrowPlots[0].y) } : null,
           sampleBloomHead: blooms[0] ? blooms[0].getHeadPosition(world) : null,
           cloudPos: world.clouds[0] ? { x: Math.round(world.clouds[0].x), y: Math.round(world.clouds[0].y) } : null
         };
@@ -420,9 +459,10 @@
     };
   }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', boot);
-  } else {
+  // Boot immediately if canvas is already in DOM (avoids waiting for extra lifecycle delay!)
+  if (document.getElementById('garden-canvas')) {
     boot();
+  } else {
+    document.addEventListener('DOMContentLoaded', boot);
   }
 })(window);
