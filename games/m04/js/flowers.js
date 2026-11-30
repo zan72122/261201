@@ -242,7 +242,7 @@
         }
 
         // Entering bloom!
-        if (prev < 0.99 && this.growth >= 0.99) {
+        if (!this.bloomed && this.growth >= 0.99) {
           this.growth = 1.0;
           this.bloomed = true;
           this._finalizeTraitsFromWater();
@@ -529,31 +529,28 @@
     }
 
     seedStarterGarden() {
-      // Initial sparse garden: 4 compact unwatered starter blooms + 3 sprouts!
-      // Watering ANY of these starter flowers immediately shoots it tall, big, lush & dewdrop-sparkling!
+      // Wide-open, inviting starter beds: only 3 compact blooms + 2 small sprouts on 41 plots (36 wide-open soil spots!)
       const starters = [
         { idx: 1, sp: 'poppy', g: 1.0, w: 0.16 },
-        { idx: 6, sp: 'daffodil', g: 1.0, w: 0.18 },
-        { idx: 12, sp: 'poppy', g: 1.0, w: 0.18 },
-        { idx: 16, sp: 'lupine', g: 1.0, w: 0.16 },
-        { idx: 21, sp: 'cornflower', g: 0.42, w: 0.12 },
-        { idx: 25, sp: 'marigold', g: 0.48, w: 0.12 },
-        { idx: 35, sp: 'daisy', g: 0.38, w: 0.12 }
+        { idx: 7, sp: 'daffodil', g: 1.0, w: 0.16 },
+        { idx: 12, sp: 'poppy', g: 1.0, w: 0.16 },
+        { idx: 21, sp: 'cornflower', g: 0.36, w: 0.10 },
+        { idx: 35, sp: 'daisy', g: 0.34, w: 0.10 }
       ];
 
       starters.forEach((st) => {
         const plot = this.world.plots[st.idx];
         if (!plot || plot.plant) return;
         plot.plant = new FlowerPlant(plot, st.sp, { initialGrowth: st.g, waterTotal: st.w });
-        plot.moisture = 0.12;
+        plot.moisture = 0.10;
       });
     }
 
-    plantSeedAt(x, y, speciesId, customGenetics) {
-      const reach = 105 * (this.world.H / 800);
-      // Prefer empty plot within reach so dragging a pouch fills bare soil generously!
+    plantSeedAt(x, y, speciesId, customGenetics, allowLawn) {
+      const furrowReach = 62 * (this.world.H / 800);
+      // 1. Prefer an empty plot right near (x, y)
       let emptyBest = null;
-      let emptyD = reach;
+      let emptyD = furrowReach;
       for (let i = 0; i < this.world.plots.length; i++) {
         const p = this.world.plots[i];
         if (p.plant) continue;
@@ -568,22 +565,38 @@
         const alreadyWet = emptyBest.moisture > 0.32;
         emptyBest.plant = new FlowerPlant(emptyBest, speciesId, {
           ...(customGenetics || {}),
-          initialGrowth: alreadyWet ? 0.24 : 0.14,
-          waterTotal: alreadyWet ? emptyBest.moisture * 0.8 : 0.0
+          initialGrowth: alreadyWet ? 0.24 : 0.15,
+          waterTotal: alreadyWet ? emptyBest.moisture * 0.85 : 0.0
         });
-        this.world.spawnSoilCrumble(emptyBest.x, emptyBest.y, 6);
-        this.spawnFragranceSparkles(emptyBest.x, emptyBest.y - 8, U.SPECIES[speciesId].color, 5);
+        this.world.spawnSoilCrumble(emptyBest.x, emptyBest.y, 7);
+        this.spawnFragranceSparkles(emptyBest.x, emptyBest.y - 8, U.SPECIES[speciesId].color, 7);
         return emptyBest.plant;
       }
 
-      // If no empty plot nearby, mix genetics with a nearby growing sprout/bud!
-      const plot = this.world.findNearestPlot(x, y, reach);
-      if (plot && plot.plant && plot.plant.growth < 0.85) {
+      // 2. If tapped/dropped on open grass or open furrow spot with no nearby occupied plant, create a custom plot right at (x, y)!
+      if (allowLawn && y > this.world.H * 0.35 && y < this.world.H * 0.86) {
+        const nearestAny = this.world.findNearestPlot(x, y, 36 * (this.world.H / 800));
+        if (!nearestAny) {
+          const lawnPlot = this.world.createCustomLawnPlot(x, y);
+          lawnPlot.plant = new FlowerPlant(lawnPlot, speciesId, {
+            ...(customGenetics || {}),
+            initialGrowth: 0.15,
+            waterTotal: 0.0
+          });
+          this.world.spawnSoilCrumble(x, y, 7);
+          this.spawnFragranceSparkles(x, y - 8, U.SPECIES[speciesId].color, 7);
+          return lawnPlot.plant;
+        }
+      }
+
+      // 3. If dropped directly on a growing sprout/bud, mix genetics into a two-tone hybrid!
+      const plot = this.world.findNearestPlot(x, y, 80 * (this.world.H / 800));
+      if (plot && plot.plant && plot.plant.growth < 0.88) {
         const donor = customGenetics && customGenetics.primaryColor
           ? customGenetics.primaryColor
           : U.SPECIES[speciesId].color;
         plot.plant.mixColorFrom(donor, 0.48, 'bicolor');
-        plot.plant.growth = Math.min(0.95, plot.plant.growth + 0.14);
+        plot.plant.growth = Math.min(0.95, plot.plant.growth + 0.16);
         this.spawnFragranceSparkles(plot.x, plot.y - 16, donor, 10);
         return plot.plant;
       }
