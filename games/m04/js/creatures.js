@@ -874,6 +874,7 @@
     monarch: { upper: '#f39832', lower: '#f8be4c', trim: '#38281c', spot: '#fff7e0' },
     blue:    { upper: '#6fb4ee', lower: '#a8d5f7', trim: '#344768', spot: '#eef7ff' },
     lemon:   { upper: '#f6e780', lower: '#fcf2b0', trim: '#63532c', spot: '#ffffff' },
+    rose:    { upper: '#f598b4', lower: '#fbc6d6', trim: '#593346', spot: '#fff5f8' },
     rainbow: { upper: '#f48fb1', lower: '#81d4fa', trim: '#5c4b7d', spot: '#fff59d', iridescent: true }
   };
 
@@ -1191,10 +1192,11 @@
         this.bees.push(bee);
       });
 
-      // 3 iconic watercolor butterflies from m04.jpg (Blue, Monarch Orange, Lemon Yellow!)
-      this.butterflies.push(new Butterfly(W * 0.22, H * 0.40, 'blue'));
-      this.butterflies.push(new Butterfly(W * 0.38, H * 0.30, 'monarch'));
-      this.butterflies.push(new Butterfly(W * 0.78, H * 0.45, 'lemon'));
+      // 4 iconic watercolor butterflies fluttering across the lush meadow (Blue, Monarch, Lemon, Rose!)
+      this.butterflies.push(new Butterfly(W * 0.21, H * 0.40, 'blue'));
+      this.butterflies.push(new Butterfly(W * 0.37, H * 0.28, 'monarch'));
+      this.butterflies.push(new Butterfly(W * 0.78, H * 0.44, 'lemon'));
+      this.butterflies.push(new Butterfly(W * 0.11, H * 0.52, 'rose'));
     }
 
     spawnPollenTrail(x, y, color, intensity) {
