@@ -3,22 +3,21 @@
 
   const JellySea = (window.JellySea = window.JellySea || {});
 
-  // High-contrast, vivid storybook jewel-pastel wheel (every step is unmistakably a different color!)
+  // Ordered high-contrast jewel-pastel cycle: EVERY consecutive step jumps >= 62-172 deg so 1 tap is ALWAYS unmistakable!
   const PALETTES = [
-    { name: 'rose',     h: 340, s: 84, l: 71 }, // 0: Vivid Sakura Rose Pink
-    { name: 'gold',     h: 46,  s: 94, l: 70 }, // 1: Radiant Sunshine Lemon Gold
-    { name: 'mint',     h: 154, s: 74, l: 65 }, // 2: Luminous Emerald Mint
-    { name: 'sky',      h: 204, s: 86, l: 68 }, // 3: Clear Cerulean Sky Blue
-    { name: 'lavender', h: 278, s: 78, l: 72 }, // 4: Royal Lilac Violet
-    { name: 'coral',    h: 18,  s: 90, l: 71 }  // 5: Warm Tangerine Peach Coral
+    { name: 'rose',     h: 340, s: 86, l: 70 }, // 0: Vivid Sakura Rose Pink
+    { name: 'gold',     h: 46,  s: 96, l: 69 }, // 1: Bright Sunshine Gold
+    { name: 'sky',      h: 204, s: 88, l: 67 }, // 2: Clear Cerulean Blue
+    { name: 'coral',    h: 14,  s: 92, l: 69 }, // 3: Vivid Red-Orange Coral
+    { name: 'mint',     h: 152, s: 78, l: 64 }, // 4: Bright Emerald Mint
+    { name: 'lavender', h: 278, s: 82, l: 71 }  // 5: Rich Royal Violet
   ];
 
-  // Four natural spatial zones (drives location x order sea tint & resident branching)
   const ZONE_PROFILES = {
     sun:  { color: PALETTES[1], ornament: 'crown',       pattern: 'starGlitter', tentacle: 'glowTipped' },
-    kelp: { color: PALETTES[2], ornament: 'starAntlers', pattern: 'marble',      tentacle: 'ribbonFrill' },
+    kelp: { color: PALETTES[4], ornament: 'starAntlers', pattern: 'marble',      tentacle: 'ribbonFrill' },
     reef: { color: PALETTES[0], ornament: 'flowerHalo',  pattern: 'heartCore',   tentacle: 'pearlTipped' },
-    deep: { color: PALETTES[4], ornament: 'horns',       pattern: 'auroraBands', tentacle: 'glowTipped' }
+    deep: { color: PALETTES[5], ornament: 'horns',       pattern: 'auroraBands', tentacle: 'glowTipped' }
   };
 
   function hsl(h, s, l, a) {
@@ -34,7 +33,6 @@
     return d > 180 ? 360 - d : d;
   }
 
-  // Distinct combinatorial child color from two parent colors (e.g. Pink+Gold->Coral, Pink+Blue->Violet, Gold+Blue->Mint!)
   function mixColors(c1, c2, w1) {
     const w = w1 === undefined ? 0.5 : w1;
     const w2 = 1 - w;
@@ -45,31 +43,34 @@
     let h = (Math.atan2(y, x) * 180) / Math.PI;
     if (h < 0) h += 360;
     if (Math.hypot(x, y) < 0.18) {
-      // Complementary colors synthesize into glowing turquoise or radiant violet!
-      h = (c1.h + 95) % 360;
+      h = (c1.h + 100) % 360;
     }
-    const s = Math.max(66, Math.min(94, c1.s * w + c2.s * w2 + 6));
-    const l = Math.max(64, Math.min(76, c1.l * w + c2.l * w2));
+    const s = Math.max(72, Math.min(95, c1.s * w + c2.s * w2 + 5));
+    const l = Math.max(63, Math.min(74, c1.l * w + c2.l * w2));
     return { h: h, s: s, l: l };
   }
 
-  // Pick a guaranteed visually distinct next palette color (at least ~95 deg away from current hue!)
-  function pickDistinctNextColor(currentColor, preferredColor) {
-    if (preferredColor && hueDiff(currentColor.h, preferredColor.h) >= 75) {
-      return { h: preferredColor.h, s: preferredColor.s, l: preferredColor.l };
-    }
-    // Find closest palette index, then jump +2 steps around the 6-color wheel (~120 deg shift!)
+  function findClosestPaletteIdx(col) {
     let bestIdx = 0;
-    let bestDiff = 999;
+    let bestD = 999;
     for (let i = 0; i < PALETTES.length; i++) {
-      const d = hueDiff(currentColor.h, PALETTES[i].h);
-      if (d < bestDiff) {
-        bestDiff = d;
+      const d = hueDiff(col.h, PALETTES[i].h);
+      if (d < bestD) {
+        bestD = d;
         bestIdx = i;
       }
     }
-    const next = PALETTES[(bestIdx + 2) % PALETTES.length];
-    return { h: next.h, s: next.s, l: next.l };
+    return bestIdx;
+  }
+
+  // Deterministic high-contrast next color along the 6-step wheel (EVERY tap visibly changes full-body hue!)
+  function pickDistinctNextColor(currentColor, curIdxHint) {
+    const idx = curIdxHint !== undefined && curIdxHint >= 0
+      ? curIdxHint
+      : findClosestPaletteIdx(currentColor);
+    const nextIdx = (idx + 1) % PALETTES.length;
+    const p = PALETTES[nextIdx];
+    return { color: { h: p.h, s: p.s, l: p.l }, paletteIdx: nextIdx };
   }
 
   function colorRelation(c1, c2) {
@@ -90,21 +91,23 @@
       this.id = nextJellyId++;
       this.x = opts.x;
       this.y = opts.y;
-      this.vx = opts.vx || (Math.random() - 0.5) * 12;
-      this.vy = opts.vy || (Math.random() - 0.5) * 8;
-      this.tier = opts.tier || 1; // 1..5 (4-5 are giant Elder jellies!)
+      this.vx = opts.vx || (Math.random() - 0.5) * 10;
+      this.vy = opts.vy || (Math.random() - 0.5) * 6;
+      this.tier = opts.tier || 1; // 1..5
       this.isElder = !!opts.isElder;
-      this.mass = Math.pow(1.52, this.tier - 1);
+      this.mass = Math.pow(1.48, this.tier - 1);
       this.radius = this._tierRadius(this.tier, opts.scale || 1);
       this.targetRadius = this.radius;
 
-      // Permanent touched/awakened state: 0 = untouched, >= 1 = touched (unmistakable visual badge!)
+      // Touched/awakened state & exact 3-tap split counter
       this.awakened = opts.awakened || 0;
-      this.tapCount = opts.tapCount || (this.awakened > 0 ? 1 : 0);
-      this.orbitStars = this.awakened > 0 ? Math.min(4, 1 + this.awakened) : 0;
+      this.tapCount = opts.tapCount || 0; // Total taps on this jelly
+      this.splitChargeTaps = opts.splitChargeTaps || 0; // 0 -> 1 -> 2 -> 3 (triggers slow mitosis split!)
+      this.orbitStars = this.awakened > 0 ? Math.min(4, 1 + this.splitChargeTaps) : 0;
 
       const base = opts.color || PALETTES[Math.floor(Math.random() * PALETTES.length)];
       this.color = { h: base.h, s: base.s, l: base.l };
+      this.paletteIdx = opts.paletteIdx !== undefined ? opts.paletteIdx : findClosestPaletteIdx(this.color);
       this.colorHistory = opts.colorHistory
         ? opts.colorHistory.slice(0, 6)
         : [{ h: base.h, s: base.s, l: base.l }];
@@ -115,7 +118,10 @@
       this.tentacleStyle = opts.tentacleStyle || 'classic';
       this.mergeCount = opts.mergeCount || 0;
       this.spinGlow = opts.spinGlow || (this.awakened > 0 ? 0.5 : 0);
-      this.colorFlash = 0; // Brief bright shimmer when changing color
+      this.colorFlash = 0;
+
+      // Slow, clearly visible mitosis split animation state (0 = none, 0..1 = stretching figure-8 before parting into 2!)
+      this.splitting = null; // { progress, duration, childColor, zoneKey, angle }
 
       // Soft-body elastic physics
       this.squash = 0;
@@ -125,12 +131,11 @@
       this.tilt = 0;
       this.tiltVel = 0;
       this.breathPhase = Math.random() * Math.PI * 2;
-      this.breathSpeed = this.isElder ? 1.05 : (1.45 - (this.tier - 1) * 0.12 + Math.random() * 0.2);
-      this.swimCooldown = 1.8 + Math.random() * 2.8;
+      this.breathSpeed = this.isElder ? 1.05 : (1.42 - (this.tier - 1) * 0.10 + Math.random() * 0.2);
+      this.swimCooldown = 2.0 + Math.random() * 2.8;
 
       // Emotion & expression state
-      // Untouched jellies default to 'calm' (or 'sleepy' on idle); touched jellies permanently keep 'touchedHappy' smile when calm!
-      this.emotion = opts.emotion || (this.awakened > 0 ? 'happy' : 'calm');
+      this.emotion = opts.emotion || (this.awakened > 0 ? 'touchedHappy' : 'calm');
       this.emotionTimer = opts.emotionTimer || 0;
       this.blinkTimer = 2 + Math.random() * 4;
       this.blinkPhase = 0;
@@ -141,11 +146,11 @@
       this.draggedBy = null;
       this.dragTargetX = this.x;
       this.dragTargetY = this.y;
-      this.chargeProgress = 0; // Long-press charge visual (0..1)
+      this.chargeProgress = 0;
       this.birthPop = 1;
       this.playerTouchedTimer = 0;
 
-      // Persistent home neighborhood (updated when dragged/pushed!)
+      // Persistent home neighborhood so every jelly stays calmly countable where it lives/splits!
       this.homeXNorm = opts.homeXNorm !== undefined ? opts.homeXNorm : null;
       this.homeYNorm = opts.homeYNorm !== undefined ? opts.homeYNorm : (0.24 + Math.random() * 0.46);
 
@@ -157,34 +162,43 @@
     }
 
     _tierRadius(tier, scale) {
-      const table = [0, 23, 34, 46, 66, 86];
-      return (table[Math.max(1, Math.min(5, tier))] || 32) * scale;
+      // Generous, clearly visible sizes even for Tier 1 small jellies!
+      const table = [0, 30, 38, 48, 66, 86];
+      return (table[Math.max(1, Math.min(5, tier))] || 34) * scale;
     }
 
     updateScale(scale) {
       this.targetRadius = this._tierRadius(this.tier, scale);
     }
 
-    // Guaranteed bold, unmistakable full-body color shift + permanent touched visual upgrades!
+    // Guaranteed bold, unmistakable full-body color change on EVERY single tap!
     transformOnTap(zoneKey, scale, explicitColor) {
       const profile = ZONE_PROFILES[zoneKey] || ZONE_PROFILES.sun;
       const oldColor = { h: this.color.h, s: this.color.s, l: this.color.l };
-      const nextColor = explicitColor
-        ? { h: explicitColor.h, s: explicitColor.s, l: explicitColor.l }
-        : pickDistinctNextColor(oldColor, this.tapCount === 0 ? profile.color : null);
+
+      let nextColor;
+      if (explicitColor) {
+        nextColor = { h: explicitColor.h, s: explicitColor.s, l: explicitColor.l };
+        this.paletteIdx = findClosestPaletteIdx(nextColor);
+      } else {
+        const picked = pickDistinctNextColor(oldColor, this.paletteIdx);
+        nextColor = picked.color;
+        this.paletteIdx = picked.paletteIdx;
+      }
 
       this.colorHistory.unshift({ h: nextColor.h, s: nextColor.s, l: nextColor.l });
       if (this.colorHistory.length > 6) this.colorHistory.pop();
       this.color = nextColor;
 
       this.tapCount++;
+      this.splitChargeTaps++;
       this.awakened = Math.min(5, this.awakened + 1);
-      this.orbitStars = Math.min(4, 1 + this.awakened);
+      this.orbitStars = Math.min(4, Math.max(1, this.splitChargeTaps));
       this.spinGlow = 1.05;
       this.colorFlash = 1.0;
       this.birthPop = 0.85;
 
-      // Upgrade visible ornament, pattern & tentacle tips so touched jellies look unmistakably special!
+      // Visual upgrades so touched jellies immediately stand out from untouched ones
       if (this.ornament === 'none') {
         this.ornament = profile.ornament;
       } else {
@@ -192,13 +206,6 @@
       }
       this.pattern = PATTERN_CYCLE[(this.tapCount + this.id) % PATTERN_CYCLE.length];
       this.tentacleStyle = TENTACLE_CYCLE[(this.tapCount + this.id) % TENTACLE_CYCLE.length];
-
-      // Slight joyful growth for Tier 1 babies on 1st touch
-      if (this.tier === 1 && !this.isElder && this.tapCount === 1) {
-        this.tier = 2;
-        this.mass = Math.pow(1.52, this.tier - 1);
-        this.targetRadius = this._tierRadius(this.tier, scale);
-      }
 
       this._rebuildBlisters();
       this._rebuildTentacles();
@@ -269,7 +276,7 @@
 
     anchorHere(W, H) {
       this.homeXNorm = Math.max(0.08, Math.min(0.92, this.x / Math.max(1, W)));
-      this.homeYNorm = Math.max(0.18, Math.min(0.78, this.y / Math.max(1, H)));
+      this.homeYNorm = Math.max(0.18, Math.min(0.76, this.y / Math.max(1, H)));
     }
 
     update(dt, fluid, world) {
@@ -282,7 +289,6 @@
       if (this.mergeCooldown > 0) this.mergeCooldown = Math.max(0, this.mergeCooldown - dt);
       if (this.playerTouchedTimer > 0) this.playerTouchedTimer = Math.max(0, this.playerTouchedTimer - dt);
 
-      // Permanent soft glow on all touched/awakened jellies
       const minGlow = this.awakened > 0 ? Math.min(0.75, 0.42 + this.awakened * 0.08) : 0;
       if (this.spinGlow > minGlow) {
         this.spinGlow = Math.max(minGlow, this.spinGlow - dt * 0.45);
@@ -290,10 +296,22 @@
         this.spinGlow = minGlow;
       }
 
+      // Advance slow visible mitosis split animation!
+      if (this.splitting) {
+        this.splitting.progress += dt / this.splitting.duration;
+        this.wobbleAmp = Math.max(this.wobbleAmp, 0.16);
+        this.emotion = 'surprised';
+        this.emotionTimer = 0.6;
+        if (this.splitting.progress >= 1) {
+          const info = this.splitting;
+          this.splitting = null;
+          world.completeMitosisSplit(this, info);
+        }
+      }
+
       if (this.emotionTimer > 0) {
         this.emotionTimer -= dt;
         if (this.emotionTimer <= 0) {
-          // Touched jellies stay permanently cheerful ('touchedHappy'), untouched return to serene 'calm'!
           this.emotion = this.awakened > 0 ? 'touchedHappy' : 'calm';
         }
       } else {
@@ -315,32 +333,32 @@
       // Elastic squash-and-stretch spring
       const springK = 68 - (this.tier - 1) * 5;
       const springDamp = 5.8;
-      const chargeSquash = this.chargeProgress * 0.24;
-      const breathTarget = Math.sin(this.breathPhase) * 0.085 + chargeSquash;
+      const splitStretch = this.splitting ? Math.sin(this.splitting.progress * Math.PI) * 0.34 : 0;
+      const chargeSquash = this.chargeProgress * 0.24 + (this.splitChargeTaps === 2 ? Math.sin(this.breathPhase * 2.2) * 0.06 : 0);
+      const breathTarget = Math.sin(this.breathPhase) * 0.085 + chargeSquash + splitStretch;
       this.breathPhase += dt * this.breathSpeed;
       const force = (breathTarget - this.squash) * springK;
       this.squashVel = (this.squashVel + force * dt) * Math.exp(-springDamp * dt);
-      this.squash = Math.max(-0.42, Math.min(0.45, this.squash + this.squashVel * dt));
+      this.squash = Math.max(-0.42, Math.min(0.48, this.squash + this.squashVel * dt));
 
       this.wobblePhase += dt * (6.8 - this.tier * 0.4);
       this.wobbleAmp = 0.045 + (this.wobbleAmp - 0.045) * Math.exp(-2.1 * dt);
 
       // Gentle rhythmic swimming pulse
       this.swimCooldown -= dt;
-      if (this.swimCooldown <= 0 && !this.draggedBy) {
-        this.swimCooldown = this.isElder ? (3.5 + Math.random() * 3.0) : (2.6 + Math.random() * 3.2);
-        const speedMul = this.isElder ? 0.35 : (this.emotion === 'sleepy' ? 0.25 : 0.85);
+      if (this.swimCooldown <= 0 && this.draggedBy === null && !this.splitting) {
+        this.swimCooldown = this.isElder ? (3.6 + Math.random() * 3.0) : (2.8 + Math.random() * 3.0);
+        const speedMul = this.isElder ? 0.3 : (this.emotion === 'sleepy' ? 0.25 : 0.72);
         const angle = -Math.PI * 0.5 + (Math.random() - 0.5) * 1.4;
-        this.vx += Math.cos(angle) * 20 * speedMul;
-        this.vy += Math.sin(angle) * 18 * speedMul;
-        this.squashVel += 1.05 * speedMul;
+        this.vx += Math.cos(angle) * 18 * speedMul;
+        this.vy += Math.sin(angle) * 16 * speedMul;
+        this.squashVel += 1.0 * speedMul;
       }
 
       const flow = fluid.sample(this.x, this.y);
-      const fluidFollow = (this.isElder ? 0.55 : 1.55) / Math.sqrt(this.mass);
+      const fluidFollow = (this.isElder ? 0.45 : 1.35) / Math.sqrt(this.mass);
 
       if (this.draggedBy !== null) {
-        // DIRECT responsive tracking right under the player's finger/mouse cursor!
         const followRate = Math.min(1, dt * 22);
         const prevX = this.x;
         const prevY = this.y;
@@ -349,18 +367,24 @@
         this.vx = (this.x - prevX) / Math.max(0.008, dt);
         this.vy = (this.y - prevY) / Math.max(0.008, dt);
         this.anchorHere(W, H);
+      } else if (this.splitting) {
+        // Hold steady gently while visually stretching into 2 jellies so player sees the split clearly!
+        this.vx *= Math.exp(-5 * dt);
+        this.vy *= Math.exp(-5 * dt);
+        this.x += this.vx * dt;
+        this.y += this.vy * dt;
       } else {
         this.vx += flow.vx * fluidFollow * dt;
         this.vy += flow.vy * fluidFollow * dt;
 
-        // Gentle pull toward persistent home neighborhood (stronger for anchored Elders, very light for swimmers)
-        const homePull = this.isElder ? 0.45 : 0.055;
+        // Calm home neighborhood pull keeps split twins visibly spread out & countable!
+        const homePull = this.isElder ? 0.50 : 0.24;
         if (this.homeXNorm !== null) {
           this.vx += (W * this.homeXNorm - this.x) * homePull * dt;
         }
-        this.vy += (H * this.homeYNorm - this.y) * (this.isElder ? 0.45 : 0.065) * dt;
+        this.vy += (H * this.homeYNorm - this.y) * homePull * dt;
 
-        const drag = Math.exp(-1.18 * dt);
+        const drag = Math.exp(-1.35 * dt);
         this.vx *= drag;
         this.vy *= drag;
 
@@ -373,40 +397,39 @@
         this.x += this.vx * dt;
         this.y += this.vy * dt;
 
-        if (this.playerTouchedTimer > 0 && spd > 22 && !this.isElder) {
+        if (this.playerTouchedTimer > 0 && spd > 28 && !this.isElder) {
           this.anchorHere(W, H);
         }
       }
 
-      const padX = this.radius * 0.88 + 14;
-      const topBound = H * 0.13 + this.radius * 0.62;
-      const botBound = H * 0.84 - this.radius * 0.52;
+      const padX = this.radius * 0.92 + 16;
+      const topBound = H * 0.14 + this.radius * 0.65;
+      const botBound = H * 0.82 - this.radius * 0.55;
 
       if (this.x < padX) {
         this.x = padX;
-        this.vx = Math.abs(this.vx) * 0.6 + 10;
+        this.vx = Math.abs(this.vx) * 0.5 + 8;
       } else if (this.x > W - padX) {
         this.x = W - padX;
-        this.vx = -Math.abs(this.vx) * 0.6 - 10;
+        this.vx = -Math.abs(this.vx) * 0.5 - 8;
       }
       if (this.y < topBound) {
         this.y = topBound;
-        this.vy = Math.abs(this.vy) * 0.55 + 10;
+        this.vy = Math.abs(this.vy) * 0.5 + 8;
       } else if (this.y > botBound) {
         this.y = botBound;
-        this.vy = -Math.abs(this.vy) * 0.55 - 12;
+        this.vy = -Math.abs(this.vy) * 0.5 - 10;
       }
 
-      const targetTilt = Math.max(-0.46, Math.min(0.46, this.vx * 0.0038 + Math.sin(this.breathPhase * 0.7) * 0.06));
+      const targetTilt = Math.max(-0.42, Math.min(0.42, this.vx * 0.0036 + Math.sin(this.breathPhase * 0.7) * 0.06));
       const tiltForce = (targetTilt - this.tilt) * 28;
       this.tiltVel = (this.tiltVel + tiltForce * dt) * Math.exp(-5.5 * dt);
       this.tilt += this.tiltVel * dt;
 
-      // Ribbon tentacle chain kinematics
       const cosT = Math.cos(this.tilt);
       const sinT = Math.sin(this.tilt);
-      const scaleX = 1 + this.squash * 0.42;
-      const scaleY = 1 - this.squash * 0.32;
+      const scaleX = 1 + this.squash * 0.40;
+      const scaleY = 1 - this.squash * 0.30;
 
       for (let i = 0; i < this.tentacles.length; i++) {
         const tent = this.tentacles[i];
@@ -416,14 +439,14 @@
         pts[0].x = this.x + ax * cosT - ay * sinT;
         pts[0].y = this.y + ax * sinT + ay * cosT;
 
-        const segLen = this.radius * 0.26 * tent.lenScale;
+        const segLen = this.radius * 0.25 * tent.lenScale;
         for (let s = 1; s < pts.length; s++) {
           const prev = pts[s - 1];
           const cur = pts[s];
           const tf = fluid.sample(cur.x, cur.y);
-          const wave = Math.sin(this.breathPhase * 1.4 + tent.phase - s * 0.7) * (16 + s * 4);
-          cur.x += (tf.vx * 0.52 + wave - this.vx * 0.14) * dt;
-          cur.y += (tf.vy * 0.42 + 34 + s * 4) * dt;
+          const wave = Math.sin(this.breathPhase * 1.4 + tent.phase - s * 0.7) * (15 + s * 3.8);
+          cur.x += (tf.vx * 0.5 + wave - this.vx * 0.14) * dt;
+          cur.y += (tf.vy * 0.4 + 34 + s * 4) * dt;
 
           const dx = cur.x - prev.x;
           const dy = cur.y - prev.y;
@@ -462,34 +485,29 @@
     let ornament = 'crown';
     let pattern = 'marble';
     let tentacleStyle = 'pearlTipped';
-
     if (collisionType === 'bounce') {
       ornament = rel === 'same' ? 'starAntlers' : (rel === 'contrast' ? 'horns' : 'bunnyEars');
       pattern = rel === 'contrast' ? 'auroraBands' : 'starGlitter';
     } else if (collisionType === 'spin') {
       ornament = newTier >= 4 ? 'auroraCrest' : 'flowerHalo';
-      pattern = 'marble';
       tentacleStyle = 'glowTipped';
-    } else if (collisionType === 'bigSwallow') {
-      ornament = 'crown';
-      pattern = 'heartCore';
-      tentacleStyle = 'pearlTipped';
     } else {
       ornament = rel === 'contrast' ? 'flowerHalo' : (rel === 'same' ? 'starAntlers' : 'crown');
-      pattern = rel === 'contrast' ? 'auroraBands' : 'marble';
+      pattern = rel === 'contrast' ? 'auroraBands' : 'heartCore';
       tentacleStyle = 'ribbonFrill';
     }
 
     const child = new JellyCreature({
       x: a.x * wA + b.x * (1 - wA),
       y: a.y * wA + b.y * (1 - wA),
-      vx: (a.vx * a.mass + b.vx * b.mass) / totalMass * 0.4,
-      vy: (a.vy * a.mass + b.vy * b.mass) / totalMass * 0.4 - 16,
+      vx: 0,
+      vy: -14,
       tier: newTier,
       isElder: a.isElder || b.isElder,
       scale: scale,
       awakened: Math.min(5, Math.max(2, a.awakened + b.awakened + 1)),
       tapCount: Math.max(1, a.tapCount + b.tapCount),
+      splitChargeTaps: 0,
       color: mixed,
       colorHistory: hist,
       ornament: ornament,
@@ -498,7 +516,7 @@
       mergeCount: a.mergeCount + b.mergeCount + 1,
       emotion: 'surprised',
       emotionTimer: 0.7,
-      mergeCooldown: 1.25
+      mergeCooldown: 1.5
     });
 
     child.impulseSquash(2.8, 0.25);
