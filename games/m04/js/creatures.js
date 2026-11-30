@@ -105,32 +105,47 @@
     _interactWithPlant(plant, flowerMgr, world, creatures) {
       const head = plant.getHeadPosition(world);
       if (plant.bloomed) {
-        // Cross-pollinate if carrying pollen from a different flower!
+        // Cross-pollinate if carrying pollen -> visible color burst AND immediately launch a glowing hybrid seed to multiply flowers!
         if (this.pollenColor && this.pollenAmount > 0.25) {
-          plant.mixColorFrom(this.pollenColor, 0.32);
-          flowerMgr.spawnFragranceSparkles(head.x, head.y, this.pollenColor, 10);
+          plant.mixColorFrom(this.pollenColor, 0.38);
+          flowerMgr.spawnFragranceSparkles(head.x, head.y, this.pollenColor, 16);
           Garden.Sound.playPollinate();
+
+          // Directly launch a visible hybrid cotton-fluff seed into an empty soil spot so bee -> new flower is unmistakable!
+          const emptyCount = world.plots.filter((p) => !p.plant).length;
+          if (emptyCount > 0 && flowerMgr.floatingSeeds.length < 3) {
+            flowerMgr.spawnFloatingHybridSeed(head.x, head.y, plant.species, {
+              primaryColor: U.mixFloralColors(plant.primaryColor, this.pollenColor, 0.5),
+              secondaryColor: { ...this.pollenColor },
+              centerColor: { ...plant.centerColor },
+              pattern: U.pick(['bicolor', 'ombre', 'speckled']),
+              generation: Math.min(6, plant.generation + 1),
+              isHybrid: true,
+              fromBee: true
+            });
+          }
         }
         // Collect sweet nectar & fresh pollen!
         this.pollenColor = { ...plant.primaryColor };
         this.pollenAmount = 1.0;
         this.mood = 'nectar';
-        this.moodTimer = 2.6 + Math.random() * 1.4;
+        this.moodTimer = 2.0 + Math.random() * 1.1;
         this.targetPlant = plant;
         this.visitCount++;
         Garden.Sound.playBeeVoice('nectar');
-      } else if (plant.growth >= 0.35 && this.pollenColor && this.pollenAmount > 0.2) {
-        // Pollen delivered to a developing bud -> bud will bloom as a gorgeous hybrid!!
-        plant.mixColorFrom(this.pollenColor, 0.52);
-        plant.growth = Math.min(0.98, plant.growth + 0.14);
-        this.pollenAmount = Math.max(0.2, this.pollenAmount - 0.45);
+      } else if (plant.growth >= 0.22 && this.pollenColor && this.pollenAmount > 0.2) {
+        // Pollen delivered to a sprout/bud -> visibly surges growth + turns into a hybrid bloom!
+        plant.mixColorFrom(this.pollenColor, 0.55, 'bicolor');
+        plant.growth = Math.min(0.99, plant.growth + 0.34);
+        plant.waterTotal = Math.max(plant.waterTotal, 0.55);
+        this.pollenAmount = Math.max(0.25, this.pollenAmount - 0.35);
         this.mood = 'happy';
-        this.moodTimer = 1.8;
-        flowerMgr.spawnFragranceSparkles(head.x, head.y, this.pollenColor, 14);
+        this.moodTimer = 1.5;
+        flowerMgr.spawnFragranceSparkles(head.x, head.y, this.pollenColor, 16);
         Garden.Sound.playPollinate();
       } else {
         this.mood = 'curious';
-        this.moodTimer = 1.5;
+        this.moodTimer = 1.3;
       }
     }
 
@@ -620,7 +635,7 @@
     }
 
     update(dt, world, bloomCount) {
-      if (this.isFriend && !this.active && bloomCount >= 14) {
+      if (this.isFriend && !this.active && bloomCount >= 9) {
         this.active = true;
         this.x = -30;
         this.y = world.H * 0.18;
@@ -909,7 +924,17 @@
 
       if (d < 22) {
         const blooms = flowerMgr.getBloomingPlants();
-        if (blooms.length > 0 && Math.random() < 0.55) {
+        const buds = flowerMgr.getGrowingPlants();
+        if (buds.length > 0 && Math.random() < 0.35) {
+          // Butterfly gently dusts a growing bud, helping it bloom!
+          const bud = U.pick(buds);
+          const h = bud.getHeadPosition(world);
+          bud.growth = Math.min(0.99, bud.growth + 0.16);
+          flowerMgr.spawnFragranceSparkles(h.x, h.y, U.hexToRgb(this.palette.upper), 7);
+          this.targetX = h.x;
+          this.targetY = h.y - 12;
+          this.perchTimer = 1.6;
+        } else if (blooms.length > 0 && Math.random() < 0.55) {
           const b = U.pick(blooms);
           const h = b.getHeadPosition(world);
           this.targetX = h.x;
@@ -1219,7 +1244,7 @@
       if (nearest) nearest.celebrateFlower(plant, this.world);
 
       // Progressive accumulation milestones -> new joyful visitors arrive from the sunlit horizon!
-      const targetBees = Math.min(8, 4 + Math.floor(bloomCount / 5));
+      const targetBees = Math.min(8, 4 + Math.floor((bloomCount - 3) / 4));
       if (this.bees.length < targetBees) {
         const newBee = new Bee(this.world.W + 25, this.world.H * (0.25 + Math.random() * 0.2), this.bees.length);
         newBee.celebrateFlower(plant, this.world);
@@ -1227,20 +1252,20 @@
       }
 
       // Ladybugs arrive when garden grows lush!
-      const targetBugs = Math.min(4, Math.floor((bloomCount - 4) / 4));
-      if (bloomCount >= 6 && this.ladybugs.length < Math.max(1, targetBugs)) {
+      const targetBugs = Math.min(4, Math.floor((bloomCount - 3) / 3));
+      if (bloomCount >= 5 && this.ladybugs.length < Math.max(1, targetBugs)) {
         this.ladybugs.push(new Ladybug(plant, this.world));
       }
 
-      // Extra butterflies & rare Iridescent Rainbow Butterfly when 3+ hybrids bloom!
+      // Extra butterflies & rare Iridescent Rainbow Butterfly when 2+ hybrids bloom!
       const hybrids = this.flowerMgr.getHybridCount();
       const hasRainbow = this.butterflies.some((bf) => bf.variant === 'rainbow');
-      if (hybrids >= 3 && !hasRainbow) {
+      if (hybrids >= 2 && !hasRainbow) {
         const rb = new Butterfly(this.world.W + 30, this.world.H * 0.25, 'rainbow');
         rb.targetX = head.x;
         rb.targetY = head.y - 30;
         this.butterflies.push(rb);
-      } else if (bloomCount >= 12 && this.butterflies.length < 5) {
+      } else if (bloomCount >= 10 && this.butterflies.length < 5) {
         this.butterflies.push(new Butterfly(-20, this.world.H * 0.3, U.pick(['monarch', 'blue', 'lemon'])));
       }
     }
