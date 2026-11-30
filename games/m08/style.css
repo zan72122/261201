@@ -1,0 +1,73 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #102046;
+  touch-action: none;
+  overscroll-behavior: none;
+}
+
+#gameCanvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: pointer;
+}
+
+#soundToggle {
+  position: fixed;
+  top: max(14px, env(safe-area-inset-top));
+  left: max(14px, env(safe-area-inset-left));
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 1.8px solid rgba(255, 246, 214, 0.42);
+  background: rgba(18, 35, 72, 0.56);
+  color: #fff3cc;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 10;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  box-shadow: 0 4px 14px rgba(8, 16, 38, 0.35);
+  transition: transform 0.16s ease, background 0.2s ease;
+}
+
+#soundToggle:active {
+  transform: scale(0.92);
+}
+
+#soundToggle svg {
+  width: 26px;
+  height: 26px;
+}
+
+#soundToggle .icon-off {
+  display: none;
+}
+
+#soundToggle.muted {
+  background: rgba(18, 35, 72, 0.36);
+  color: rgba(255, 243, 204, 0.55);
+}
+
+#soundToggle.muted .icon-on {
+  display: none;
+}
+
+#soundToggle.muted .icon-off {
+  display: block;
+}
