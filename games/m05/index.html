@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>🥚🐉</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="stage-wrap">
+    <canvas id="game-canvas"></canvas>
+    <button id="audio-btn" type="button" aria-label="sound">
+      <svg viewBox="0 0 36 36" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+        <path class="note-body" d="M14 25V12l13-3v13" />
+        <ellipse class="note-head" cx="11" cy="25.5" rx="3.4" ry="2.5" fill="currentColor" stroke="none" />
+        <ellipse class="note-head" cx="24" cy="22.5" rx="3.4" ry="2.5" fill="currentColor" stroke="none" />
+        <line class="mute-slash" x1="7" y1="7" x2="29" y2="29" />
+      </svg>
+    </button>
+  </div>
+
+  <script src="src/utils.js"></script>
+  <script src="src/audio.js"></script>
+  <script src="src/genetics.js"></script>
+  <script src="src/egg.js"></script>
+  <script src="src/dragon.js"></script>
+  <script src="src/environment.js"></script>
+  <script src="src/main.js"></script>
+</body>
+</html>
