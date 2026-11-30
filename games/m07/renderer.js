@@ -736,7 +736,66 @@
 
       ctx.save();
 
-      // 1. Permanent glowing pearlescent halo + ring around every TOUCHED jelly (and long-press charge glow)
+      // 1. Permanent glowing pearlescent halo + ring around every TOUCHED jelly (and long-press / mitosis split glow!)
+      if (j.splitting) {
+        // Draw unmistakable slow mitosis figure-8 stretching bridge + emerging second jelly twin!
+        const sp = j.splitting;
+        const p = Math.min(1, sp.progress);
+        const ease = p * p * (3 - 2 * p);
+        const sep = ease * (j.radius * 1.75 + 24);
+        const dx = Math.cos(sp.angle) * sep;
+        const dy = Math.sin(sp.angle) * sep * 0.65;
+        const twinX = j.x + dx;
+        const twinY = j.y + dy;
+        const twinR = Math.max(26, (j.isElder ? 38 : j.radius * 0.92)) * (0.45 + 0.55 * ease);
+
+        // Glowing translucent elastic jelly-bridge stretching & thinning between the dividing twins!
+        const bridgeW = Math.max(4, j.radius * 0.58 * (1 - ease * 0.78));
+        const bg = ctx.createLinearGradient(j.x, j.y, twinX, twinY);
+        bg.addColorStop(0, hsl(j.color.h, 90, 74, 0.85));
+        bg.addColorStop(1, hsl(sp.childColor.h, 90, 74, 0.85));
+        ctx.strokeStyle = bg;
+        ctx.lineWidth = bridgeW;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(j.x, j.y);
+        ctx.lineTo(twinX, twinY);
+        ctx.stroke();
+
+        // Emerging twin bell dome with cute wide surprised eyes!
+        ctx.save();
+        ctx.translate(twinX, twinY);
+        const tDome = this._buildDomePath(twinR, j.wobblePhase + 1.5, 0.14);
+        const tGrad = ctx.createRadialGradient(-twinR * 0.3, -twinR * 0.4, twinR * 0.05, 0, 0, twinR * 1.2);
+        tGrad.addColorStop(0, hsl(sp.childColor.h, 76, 92, 0.96));
+        tGrad.addColorStop(0.55, hsl(sp.childColor.h, 90, 70, 0.94));
+        tGrad.addColorStop(1, hsl(sp.childColor.h, 92, 56, 0.90));
+        ctx.fillStyle = tGrad;
+        ctx.fill(tDome);
+        ctx.strokeStyle = 'rgba(66, 52, 98, 0.72)';
+        ctx.lineWidth = 1.6;
+        ctx.stroke(tDome);
+
+        // Surprised eyes on the emerging twin
+        const er = Math.max(2.6, twinR * 0.11);
+        ctx.fillStyle = '#423456';
+        ctx.beginPath();
+        ctx.arc(-twinR * 0.28, -twinR * 0.02, er, 0, Math.PI * 2);
+        ctx.arc(twinR * 0.28, -twinR * 0.02, er, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.beginPath();
+        ctx.arc(-twinR * 0.28 - er * 0.3, -twinR * 0.02 - er * 0.3, er * 0.4, 0, Math.PI * 2);
+        ctx.arc(twinR * 0.28 - er * 0.3, -twinR * 0.02 - er * 0.3, er * 0.4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#423456';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(0, twinR * 0.14, twinR * 0.08, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       if (isAwakened || j.chargeProgress > 0.05 || j.spinGlow > 0.05) {
         const pulse = 1 + Math.sin(t * 2.8 + j.id) * 0.06;
         const auraR = r * (1.76 + j.spinGlow * 0.38 + j.chargeProgress * 0.5) * pulse;
