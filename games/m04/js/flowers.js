@@ -28,19 +28,20 @@
       // 0.18..0.44: bright green twin-leaf sprout springing up
       // 0.44..0.76: tall rising stem & big colored swelling bud
       // 0.76..1.00: petals unfurling wide into full bloom!
-      this.growth = (genetics && genetics.initialGrowth !== undefined) ? genetics.initialGrowth : 0.12;
+      this.growth = (genetics && genetics.initialGrowth !== undefined) ? genetics.initialGrowth : 0.04;
       this.waterTotal = (genetics && genetics.waterTotal !== undefined) ? genetics.waterTotal : 0.0;
       this.waterTier = 'dry'; // 'dry' | 'balanced' | 'lush'
       this.sizeMultiplier = 1.0;
-      this.targetSizeMultiplier = 1.0; // Smooth elastic swell when watered!
-      this.stemStretch = 1.0;          // Smooth vertical shoot-up when watered!
+      this.targetSizeMultiplier = 1.0;
+      this.stemStretch = 1.0;
       this.targetStemStretch = 1.0;
-      this.waterGlow = 0;              // Rising aqua-gold shimmer right after watering!
+      this.waterGlow = 0;
       this.saturationBoost = 0;
       this.extraPetals = false;
-      this.companionCount = 0; // 0 (dry/normal) | 1 (balanced-wet) | 2 (lush watered triple cluster!)
+      this.companionCount = 0;
       this.bloomed = this.growth >= 0.99;
       this.sproutedSoundPlayed = this.growth >= 0.22;
+      this.isPlayerSown = !!(genetics && genetics.isPlayerSown);
 
       // Living visual motion & material state
       this.seed = Math.floor(Math.random() * 100000);
@@ -50,11 +51,9 @@
       this.bloomFlash = 0;
       this.thirstPulse = 0;
       this.thirstTimer = 0;
-      this.dewdrops = [];     // Sparkling crystal dewdrops resting on petals!
-      this.leafDewdrops = []; // Sparkling crystal dewdrops clinging visibly to leaves!
+      this.dewdrops = [];
+      this.leafDewdrops = [];
       this.pollinatedByColor = null;
-      this.seedReleaseCooldown = 3.0 + Math.random() * 2.5;
-      this.seedsReleasedCount = 0;
 
       if (this.bloomed) {
         this._finalizeTraitsFromWater();
@@ -70,10 +69,10 @@
           this.dewdrops.push({
             ox: (Math.random() - 0.5) * 24,
             oy: (Math.random() - 0.5) * 16,
-            vy: 0.4 + Math.random() * 0.5, // Very slow gentle glide so dewdrops linger ~28-35s!
-            r: 2.8 + Math.random() * 1.9,
-            life: 26 + Math.random() * 10,
-            maxLife: 36,
+            vy: 0.08 + Math.random() * 0.12, // Linger ~90-120s matching wet soil!
+            r: 2.9 + Math.random() * 1.9,
+            life: 95 + Math.random() * 35,
+            maxLife: 130,
             twinkle: Math.random() * Math.PI * 2
           });
         }
@@ -81,9 +80,9 @@
           this.leafDewdrops.push({
             side: i % 2 === 0 ? -1 : 1,
             frac: 0.45 + Math.random() * 0.4,
-            r: 2.6 + Math.random() * 1.6,
-            life: 28 + Math.random() * 10,
-            maxLife: 38,
+            r: 2.7 + Math.random() * 1.6,
+            life: 100 + Math.random() * 35,
+            maxLife: 135,
             twinkle: Math.random() * Math.PI * 2
           });
         }
@@ -124,7 +123,7 @@
     }
 
     mixColorFrom(donorColor, strength, patternHint) {
-      const ratio = U.clamp(strength, 0.28, 0.65);
+      const ratio = U.clamp(strength, 0.08, 0.65);
       this.secondaryColor = { ...donorColor };
       this.primaryColor = U.mixFloralColors(this.primaryColor, donorColor, ratio);
       this.isHybrid = true;
@@ -203,39 +202,37 @@
       const moist = this.plot.moisture;
 
       if (!this.bloomed) {
-        // Fast, rewarding continuous growth!
-        // Watered soil: seed -> full bloom in ~3-6 seconds!
-        // Dry soil (no water): sprouts visibly in ~1.5s, shows gentle water-drop hint as bud,
-        // and eventually opens into a cute petite jewel mini-flower (~13-16s) showing the dry-vs-watered branch!
+        // Clear, readable stage progression right at the tapped spot:
+        // Stage 1 (0.04 -> 0.22): Plump visible seeds on soil (~1.8s dry, ~0.8s wet)
+        // Stage 2 (0.22 -> 0.48): Vivid green twin-leaf sprout (~4s dry, ~1.5s wet)
+        // Stage 3 (0.48 -> 0.80): Rising stem & colored bud (~8s dry, ~1.5s wet)
+        // Stage 4 (0.80 -> 1.00): Blooming flower (~20-24s total dry, ~4-5s watered!)
         let growthRate;
-        if (moist > 0.26) {
-          growthRate = 0.14 + moist * 0.24; // ~3 to 5 seconds to full bloom!
+        if (moist > 0.28) {
+          growthRate = 0.16 + moist * 0.22;
           this.waterTotal = Math.min(2.5, this.waterTotal + moist * dt * 0.14);
         } else if (this.fromBee) {
-          // Bee-pollinated floating hybrid seeds sprout briskly so players clearly witness bee->flower multiplication!
-          growthRate = 0.11;
-          this.waterTotal = Math.max(this.waterTotal, 0.55);
-        } else if (this.growth < 0.24) {
-          // Pop out of soil into visible cute green sprout right away (~0.7s)
-          growthRate = 0.18;
+          growthRate = 0.09;
+          this.waterTotal = Math.max(this.waterTotal, 0.45);
+        } else if (this.growth < 0.22) {
+          // Keep seeds clearly visible on the soil for ~1.8s before sprouting!
+          growthRate = 0.10;
         } else {
-          // Dry unwatered growth: steady visible climb to a cute petite miniature flower (~14s)
-          growthRate = 0.055;
+          // Steady unwatered climb -> clearly blooms within ~20-24 seconds (well under 1 minute!)
+          growthRate = 0.044;
         }
 
-        const prev = this.growth;
         this.growth = Math.min(1.0, this.growth + growthRate * dt);
 
         if (!this.sproutedSoundPlayed && this.growth >= 0.22) {
           this.sproutedSoundPlayed = true;
           Garden.Sound.playSprout();
-          this.tapBounce = 0.85;
+          this.tapBounce = 0.9;
         }
 
-        // Gentle picture-only water-droplet thought bubble on dry buds so 5yo knows watering makes it BIG!
-        if (moist <= 0.26 && this.growth > 0.42 && this.growth < 0.82) {
+        if (moist <= 0.28 && this.growth > 0.44 && this.growth < 0.82) {
           this.thirstTimer += dt;
-          if (this.thirstTimer > 4.2) {
+          if (this.thirstTimer > 4.5) {
             this.thirstTimer = 0;
             this.thirstPulse = 1.6;
           }
@@ -247,12 +244,12 @@
           this.bloomed = true;
           this._finalizeTraitsFromWater();
 
-          // Neighbor color blending ("隣同士の色が混ざった中間色の花")
-          const neighbors = world.findNeighborPlants(this.plot, 128 * (world.H / 800));
+          // Subtle accent tint from neighbors while PRESERVING the player's exact chosen seed color!
+          const neighbors = world.findNeighborPlants(this.plot, 115 * (world.H / 800));
           const bloomingNeighbors = neighbors.filter((n) => n.bloomed);
-          if (bloomingNeighbors.length > 0 && !this.isHybrid) {
+          if (bloomingNeighbors.length > 0 && !this.isHybrid && !this.isPlayerSown) {
             const nb = U.pick(bloomingNeighbors);
-            this.mixColorFrom(nb.primaryColor, 0.36, U.pick(['ombre', 'bicolor']));
+            this.mixColorFrom(nb.primaryColor, 0.30, U.pick(['ombre', 'bicolor']));
           }
 
           this.bloomFlash = 1.0;
@@ -264,25 +261,6 @@
           manager.spawnFragranceSparkles(head.x, head.y, this.primaryColor, this.waterTier === 'lush' ? 20 : 12);
           if (manager.onFlowerBloomed) {
             manager.onFlowerBloomed(this);
-          }
-        }
-      } else {
-        // Pollinated blooms release glowing hybrid cotton-fluff seeds quickly so players SEE bees multiply flowers!
-        if (this.pollinatedByColor && this.seedsReleasedCount < 2) {
-          this.seedReleaseCooldown -= dt;
-          if (this.seedReleaseCooldown <= 0) {
-            this.seedsReleasedCount++;
-            this.seedReleaseCooldown = 9 + Math.random() * 6;
-            const head = this.getHeadPosition(world);
-            manager.spawnFloatingHybridSeed(head.x, head.y, this.species, {
-              primaryColor: U.mixFloralColors(this.primaryColor, this.pollinatedByColor, 0.5),
-              secondaryColor: { ...this.pollinatedByColor },
-              centerColor: { ...this.centerColor },
-              pattern: U.pick(['bicolor', 'ombre', 'speckled']),
-              generation: Math.min(6, this.generation + 1),
-              isHybrid: true,
-              fromBee: true
-            });
           }
         }
       }
@@ -529,28 +507,28 @@
     }
 
     seedStarterGarden() {
-      // Wide-open, inviting starter beds: only 3 compact blooms + 2 small sprouts on 41 plots (36 wide-open soil spots!)
+      // Furrow 0 & 1 have 3 young buds + 1 starter daffodil (so watering a bud immediately shows stem stretching & opening!).
+      // Furrow 2 & Furrow 3 are 100% COMPLETELY EMPTY at load so players unmistakably see open soil for sowing!
       const starters = [
-        { idx: 1, sp: 'poppy', g: 1.0, w: 0.16 },
-        { idx: 7, sp: 'daffodil', g: 1.0, w: 0.16 },
-        { idx: 12, sp: 'poppy', g: 1.0, w: 0.16 },
-        { idx: 21, sp: 'cornflower', g: 0.36, w: 0.10 },
-        { idx: 35, sp: 'daisy', g: 0.34, w: 0.10 }
+        { idx: 1, sp: 'poppy', g: 0.54, w: 0.10 },    // Furrow 0: young poppy bud
+        { idx: 7, sp: 'daffodil', g: 1.0, w: 0.14 },  // Furrow 0: compact daffodil
+        { idx: 12, sp: 'poppy', g: 0.60, w: 0.10 },   // Furrow 1: young poppy bud (swells & bursts open when watered!)
+        { idx: 16, sp: 'lupine', g: 0.56, w: 0.10 }   // Furrow 1: young lupine bud
       ];
 
       starters.forEach((st) => {
         const plot = this.world.plots[st.idx];
         if (!plot || plot.plant) return;
         plot.plant = new FlowerPlant(plot, st.sp, { initialGrowth: st.g, waterTotal: st.w });
-        plot.moisture = 0.10;
+        plot.moisture = 0.08;
       });
     }
 
-    plantSeedAt(x, y, speciesId, customGenetics, allowLawn) {
-      const furrowReach = 62 * (this.world.H / 800);
-      // 1. Prefer an empty plot right near (x, y)
+    plantSeedAt(x, y, speciesId, customGenetics, exactSpot) {
+      // When player taps/drops a seed, plant AT THAT EXACT (x, y) SPOT (never snapping far away!)
+      const snapReach = exactSpot ? 20 * (this.world.H / 800) : 60 * (this.world.H / 800);
       let emptyBest = null;
-      let emptyD = furrowReach;
+      let emptyD = snapReach;
       for (let i = 0; i < this.world.plots.length; i++) {
         const p = this.world.plots[i];
         if (p.plant) continue;
@@ -561,42 +539,40 @@
         }
       }
 
-      if (emptyBest) {
-        const alreadyWet = emptyBest.moisture > 0.32;
-        emptyBest.plant = new FlowerPlant(emptyBest, speciesId, {
-          ...(customGenetics || {}),
-          initialGrowth: alreadyWet ? 0.24 : 0.15,
-          waterTotal: alreadyWet ? emptyBest.moisture * 0.85 : 0.0
-        });
-        this.world.spawnSoilCrumble(emptyBest.x, emptyBest.y, 7);
-        this.spawnFragranceSparkles(emptyBest.x, emptyBest.y - 8, U.SPECIES[speciesId].color, 7);
-        return emptyBest.plant;
-      }
+      const targetPlot = emptyBest || (exactSpot && y > this.world.H * 0.34 && y < this.world.H * 0.87
+        ? this.world.createCustomPlotAt(x, y)
+        : null);
 
-      // 2. If tapped/dropped on open grass or open furrow spot with no nearby occupied plant, create a custom plot right at (x, y)!
-      if (allowLawn && y > this.world.H * 0.35 && y < this.world.H * 0.86) {
-        const nearestAny = this.world.findNearestPlot(x, y, 36 * (this.world.H / 800));
-        if (!nearestAny) {
-          const lawnPlot = this.world.createCustomLawnPlot(x, y);
-          lawnPlot.plant = new FlowerPlant(lawnPlot, speciesId, {
-            ...(customGenetics || {}),
-            initialGrowth: 0.15,
-            waterTotal: 0.0
-          });
-          this.world.spawnSoilCrumble(x, y, 7);
-          this.spawnFragranceSparkles(x, y - 8, U.SPECIES[speciesId].color, 7);
-          return lawnPlot.plant;
+      if (targetPlot) {
+        // Avoid planting right on top of an already occupied plant (< 20px)
+        const overlapping = this.world.plots.find((p) => p !== targetPlot && p.plant && U.dist(p.x, p.y, targetPlot.x, targetPlot.y) < 20);
+        if (overlapping && overlapping.plant.growth < 0.88) {
+          const donor = customGenetics && customGenetics.primaryColor
+            ? customGenetics.primaryColor
+            : U.SPECIES[speciesId].color;
+          overlapping.plant.mixColorFrom(donor, 0.45, 'bicolor');
+          this.spawnFragranceSparkles(overlapping.x, overlapping.y - 14, donor, 10);
+          return overlapping.plant;
         }
+
+        const alreadyWet = targetPlot.moisture > 0.32;
+        targetPlot.plant = new FlowerPlant(targetPlot, speciesId, {
+          ...(customGenetics || {}),
+          initialGrowth: 0.04, // Clearly visible plump seeds right on the tapped spot!
+          waterTotal: alreadyWet ? targetPlot.moisture * 0.85 : 0.0,
+          isPlayerSown: !!exactSpot
+        });
+        this.world.spawnSoilCrumble(targetPlot.x, targetPlot.y, 8);
+        this.spawnFragranceSparkles(targetPlot.x, targetPlot.y - 6, U.SPECIES[speciesId].color, 8);
+        return targetPlot.plant;
       }
 
-      // 3. If dropped directly on a growing sprout/bud, mix genetics into a two-tone hybrid!
-      const plot = this.world.findNearestPlot(x, y, 80 * (this.world.H / 800));
+      const plot = this.world.findNearestPlot(x, y, 72 * (this.world.H / 800));
       if (plot && plot.plant && plot.plant.growth < 0.88) {
         const donor = customGenetics && customGenetics.primaryColor
           ? customGenetics.primaryColor
           : U.SPECIES[speciesId].color;
-        plot.plant.mixColorFrom(donor, 0.48, 'bicolor');
-        plot.plant.growth = Math.min(0.95, plot.plant.growth + 0.16);
+        plot.plant.mixColorFrom(donor, 0.45, 'bicolor');
         this.spawnFragranceSparkles(plot.x, plot.y - 16, donor, 10);
         return plot.plant;
       }
@@ -678,12 +654,11 @@
       }
     }
 
-    spawnFloatingHybridSeed(x, y, speciesId, genetics) {
-      const empties = this.world.plots.filter((p) => !p.plant);
+    spawnFloatingHybridSeed(x, y, speciesId, genetics, backFurrowsOnly) {
+      const empties = this.world.plots.filter((p) => !p.plant && !p.isLawnPlot && (!backFurrowsOnly || p.furrowIndex <= 1));
       if (empties.length === 0) return false;
-      // Pick a nearby empty furrow spot so the visual cause-and-effect from bee -> flower is unmistakable!
       empties.sort((a, b) => U.dist(a.x, a.y, x, y) - U.dist(b.x, b.y, x, y));
-      const pool = empties.slice(0, Math.min(5, empties.length));
+      const pool = empties.slice(0, Math.min(4, empties.length));
       const target = U.pick(pool);
       this.floatingSeeds.push({
         x,
@@ -855,29 +830,42 @@
 
       ctx.save();
 
-      // Stage 1: Plump, brightly visible species-colored seeds nestled in soil (0..0.28)
-      if (g < 0.28) {
-        const seedAlpha = 1 - U.smoothstep(0.20, 0.28, g);
+      // Stage 1: Plump, brightly visible species-colored seeds nestled right on the tapped spot (0..0.32)!
+      if (g < 0.32) {
+        const seedAlpha = 1 - U.smoothstep(0.22, 0.32, g);
         ctx.globalAlpha = seedAlpha;
-        // Little cozy pale-earth mound ring so seeds pop out clearly against dark dirt!
-        ctx.fillStyle = 'rgba(210, 178, 134, 0.48)';
+        // Warm pale freshly-dug soil patch ring so seeds jump out immediately against dark dirt!
+        ctx.fillStyle = 'rgba(228, 198, 152, 0.68)';
+        ctx.strokeStyle = 'rgba(92, 62, 36, 0.45)';
+        ctx.lineWidth = 1.2;
         ctx.beginPath();
-        ctx.ellipse(p.x, p.y + 1, 13 * s, 6 * s, 0, 0, Math.PI * 2);
+        ctx.ellipse(p.x, p.y + 1, 18 * s, 8.5 * s, -0.2, 0, Math.PI * 2);
         ctx.fill();
+        ctx.stroke();
 
+        // 4 plump, glossy species-colored seeds right where the player tapped!
+        const seedOffsets = [[-7, -1], [0, -3.5], [7, -0.5], [1, 2.5]];
         ctx.fillStyle = U.rgbStr(p.primaryColor);
         ctx.strokeStyle = U.INK.dark;
-        ctx.lineWidth = 1.2;
-        for (let k = -1; k <= 1; k++) {
+        ctx.lineWidth = 1.35;
+        for (let k = 0; k < seedOffsets.length; k++) {
+          const ox = seedOffsets[k][0] * s;
+          const oy = seedOffsets[k][1] * s;
           ctx.beginPath();
-          ctx.ellipse(p.x + k * 6 * s, p.y - 2 * s + Math.abs(k) * 1.8, 4.4 * s, 3.0 * s, k * 0.4, 0, Math.PI * 2);
+          ctx.ellipse(p.x + ox, p.y + oy, 5.2 * s, 3.6 * s, (k - 1.5) * 0.35, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
+          // Tiny glossy glint on each seed
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+          ctx.beginPath();
+          ctx.arc(p.x + ox - 1.4 * s, p.y + oy - 1.0 * s, 1.3 * s, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = U.rgbStr(p.primaryColor);
         }
         ctx.globalAlpha = 1;
       }
 
-      if (g < 0.14) {
+      if (g < 0.20) {
         ctx.restore();
         return;
       }
