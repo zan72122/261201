@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>ほしの砂浜</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <canvas id="gameCanvas" aria-label=""></canvas>
+  <button id="soundToggle" type="button" aria-label="" aria-pressed="true">
+    <svg class="icon-on" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <path d="M8 14.5H13.5L20 9.2V26.8L13.5 21.5H8C7.17 21.5 6.5 20.83 6.5 20V16C6.5 15.17 7.17 14.5 8 14.5Z" fill="currentColor" stroke="#242936" stroke-width="1.6" stroke-linejoin="round"/>
+      <path d="M24 13.8C25.7 15.2 25.7 20.8 24 22.2" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+      <path d="M27.3 10.6C30.4 13.5 30.4 22.5 27.3 25.4" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+    </svg>
+    <svg class="icon-off" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <path d="M8 14.5H13.5L20 9.2V26.8L13.5 21.5H8C7.17 21.5 6.5 20.83 6.5 20V16C6.5 15.17 7.17 14.5 8 14.5Z" fill="currentColor" stroke="#242936" stroke-width="1.6" stroke-linejoin="round"/>
+      <path d="M24 14L30 22M30 14L24 22" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+    </svg>
+  </button>
+
+  <script src="js/palette.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/textures.js"></script>
+  <script src="js/world.js"></script>
+  <script src="js/renderer.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
