@@ -125,6 +125,17 @@
     return sum / toy.tasks.length;
   }
 
+  // Fast, zero-cost color restoration lerp (faded dusty -> vibrant storybook color, no slow ctx.filter!)
+  function mixHex(hexA, hexB, k) {
+    const t = Math.max(0, Math.min(1, k));
+    const pa = parseInt(hexA.slice(1), 16);
+    const pb = parseInt(hexB.slice(1), 16);
+    const r = Math.round(((pa >> 16) & 255) + (((pb >> 16) & 255) - ((pa >> 16) & 255)) * t);
+    const g = Math.round(((pa >> 8) & 255) + (((pb >> 8) & 255) - ((pa >> 8) & 255)) * t);
+    const b = Math.round((pa & 255) + ((pb & 255) - (pa & 255)) * t);
+    return `rgb(${r},${g},${b})`;
+  }
+
   function isTaskActive(toy, task) {
     if (task.done) return false;
     if (!task.requires) return true;
@@ -305,31 +316,32 @@
     ctx.restore();
   }
 
-  // Main Toy Renderer (used both on the Workbench AND alive on the Floor!)
+  // Main Toy Renderer (used on Workbench, Completed Display Shelf, AND alive on Floor!)
   function drawToy(ctx, toy, t, opts = {}) {
-    const { heldToolId = null, isOnFloor = false } = opts;
+    const { heldToolId = null, isOnFloor = false, isOnShelf = false } = opts;
     ctx.save();
 
     const fullyFixed = isToyFullyRepaired(toy);
     const repairRatio = getRepairRatio(toy);
+    const isCompletedDisplay = isOnFloor || isOnShelf;
 
     const shake = toy.shakeTimer > 0 ? Math.sin(toy.shakeTimer * 42) * 7 * Math.min(1, toy.shakeTimer * 2) : 0;
     const bounce = toy.happyBounce > 0 ? -Math.abs(Math.sin(toy.happyBounce * 10)) * 22 * Math.min(1, toy.happyBounce) : 0;
-    const floorBob = isOnFloor && toy.floor ? toy.floor.bobY : 0;
+    const floorBob = isOnFloor && toy.floor ? toy.floor.bobY : isOnShelf ? Math.sin(t * 2.8 + (toy.shelfIdx || 0) * 1.4) * 3.2 : 0;
     const faceDir = isOnFloor && toy.floor ? toy.floor.dir : 1;
 
     // Lively wake-up celebration animation right on the workbench once fully fixed!
     let wakeX = 0, wakeY = 0, wakeRot = 0;
-    if (fullyFixed && !isOnFloor) {
+    if (fullyFixed && !isCompletedDisplay) {
       if (toy.kind === 'car' || toy.kind === 'train') {
-        wakeX = Math.sin(t * 7) * 26;
-        wakeY = -Math.abs(Math.sin(t * 14)) * 9;
+        wakeX = Math.sin(t * 7.5) * 28;
+        wakeY = -Math.abs(Math.sin(t * 15)) * 10;
       } else if (toy.kind === 'ball' || toy.kind === 'bunny' || toy.kind === 'teddy') {
-        wakeY = -Math.abs(Math.sin(t * 9)) * 34;
-        wakeRot = Math.sin(t * 4.5) * 0.12;
+        wakeY = -Math.abs(Math.sin(t * 9.5)) * 36;
+        wakeRot = Math.sin(t * 4.5) * 0.13;
       } else {
-        wakeY = -Math.abs(Math.sin(t * 8)) * 18;
-        wakeRot = Math.sin(t * 10) * 0.14;
+        wakeY = -Math.abs(Math.sin(t * 8.5)) * 20;
+        wakeRot = Math.sin(t * 10.5) * 0.15;
       }
     }
 
@@ -338,13 +350,13 @@
     ctx.scale(toy.scale * faceDir, toy.scale);
 
     // Warm golden glow halo growing as the toy comes back to life!
-    if (repairRatio > 0.25 && !isOnFloor) {
-      const aura = ctx.createRadialGradient(0, 0, 20, 0, 0, 120);
-      aura.addColorStop(0, `rgba(255, 240, 160, ${(repairRatio - 0.25) * 0.42})`);
-      aura.addColorStop(1, 'rgba(255, 240, 160, 0)');
+    if ((repairRatio > 0.2 && !isCompletedDisplay) || isOnShelf) {
+      const aura = ctx.createRadialGradient(0, 0, 18, 0, 0, 125);
+      aura.addColorStop(0, isOnShelf ? 'rgba(255, 244, 178, 0.34)' : `rgba(255, 240, 152, ${(repairRatio - 0.15) * 0.5})`);
+      aura.addColorStop(1, 'rgba(255, 240, 152, 0)');
       ctx.fillStyle = aura;
       ctx.beginPath();
-      ctx.arc(0, 0, 120, 0, Math.PI * 2);
+      ctx.arc(0, 0, 125, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -356,37 +368,36 @@
 
     const taskBy = (id) => toy.tasks.find((tk) => tk.id === id);
 
-    // Visible color restoration: broken toys start gently faded/dusty and brighten vibrantly as each part is fixed!
-    if (!isOnFloor && repairRatio < 1 && 'filter' in ctx) {
-      const sat = Math.round(52 + repairRatio * 52);
-      const bri = Math.round(88 + repairRatio * 14);
-      ctx.filter = `saturate(${sat}%) brightness(${bri}%)`;
+    // Zero-cost vivid color restoration (faded dusty -> bright rich paint at every repair stage!)
+    const origColor = toy.mainColor;
+    if (!isCompletedDisplay && repairRatio < 1) {
+      toy.mainColor = mixHex('#9a897a', origColor, 0.28 + repairRatio * 0.72);
     }
 
     // Draw specific toy illustration
     if (toy.kind === 'car') {
-      drawRedSportsCar(ctx, toy, t, fullyFixed, taskBy, isOnFloor);
+      drawRedSportsCar(ctx, toy, t, fullyFixed, taskBy, isCompletedDisplay);
     } else if (toy.kind === 'robot') {
-      drawTinRobot(ctx, toy, t, fullyFixed, taskBy, isOnFloor);
+      drawTinRobot(ctx, toy, t, fullyFixed, taskBy, isCompletedDisplay);
     } else if (toy.kind === 'bunny') {
-      drawPlushBunny(ctx, toy, t, fullyFixed, taskBy, isOnFloor);
+      drawPlushBunny(ctx, toy, t, fullyFixed, taskBy, isCompletedDisplay);
     } else if (toy.kind === 'musicbox') {
-      drawMusicBox(ctx, toy, t, fullyFixed, taskBy, isOnFloor);
+      drawMusicBox(ctx, toy, t, fullyFixed, taskBy, isCompletedDisplay);
     } else if (toy.kind === 'ball') {
-      drawRubberBall(ctx, toy, t, fullyFixed, taskBy, isOnFloor);
+      drawRubberBall(ctx, toy, t, fullyFixed, taskBy, isCompletedDisplay);
     } else if (toy.kind === 'duck') {
-      drawClockworkDuck(ctx, toy, t, fullyFixed, taskBy, isOnFloor);
+      drawClockworkDuck(ctx, toy, t, fullyFixed, taskBy, isCompletedDisplay);
     } else if (toy.kind === 'teddy') {
-      drawPatchworkTeddy(ctx, toy, t, fullyFixed, taskBy, isOnFloor);
+      drawPatchworkTeddy(ctx, toy, t, fullyFixed, taskBy, isCompletedDisplay);
     } else if (toy.kind === 'train') {
-      drawWoodenTrainToy(ctx, toy, t, fullyFixed, taskBy, isOnFloor);
+      drawWoodenTrainToy(ctx, toy, t, fullyFixed, taskBy, isCompletedDisplay);
     }
 
-    if ('filter' in ctx) ctx.filter = 'none';
+    toy.mainColor = origColor;
 
     // Glossy oiled / brushed / restored sparkles!
-    if (toy.polished > 0 || toy.oiledShine > 0 || repairRatio >= 0.65) {
-      const spCount = fullyFixed ? 4 : toy.polished > 0 ? 3 : 2;
+    if (toy.polished > 0 || toy.oiledShine > 0 || repairRatio >= 0.32 || isOnShelf) {
+      const spCount = fullyFixed ? 4 : repairRatio >= 0.65 ? 3 : 2;
       for (let i = 0; i < spCount; i++) {
         const a = t * 1.6 + i * 1.8;
         const sx = Math.cos(a) * 58;
@@ -397,7 +408,7 @@
     }
 
     // Clear inviting rings on EVERY unfinished broken spot so kids see what to tap/drag immediately!
-    if (!isOnFloor) {
+    if (!isCompletedDisplay) {
       for (const tk of toy.tasks) {
         if (!isTaskActive(toy, tk)) continue;
         const match = Boolean(heldToolId);
@@ -453,10 +464,11 @@
     ctx.quadraticCurveTo(-116, 36, -114, 24);
     ctx.closePath();
 
+    const rr = getRepairRatio(toy);
     const cg = ctx.createLinearGradient(0, -56, 0, 40);
-    cg.addColorStop(0, '#f26b58');
-    cg.addColorStop(0.35, toy.mainColor);
-    cg.addColorStop(1, '#9c251c');
+    cg.addColorStop(0, mixHex('#b59f94', '#ff7b66', 0.28 + rr * 0.72));
+    cg.addColorStop(0.38, toy.mainColor);
+    cg.addColorStop(1, mixHex('#75645b', '#9c251c', 0.32 + rr * 0.68));
     ctx.fillStyle = cg;
     ctx.fill();
     inkOutline(ctx, 2.8);
@@ -771,11 +783,11 @@
         ctx.fillStyle = '#fff';
         ctx.beginPath(); ctx.arc(ex - 1.7, ey - 2, 1.9, 0, Math.PI * 2); ctx.fill();
         if (!fixed) {
-          // Worried slanted brows (just like m06.jpg sad bunny!)
+          // Sweet sad slanted brows (/ \) like m06.jpg sad bunny!
           ctx.strokeStyle = INK; ctx.lineWidth = 2;
           ctx.beginPath();
-          ctx.moveTo(ex - side * 7, ey - 10);
-          ctx.lineTo(ex + side * 6, ey - 14);
+          ctx.moveTo(ex - side * 7, ey - 14);
+          ctx.lineTo(ex + side * 6, ey - 9);
           ctx.stroke();
         }
       }
