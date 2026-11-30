@@ -32,9 +32,13 @@
       this.waterTotal = (genetics && genetics.waterTotal !== undefined) ? genetics.waterTotal : 0.0;
       this.waterTier = 'dry'; // 'dry' | 'balanced' | 'lush'
       this.sizeMultiplier = 1.0;
+      this.targetSizeMultiplier = 1.0; // Smooth elastic swell when watered!
+      this.stemStretch = 1.0;          // Smooth vertical shoot-up when watered!
+      this.targetStemStretch = 1.0;
+      this.waterGlow = 0;              // Rising aqua-gold shimmer right after watering!
       this.saturationBoost = 0;
       this.extraPetals = false;
-      this.companionCount = 0; // 0 (dry/normal) | 1 (lush) | 2 (super-watered triple cluster!)
+      this.companionCount = 0; // 0 (dry/normal) | 1 (balanced-wet) | 2 (lush watered triple cluster!)
       this.bloomed = this.growth >= 0.99;
       this.sproutedSoundPlayed = this.growth >= 0.22;
 
@@ -46,46 +50,76 @@
       this.bloomFlash = 0;
       this.thirstPulse = 0;
       this.thirstTimer = 0;
-      this.dewdrops = [];
+      this.dewdrops = [];     // Sparkling crystal dewdrops resting on petals!
+      this.leafDewdrops = []; // Sparkling crystal dewdrops clinging visibly to leaves!
       this.pollinatedByColor = null;
       this.seedReleaseCooldown = 3.0 + Math.random() * 2.5;
       this.seedsReleasedCount = 0;
 
       if (this.bloomed) {
         this._finalizeTraitsFromWater();
+        this.sizeMultiplier = this.targetSizeMultiplier;
+        this.stemStretch = this.targetStemStretch;
+      }
+    }
+
+    _spawnPersistentDewdrops(count) {
+      const n = count || 3;
+      for (let i = 0; i < n; i++) {
+        if (this.dewdrops.length < 5) {
+          this.dewdrops.push({
+            ox: (Math.random() - 0.5) * 24,
+            oy: (Math.random() - 0.5) * 16,
+            vy: 0.4 + Math.random() * 0.5, // Very slow gentle glide so dewdrops linger ~28-35s!
+            r: 2.8 + Math.random() * 1.9,
+            life: 26 + Math.random() * 10,
+            maxLife: 36,
+            twinkle: Math.random() * Math.PI * 2
+          });
+        }
+        if (this.leafDewdrops.length < 4) {
+          this.leafDewdrops.push({
+            side: i % 2 === 0 ? -1 : 1,
+            frac: 0.45 + Math.random() * 0.4,
+            r: 2.6 + Math.random() * 1.6,
+            life: 28 + Math.random() * 10,
+            maxLife: 38,
+            twinkle: Math.random() * Math.PI * 2
+          });
+        }
       }
     }
 
     _finalizeTraitsFromWater() {
-      // Crystal-clear visual branching from watering level!
-      // Dry (no water): cute petite deep-jewel miniature flower (0.64x, rich saturated pigment)
-      // Balanced water: lush classic full-sized flower (1.06x)
-      // Generous water: giant super-fluffy multi-blossom cluster (1.38x + 1~2 side blossoms + dewdrops!)
+      // Dramatic, 5yo-unmistakable standalone watering contrast!
+      // Dry (unwatered): petite compact jewel flower (0.68x flower, 0.78x short stem, no dewdrops)
+      // Balanced water: tall healthy flower (1.12x flower, 1.12x stem, 1 companion bud, dewdrops)
+      // Generous water: GIANT lush multi-blossom (1.46x huge open flower, 1.38x tall stem, 2 companion blossoms, sparkling dewdrops!)
       const w = U.clamp(this.waterTotal, 0, 2.5);
       if (w < 0.28) {
         this.waterTier = 'dry';
-        this.sizeMultiplier = 0.64;
-        this.saturationBoost = 22;
+        this.targetSizeMultiplier = 0.68;
+        this.targetStemStretch = 0.78;
+        this.saturationBoost = 20;
         this.extraPetals = false;
         this.companionCount = 0;
-        this.primaryColor = U.adjustColor(this.primaryColor, 22, -9);
-      } else if (w < 0.95) {
+        this.primaryColor = U.adjustColor(this.primaryColor, 18, -8);
+      } else if (w < 0.85) {
         this.waterTier = 'balanced';
-        this.sizeMultiplier = U.lerp(0.98, 1.16, (w - 0.28) / 0.67);
-        this.saturationBoost = 5;
-        this.extraPetals = false;
-        this.companionCount = w > 0.75 ? 1 : 0;
+        this.targetSizeMultiplier = U.lerp(1.06, 1.24, (w - 0.28) / 0.57);
+        this.targetStemStretch = U.lerp(1.08, 1.24, (w - 0.28) / 0.57);
+        this.saturationBoost = 4;
+        this.extraPetals = w > 0.62;
+        this.companionCount = w > 0.58 ? 1 : 0;
+        this._spawnPersistentDewdrops(2);
       } else {
         this.waterTier = 'lush';
-        this.sizeMultiplier = U.lerp(1.24, 1.44, Math.min(1, (w - 0.95) / 0.85));
+        this.targetSizeMultiplier = U.lerp(1.34, 1.52, Math.min(1, (w - 0.85) / 0.85));
+        this.targetStemStretch = U.lerp(1.26, 1.44, Math.min(1, (w - 0.85) / 0.85));
         this.saturationBoost = 2;
         this.extraPetals = true;
-        this.companionCount = w > 1.35 ? 2 : 1;
-        // Fresh morning dew sparkles on generously watered blooms!
-        if (this.dewdrops.length < 3) {
-          this.dewdrops.push({ ox: -8, oy: -4, vy: 3, r: 2.6, life: 1.4 });
-          this.dewdrops.push({ ox: 9, oy: -2, vy: 4, r: 2.2, life: 1.6 });
-        }
+        this.companionCount = 2;
+        this._spawnPersistentDewdrops(4);
       }
     }
 
@@ -106,42 +140,48 @@
     }
 
     receiveWater(amount) {
-      this.waterTotal = Math.min(2.5, this.waterTotal + amount * 1.35);
+      this.waterTotal = Math.min(2.5, this.waterTotal + amount * 1.65);
       this.thirstPulse = 0;
+      this.waterGlow = Math.min(1.0, this.waterGlow + amount * 1.4);
 
       if (!this.bloomed) {
-        // Immediate visible growth surge when watered!
-        this.growth = Math.min(1.0, this.growth + amount * 0.55);
-        this.tapBounce = Math.max(this.tapBounce, 0.35);
+        this.growth = Math.min(1.0, this.growth + amount * 0.62);
+        this.targetStemStretch = U.lerp(0.95, 1.38, Math.min(1, this.waterTotal / 1.1));
+        this.tapBounce = Math.max(this.tapBounce, 0.42);
+        if (this.leafDewdrops.length < 3 && Math.random() < 0.5) {
+          this._spawnPersistentDewdrops(1);
+        }
       } else {
-        // Watering a dry mini-flower upgrades it visibly into a big lush multi-blossom right before your eyes!
+        // Watering ANY bloomed flower visibly shoots its stem WAY taller, opens its petals huge, sprouts side blossoms, and coats leaves+petals with sparkling crystal dewdrops!
         const prevTier = this.waterTier;
-        if (this.waterTotal >= 0.95 && prevTier !== 'lush') {
+        if (this.waterTotal >= 0.85) {
           this.waterTier = 'lush';
-          this.sizeMultiplier = Math.max(this.sizeMultiplier, 1.32);
+          this.targetSizeMultiplier = U.lerp(1.36, 1.54, Math.min(1, (this.waterTotal - 0.85) / 0.85));
+          this.targetStemStretch = U.lerp(1.28, 1.46, Math.min(1, (this.waterTotal - 0.85) / 0.85));
           this.extraPetals = true;
-          this.companionCount = this.waterTotal > 1.35 ? 2 : 1;
-          this.bloomFlash = 1.0;
-          this.tapBounce = 1.0;
-          Garden.Sound.playBloom(U.SPECIES[this.species].pitchIndex, 1.3);
-        } else if (this.waterTotal >= 0.32 && prevTier === 'dry') {
+          this.companionCount = 2;
+          if (prevTier !== 'lush') {
+            this.bloomFlash = 1.0;
+            this.tapBounce = 1.0;
+            Garden.Sound.playBloom(U.SPECIES[this.species].pitchIndex, 1.35);
+          }
+        } else if (this.waterTotal >= 0.30) {
           this.waterTier = 'balanced';
-          this.sizeMultiplier = 1.05;
-          this.bloomFlash = 0.8;
-          this.tapBounce = 0.85;
-          Garden.Sound.playSprout();
+          this.targetSizeMultiplier = U.lerp(1.08, 1.28, (this.waterTotal - 0.30) / 0.55);
+          this.targetStemStretch = U.lerp(1.10, 1.26, (this.waterTotal - 0.30) / 0.55);
+          this.extraPetals = this.waterTotal > 0.55;
+          this.companionCount = this.waterTotal > 0.52 ? 1 : 0;
+          if (prevTier === 'dry') {
+            this.bloomFlash = 0.9;
+            this.tapBounce = 0.95;
+            Garden.Sound.playSprout();
+          }
         } else {
           this.tapBounce = Math.max(this.tapBounce, 0.35);
         }
 
-        if (this.dewdrops.length < 5 && Math.random() < 0.55) {
-          this.dewdrops.push({
-            ox: (Math.random() - 0.5) * 20,
-            oy: (Math.random() - 0.5) * 12,
-            vy: 4 + Math.random() * 6,
-            r: 2.4 + Math.random() * 1.8,
-            life: 1.2
-          });
+        if (Math.random() < 0.72) {
+          this._spawnPersistentDewdrops(1);
         }
       }
     }
@@ -149,7 +189,7 @@
     getHeadPosition(world) {
       const sp = U.SPECIES[this.species];
       const stemProgress = U.smoothstep(0.14, 0.82, this.growth);
-      const scale = this.depthScale * (this.bloomed ? this.sizeMultiplier : U.lerp(0.85, 1.05, Math.min(1, this.waterTotal)));
+      const scale = this.depthScale * this.stemStretch;
       const stemH = 58 * sp.stemH * stemProgress * scale;
       const w = world.windAt(this.x);
       const sway = (w * 11 + Math.sin(world.time * 2.2 + this.phase) * 3.5 + Math.sin(this.tapBounce * Math.PI * 3) * this.tapBounce * 10) * stemProgress * this.depthScale;
@@ -247,6 +287,20 @@
         }
       }
 
+      // Smooth elastic real-time stretching & petal expansion when watered!
+      this.sizeMultiplier += (this.targetSizeMultiplier - this.sizeMultiplier) * Math.min(1, dt * 3.4);
+      this.stemStretch += (this.targetStemStretch - this.stemStretch) * Math.min(1, dt * 3.2);
+      this.waterGlow = Math.max(0, this.waterGlow - dt * 0.85);
+      if (this.waterGlow > 0.25 && Math.random() < dt * 7) {
+        const h = this.getHeadPosition(world);
+        manager.spawnFragranceSparkles(
+          U.lerp(this.x, h.x, Math.random()),
+          U.lerp(this.y, h.y, Math.random()),
+          { r: 175, g: 236, b: 255 },
+          1
+        );
+      }
+
       this.tapBounce = Math.max(0, this.tapBounce - dt * 1.9);
       this.bloomFlash = Math.max(0, this.bloomFlash - dt * 1.2);
       this.thirstPulse = Math.max(0, this.thirstPulse - dt * 0.65);
@@ -254,11 +308,17 @@
       for (let i = this.dewdrops.length - 1; i >= 0; i--) {
         const d = this.dewdrops[i];
         d.oy += d.vy * dt;
-        d.vy += 12 * dt;
-        d.life -= dt * 0.35;
-        if (d.life <= 0 || d.oy > 34) {
-          world.addWaterAt(this.x + d.ox, this.y, 0.06);
+        d.life -= dt;
+        if (d.life <= 0 || d.oy > 26) {
+          world.addWaterAt(this.x + d.ox, this.y, 0.04);
           this.dewdrops.splice(i, 1);
+        }
+      }
+
+      for (let i = this.leafDewdrops.length - 1; i >= 0; i--) {
+        this.leafDewdrops[i].life -= dt;
+        if (this.leafDewdrops[i].life <= 0) {
+          this.leafDewdrops.splice(i, 1);
         }
       }
     }
@@ -469,22 +529,23 @@
     }
 
     seedStarterGarden() {
-      // Sparse, inviting starter beds (4 early blooms + 3 cute sprouts, ~34 wide-open plots ready to grow!)
+      // Initial sparse garden: 4 compact unwatered starter blooms + 3 sprouts!
+      // Watering ANY of these starter flowers immediately shoots it tall, big, lush & dewdrop-sparkling!
       const starters = [
-        { idx: 1, sp: 'poppy', g: 1.0, w: 0.7 },
-        { idx: 6, sp: 'daffodil', g: 1.0, w: 0.75 },
-        { idx: 12, sp: 'poppy', g: 1.0, w: 0.85 },
-        { idx: 16, sp: 'lupine', g: 1.0, w: 0.75 },
-        { idx: 21, sp: 'cornflower', g: 0.42, w: 0.35 },
-        { idx: 25, sp: 'marigold', g: 0.48, w: 0.4 },
-        { idx: 35, sp: 'daisy', g: 0.38, w: 0.35 }
+        { idx: 1, sp: 'poppy', g: 1.0, w: 0.16 },
+        { idx: 6, sp: 'daffodil', g: 1.0, w: 0.18 },
+        { idx: 12, sp: 'poppy', g: 1.0, w: 0.18 },
+        { idx: 16, sp: 'lupine', g: 1.0, w: 0.16 },
+        { idx: 21, sp: 'cornflower', g: 0.42, w: 0.12 },
+        { idx: 25, sp: 'marigold', g: 0.48, w: 0.12 },
+        { idx: 35, sp: 'daisy', g: 0.38, w: 0.12 }
       ];
 
       starters.forEach((st) => {
         const plot = this.world.plots[st.idx];
         if (!plot || plot.plant) return;
         plot.plant = new FlowerPlant(plot, st.sp, { initialGrowth: st.g, waterTotal: st.w });
-        plot.moisture = Math.max(plot.moisture, 0.28);
+        plot.moisture = 0.12;
       });
     }
 
@@ -808,11 +869,11 @@
         return;
       }
 
-      // Stage 2+: Lush vibrant green sprout & rising stem
+      // Stage 2+: Lush vibrant green sprout & rising stem (stretches visibly taller when watered!)
       const stemProg = U.smoothstep(0.14, 0.82, g);
-      const growScale = p.bloomed ? p.sizeMultiplier : U.lerp(0.85, 1.08, Math.min(1, p.waterTotal));
-      const scale = s * growScale;
-      const stemH = 58 * sp.stemH * stemProg * scale;
+      const scale = s * (p.bloomed ? p.sizeMultiplier : U.lerp(0.85, 1.15, Math.min(1, p.waterTotal)));
+      const stemScale = s * p.stemStretch;
+      const stemH = 58 * sp.stemH * stemProg * stemScale;
       const swayX = (w * 11 + Math.sin(this.world.time * 2.2 + p.phase) * 3.5 + bounce * 38) * stemProg * s;
       const tipX = p.x + swayX + p.leanAngle * stemH;
       const tipY = p.y - stemH;
@@ -825,17 +886,28 @@
       ctx.ellipse(p.x, p.y + 1, 13 * scale, 5 * scale, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Big vivid bright-green sprout leaves (clearly readable from moment 1!)
+      // Big vivid bright-green sprout leaves
       const leafProg = U.smoothstep(0.14, 0.36, g);
-      const leafLen = 22 * leafProg * scale;
-      const leafW = 8.2 * leafProg * scale;
+      const leafLen = 23 * leafProg * scale;
+      const leafW = 8.4 * leafProg * scale;
       this._drawLeaf(ctx, p.x, p.y - 4 * scale, -0.88 + w * 0.12, leafLen, leafW, '#7cb44c');
       this._drawLeaf(ctx, p.x, p.y - 4 * scale, 0.88 + w * 0.12, leafLen, leafW, '#689e3e');
 
       if (stemProg > 0.30) {
         const upperLeaf = U.smoothstep(0.30, 0.65, g);
-        this._drawLeaf(ctx, midX, midY + 4 * scale, -1.05 + w * 0.15, 19 * upperLeaf * scale, 6.2 * upperLeaf * scale, '#82bc52');
-        this._drawLeaf(ctx, midX, midY + 2 * scale, 1.05 + w * 0.15, 18 * upperLeaf * scale, 6.0 * upperLeaf * scale, '#6ca442');
+        this._drawLeaf(ctx, midX, midY + 4 * scale, -1.05 + w * 0.15, 20 * upperLeaf * scale, 6.4 * upperLeaf * scale, '#82bc52');
+        this._drawLeaf(ctx, midX, midY + 2 * scale, 1.05 + w * 0.15, 19 * upperLeaf * scale, 6.2 * upperLeaf * scale, '#6ca442');
+      }
+
+      // Sparkling crystal dewdrops resting visibly on the watered flower's leaves!
+      if (p.leafDewdrops.length > 0 && leafProg > 0.4) {
+        for (let i = 0; i < p.leafDewdrops.length; i++) {
+          const ld = p.leafDewdrops[i];
+          const a = U.clamp(ld.life / 4.0, 0, 0.96);
+          const lx = (i < 2 ? p.x : midX) + ld.side * leafLen * ld.frac * 0.72;
+          const ly = (i < 2 ? p.y - 6 * scale : midY) - leafLen * ld.frac * 0.48;
+          this._drawSparklingDewdrop(ctx, lx, ly, ld.r * s, a, this.world.time * 4.5 + ld.twinkle);
+        }
       }
 
       if (stemH > 3) {
@@ -947,23 +1019,11 @@
         );
         ctx.restore();
 
-        // Glistening dewdrops on watered petals
+        // Sparkling persistent crystal dewdrops on watered petals!
         for (let i = 0; i < p.dewdrops.length; i++) {
           const d = p.dewdrops[i];
-          ctx.save();
-          ctx.globalAlpha = U.clamp(d.life, 0, 0.92);
-          ctx.fillStyle = '#d9f2ff';
-          ctx.strokeStyle = 'rgba(72, 130, 175, 0.55)';
-          ctx.lineWidth = 0.85;
-          ctx.beginPath();
-          ctx.arc(tipX + d.ox, tipY + d.oy, d.r, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = '#ffffff';
-          ctx.beginPath();
-          ctx.arc(tipX + d.ox - d.r * 0.3, tipY + d.oy - d.r * 0.3, d.r * 0.35, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
+          const a = U.clamp(d.life / 4.0, 0, 0.96);
+          this._drawSparklingDewdrop(ctx, tipX + d.ox * s, tipY + d.oy * s, d.r * s, a, this.world.time * 4.5 + d.twinkle);
         }
       }
 
@@ -1018,6 +1078,48 @@
       ctx.translate(tipX, tipY);
       ctx.rotate(w * 0.12);
       drawFlowerHead(ctx, b.species, 0, 0, 17.5 * s, b.primary, b.secondary, b.center, 'solid', false, 1, b.phase);
+      ctx.restore();
+    }
+
+    _drawSparklingDewdrop(ctx, x, y, r, alpha, twinklePhase) {
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      // Plump translucent crystal droplet body
+      const g = ctx.createRadialGradient(x - r * 0.3, y - r * 0.3, r * 0.1, x, y, r * 1.15);
+      g.addColorStop(0, '#ffffff');
+      g.addColorStop(0.45, '#c6eeff');
+      g.addColorStop(1, '#79c6ef');
+      ctx.fillStyle = g;
+      ctx.strokeStyle = 'rgba(54, 118, 168, 0.65)';
+      ctx.lineWidth = 0.95;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Crisp specular highlight
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(x - r * 0.32, y - r * 0.32, r * 0.36, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Twinkling 4-point star glint!
+      const gl = Math.sin(twinklePhase);
+      if (gl > 0.25) {
+        const sr = r * (1.2 + gl * 1.1);
+        ctx.fillStyle = `rgba(255, 255, 255, ${(gl * 0.92).toFixed(2)})`;
+        ctx.beginPath();
+        ctx.moveTo(x, y - sr);
+        ctx.lineTo(x + sr * 0.2, y - sr * 0.2);
+        ctx.lineTo(x + sr, y);
+        ctx.lineTo(x + sr * 0.2, y + sr * 0.2);
+        ctx.lineTo(x, y + sr);
+        ctx.lineTo(x - sr * 0.2, y + sr * 0.2);
+        ctx.lineTo(x - sr, y);
+        ctx.lineTo(x - sr * 0.2, y - sr * 0.2);
+        ctx.closePath();
+        ctx.fill();
+      }
       ctx.restore();
     }
 
