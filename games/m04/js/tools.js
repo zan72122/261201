@@ -1,0 +1,543 @@
+(function (global) {
+  'use strict';
+
+  const Garden = (global.Garden = global.Garden || {});
+  const U = Garden.Utils;
+
+  // =========================================================================
+  // 1. Vintage Galvanized Metal Watering Can (exact silhouette of m04.jpg!)
+  // =========================================================================
+  class WateringCan {
+    constructor() {
+      this.homeX = 140;
+      this.homeY = 650;
+      this.x = 140;
+      this.y = 650;
+      this.scale = 1;
+      this.dragging = false;
+      this.tilt = 0;       // Radians; positive tilts spout downward to pour!
+      this.tapPourTimer = 0;
+      this.drops = [];     // Falling water stream droplets
+      this.splashes = [];  // Liquid splash ripples on soil impact!
+      this.emitAcc = 0;
+      this.idleBob = 0;
+    }
+
+    layout(W, H) {
+      this.scale = Math.min(W / 1280, H / 800) * 1.24;
+      // Positioned in lower-left grassy spot right beside the front soil furrow — exact m04.jpg placement!
+      this.homeX = W * 0.105;
+      this.homeY = H * 0.79;
+      if (!this.dragging) {
+        this.x = this.homeX;
+        this.y = this.homeY;
+      }
+    }
+
+    hitTest(x, y) {
+      const r = 64 * this.scale;
+      return U.dist(x, y, this.x, this.y) <= r;
+    }
+
+    triggerTapSplash() {
+      this.tapPourTimer = 1.25;
+      Garden.Sound.playWaterDrop(0.8);
+    }
+
+    getSpoutTip() {
+      const s = this.scale;
+      // Local spout rose coordinates before tilt rotation
+      const lx = 66 * s;
+      const ly = -22 * s;
+      const c = Math.cos(this.tilt);
+      const sn = Math.sin(this.tilt);
+      return {
+        x: this.x + lx * c - ly * sn,
+        y: this.y + lx * sn + ly * c
+      };
+    }
+
+    update(dt, world, creatures) {
+      this.idleBob += dt * 2.2;
+      if (this.tapPourTimer > 0) this.tapPourTimer = Math.max(0, this.tapPourTimer - dt);
+
+      // Smoothly return home when released
+      if (!this.dragging) {
+        this.x += (this.homeX - this.x) * Math.min(1, dt * 6.5);
+        this.y += (this.homeY - this.y) * Math.min(1, dt * 6.5);
+      }
+
+      // Tilt naturally when dragged or tap-pouring
+      const isPouring = this.dragging || this.tapPourTimer > 0;
+      const targetTilt = this.dragging ? 0.52 : (this.tapPourTimer > 0 ? 0.44 : 0.02);
+      this.tilt += (targetTilt - this.tilt) * Math.min(1, dt * 8);
+
+      // Continuous realistic arcing shower of sparkling water droplets!
+      const pouringStrength = this.tilt > 0.24 ? U.clamp((this.tilt - 0.24) / 0.28, 0, 1) : 0;
+      Garden.Sound.setWaterPouring(pouringStrength);
+
+      if (pouringStrength > 0.1) {
+        this.emitAcc += dt * (34 * pouringStrength);
+        const spout = this.getSpoutTip();
+        while (this.emitAcc >= 1) {
+          this.emitAcc -= 1;
+          if (this.drops.length < 130) {
+            const spread = (Math.random() - 0.5) * 0.45;
+            const spd = (95 + Math.random() * 55) * this.scale;
+            const ang = 0.55 + this.tilt * 0.55 + spread;
+            const groundY = U.clamp(
+              spout.y + (95 + Math.random() * 70) * this.scale,
+              world.H * 0.36,
+              world.H * 0.96
+            );
+            this.drops.push({
+              x: spout.x + (Math.random() - 0.5) * 10 * this.scale,
+              y: spout.y + (Math.random() - 0.5) * 8 * this.scale,
+              vx: Math.cos(ang) * spd,
+              vy: Math.sin(ang) * spd * 0.5,
+              groundY,
+              r: (2.0 + Math.random() * 1.9) * this.scale
+            });
+          }
+        }
+      } else {
+        this.emitAcc = 0;
+      }
+
+      // Update falling water droplets -> splash, soak soil & startle bees!
+      for (let i = this.drops.length - 1; i >= 0; i--) {
+        const d = this.drops[i];
+        d.vy += 420 * this.scale * dt;
+        d.x += d.vx * dt;
+        d.y += d.vy * dt;
+
+        // Check mid-air splash on bees or Guardian Bird!
+        if (Math.random() < 0.25) {
+          creatures.splashAreaWithWater(d.x, d.y, 26 * this.scale);
+        }
+
+        if (d.y >= d.groundY) {
+          world.addWaterAt(d.x, d.y, 0.085);
+          if (this.splashes.length < 48) {
+            this.splashes.push({
+              x: d.x,
+              y: d.y,
+              r: 2,
+              maxR: (12 + Math.random() * 9) * this.scale,
+              life: 0.42
+            });
+          }
+          this.drops.splice(i, 1);
+        }
+      }
+
+      // Update liquid splash rings
+      for (let i = this.splashes.length - 1; i >= 0; i--) {
+        const sp = this.splashes[i];
+        sp.life -= dt;
+        sp.r += (sp.maxR - sp.r) * Math.min(1, dt * 10);
+        if (sp.life <= 0) this.splashes.splice(i, 1);
+      }
+    }
+
+    drawWaterParticles(ctx) {
+      // Splash ripples on soil
+      ctx.save();
+      for (let i = 0; i < this.splashes.length; i++) {
+        const sp = this.splashes[i];
+        ctx.strokeStyle = `rgba(210, 240, 255, ${(sp.life * 1.7).toFixed(2)})`;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.ellipse(sp.x, sp.y, sp.r, sp.r * 0.48, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Falling sparkling water droplets
+      for (let i = 0; i < this.drops.length; i++) {
+        const d = this.drops[i];
+        ctx.fillStyle = 'rgba(202, 238, 255, 0.88)';
+        ctx.strokeStyle = 'rgba(84, 146, 186, 0.55)';
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.ellipse(d.x, d.y, d.r * 0.72, d.r * 1.55, Math.atan2(d.vy, d.vx) - Math.PI * 0.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    draw(ctx) {
+      const s = this.scale * (this.dragging ? 1.07 : 1.0);
+      ctx.save();
+
+      // Soft ground shadow when resting
+      if (!this.dragging) {
+        ctx.fillStyle = 'rgba(38, 52, 24, 0.28)';
+        ctx.beginPath();
+        ctx.ellipse(this.x + 2, this.y + 34 * s, 44 * s, 11 * s, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.translate(this.x, this.y);
+      ctx.rotate(this.tilt);
+      ctx.scale(s, s);
+
+      // Curved rustic wooden/copper top handle (signature feature of m04.jpg!)
+      ctx.strokeStyle = '#7e5534';
+      ctx.lineWidth = 7.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-26, 22);
+      ctx.bezierCurveTo(-48, -14, -22, -48, 26, -24);
+      ctx.stroke();
+      ctx.strokeStyle = U.INK.dark;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(-28, 22);
+      ctx.bezierCurveTo(-51, -15, -24, -52, 28, -26);
+      ctx.stroke();
+
+      // Long tapered galvanized zinc spout
+      const spoutGrad = ctx.createLinearGradient(20, 8, 66, -26);
+      spoutGrad.addColorStop(0, '#7c8b89');
+      spoutGrad.addColorStop(0.5, '#a8b7b4');
+      spoutGrad.addColorStop(1, '#849390');
+      ctx.fillStyle = spoutGrad;
+      ctx.strokeStyle = U.INK.dark;
+      ctx.lineWidth = 1.9;
+      ctx.beginPath();
+      ctx.moveTo(22, 16);
+      ctx.lineTo(60, -24);
+      ctx.lineTo(54, -29);
+      ctx.lineTo(20, 1);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Sprinkler rose head with tiny holes
+      ctx.save();
+      ctx.translate(61, -24);
+      ctx.rotate(0.68);
+      ctx.fillStyle = '#c5d1ce';
+      ctx.beginPath();
+      ctx.ellipse(2, 0, 7.5, 13.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#475452';
+      for (let r = -8; r <= 8; r += 4) {
+        ctx.beginPath();
+        ctx.arc(3, r, 1.1, 0, Math.PI * 2);
+        ctx.arc(0, r + 1.5, 1.0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Main cylindrical galvanized metal body with soft specular sheen
+      const bodyGrad = ctx.createLinearGradient(-34, 0, 34, 0);
+      bodyGrad.addColorStop(0, '#6e7c7b');
+      bodyGrad.addColorStop(0.28, '#9eadab');
+      bodyGrad.addColorStop(0.55, '#c4d0ce');
+      bodyGrad.addColorStop(0.82, '#869593');
+      bodyGrad.addColorStop(1, '#5e6b6a');
+      ctx.fillStyle = bodyGrad;
+      ctx.strokeStyle = U.INK.dark;
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.moveTo(-29, -20);
+      ctx.lineTo(-34, 29);
+      ctx.quadraticCurveTo(0, 39, 34, 29);
+      ctx.lineTo(29, -20);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Decorative embossed horizontal zinc rings
+      ctx.strokeStyle = 'rgba(56, 66, 65, 0.45)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-31, 4);
+      ctx.quadraticCurveTo(0, 11, 31, 4);
+      ctx.moveTo(-32, 18);
+      ctx.quadraticCurveTo(0, 25, 32, 18);
+      ctx.stroke();
+
+      // Elliptical open top rim with shimmering blue water inside!
+      ctx.fillStyle = '#46585c';
+      ctx.strokeStyle = U.INK.dark;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.ellipse(0, -20, 29, 9.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Sparkling water surface peeking inside the can
+      ctx.fillStyle = 'rgba(130, 198, 232, 0.72)';
+      ctx.beginPath();
+      ctx.ellipse(2, -19, 21, 5.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Half-hood splash guard on front rim
+      ctx.fillStyle = '#a4b3b0';
+      ctx.beginPath();
+      ctx.ellipse(0, -20, 29, 9.5, 0, -Math.PI * 0.12, Math.PI * 0.55);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.restore();
+    }
+  }
+
+  // =========================================================================
+  // 2. Hand-Painted Cloth Seed Pouches (Picture-Only — ZERO text/numbers!)
+  // =========================================================================
+  class SeedPouch {
+    constructor(speciesId, index) {
+      this.species = speciesId;
+      this.index = index;
+      this.sp = U.SPECIES[speciesId];
+      this.homeX = 0;
+      this.homeY = 0;
+      this.x = 0;
+      this.y = 0;
+      this.scale = 1;
+      this.dragging = false;
+      this.tilt = 0;
+      this.hop = 0;
+      this.scatterAcc = 0;
+    }
+
+    layout(W, H, total) {
+      this.scale = Math.min(W / 1280, H / 800) * 1.04;
+      const spacing = Math.min(64 * this.scale, (W * 0.34) / total);
+      const startX = W * 0.185;
+      this.homeX = startX + this.index * spacing;
+      this.homeY = H * 0.915;
+      if (!this.dragging) {
+        this.x = this.homeX;
+        this.y = this.homeY;
+      }
+    }
+
+    hitTest(x, y) {
+      const r = 34 * this.scale;
+      return U.dist(x, y, this.x, this.y) <= r;
+    }
+
+    draw(ctx) {
+      const s = this.scale * (this.dragging ? 1.14 : 1.0);
+      const hopY = Math.sin(this.hop * Math.PI) * 14 * s;
+      ctx.save();
+
+      // Cozy shadow on grass
+      if (!this.dragging) {
+        ctx.fillStyle = 'rgba(38, 52, 24, 0.26)';
+        ctx.beginPath();
+        ctx.ellipse(this.x, this.y + 24 * s, 24 * s, 7 * s, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.translate(this.x, this.y - hopY);
+      ctx.rotate(this.tilt);
+      ctx.scale(s, s);
+
+      // Ruffled cloth pouch top frill above twine tie
+      ctx.fillStyle = this.sp.pouchColor;
+      ctx.strokeStyle = U.INK.dark;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-11, -18);
+      ctx.quadraticCurveTo(-15, -28, -6, -26);
+      ctx.quadraticCurveTo(0, -30, 6, -26);
+      ctx.quadraticCurveTo(15, -28, 11, -18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Plump hand-sewn linen seed sack body
+      ctx.fillStyle = this.sp.pouchColor;
+      ctx.beginPath();
+      ctx.moveTo(-12, -18);
+      ctx.bezierCurveTo(-24, -6, -25, 19, -12, 23);
+      ctx.quadraticCurveTo(0, 26, 12, 23);
+      ctx.bezierCurveTo(25, 19, 24, -6, 12, -18);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Colored ribbon band & bow matching the flower color
+      ctx.strokeStyle = this.sp.pouchTrim;
+      ctx.lineWidth = 3.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-12, -17);
+      ctx.quadraticCurveTo(0, -14, 12, -17);
+      ctx.stroke();
+
+      // Soft warm cream medallion behind painted flower emblem
+      ctx.fillStyle = 'rgba(255, 253, 246, 0.85)';
+      ctx.strokeStyle = 'rgba(90, 68, 48, 0.28)';
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.arc(0, 4, 14.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Vivid painted flower picture right on the pouch (ZERO text!)
+      Garden.drawFlowerHead(
+        ctx,
+        this.species,
+        0,
+        this.species === 'lupine' ? 9 : 4,
+        this.species === 'lupine' ? 8.2 : 11.2,
+        this.sp.color,
+        this.sp.accent,
+        this.sp.center,
+        'solid',
+        false,
+        1.0,
+        0
+      );
+
+      ctx.restore();
+    }
+  }
+
+  // =========================================================================
+  // Tool Manager (Watering Can + 6 Seed Pouches + Tumbling Seed Particles!)
+  // =========================================================================
+  class ToolManager {
+    constructor(world, flowerMgr, creatures) {
+      this.world = world;
+      this.flowerMgr = flowerMgr;
+      this.creatures = creatures;
+      this.wateringCan = new WateringCan();
+      this.pouches = U.SPECIES_LIST.map((sp, i) => new SeedPouch(sp, i));
+      this.fallingSeeds = [];
+    }
+
+    layout(W, H) {
+      this.wateringCan.layout(W, H);
+      this.pouches.forEach((p) => p.layout(W, H, this.pouches.length));
+    }
+
+    spawnTumblingSeed(x, y, targetX, targetY, speciesId) {
+      const sp = U.SPECIES[speciesId];
+      this.fallingSeeds.push({
+        x,
+        y,
+        startX: x,
+        startY: y,
+        targetX,
+        targetY,
+        t: 0,
+        dur: 0.42 + Math.random() * 0.16,
+        arcH: 36 + Math.random() * 24,
+        species: speciesId,
+        color: sp.seedColor,
+        rot: Math.random() * Math.PI * 2
+      });
+      Garden.Sound.playSeedDrop();
+    }
+
+    tapSeedPouch(pouch) {
+      pouch.hop = 1.0;
+      // Find up to 2 nearby empty furrow plots to joyfully toss seeds into!
+      const empties = this.world.plots
+        .filter((p) => !p.plant)
+        .sort((a, b) => U.dist(a.x, a.y, pouch.x, pouch.y) - U.dist(b.x, b.y, pouch.x, pouch.y));
+      const targets = empties.length > 0
+        ? empties.slice(0, Math.min(2, empties.length))
+        : [U.pick(this.world.plots)];
+
+      targets.forEach((plot) => {
+        this.spawnTumblingSeed(pouch.x, pouch.y - 22, plot.x, plot.y, pouch.species);
+      });
+      this.creatures.guardianBird.reactToSeeds();
+    }
+
+    update(dt) {
+      this.wateringCan.update(dt, this.world, this.creatures);
+
+      // Update seed pouches & continuous seed scattering while dragged over soil!
+      for (let i = 0; i < this.pouches.length; i++) {
+        const p = this.pouches[i];
+        p.hop = Math.max(0, p.hop - dt * 2.8);
+        if (!p.dragging) {
+          p.x += (p.homeX - p.x) * Math.min(1, dt * 8);
+          p.y += (p.homeY - p.y) * Math.min(1, dt * 8);
+          p.tilt += (0 - p.tilt) * Math.min(1, dt * 8);
+          p.scatterAcc = 0;
+        } else {
+          const overFurrow = this.world.isPointOnFurrow(p.x, p.y + 38 * p.scale, 1.35)
+            || this.world.findNearestPlot(p.x, p.y + 38 * p.scale, 75 * p.scale) !== null;
+          const targetTilt = overFurrow ? 1.15 : 0.35;
+          p.tilt += (targetTilt - p.tilt) * Math.min(1, dt * 9);
+
+          if (overFurrow) {
+            p.scatterAcc += dt * 5.2;
+            while (p.scatterAcc >= 1) {
+              p.scatterAcc -= 1;
+              const dropX = p.x + (Math.random() - 0.5) * 34 * p.scale;
+              const dropY = p.y + (34 + Math.random() * 24) * p.scale;
+              this.spawnTumblingSeed(p.x + 12 * p.scale, p.y + 4 * p.scale, dropX, dropY, p.species);
+              this.creatures.guardianBird.reactToSeeds();
+            }
+          }
+        }
+      }
+
+      // Update tumbling falling seeds -> plant into soil furrow on landing!
+      for (let i = this.fallingSeeds.length - 1; i >= 0; i--) {
+        const fs = this.fallingSeeds[i];
+        fs.t += dt / fs.dur;
+        const u = U.clamp(fs.t, 0, 1);
+        fs.x = U.lerp(fs.startX, fs.targetX, u);
+        fs.y = U.lerp(fs.startY, fs.targetY, u) - Math.sin(u * Math.PI) * fs.arcH;
+        fs.rot += dt * 11;
+        if (u >= 1) {
+          this.flowerMgr.plantSeedAt(fs.targetX, fs.targetY, fs.species);
+          this.fallingSeeds.splice(i, 1);
+        }
+      }
+    }
+
+    draw(ctx) {
+      // Water particles first (so droplets fall cleanly behind/around can)
+      this.wateringCan.drawWaterParticles(ctx);
+
+      // Tumbling seeds in flight
+      for (let i = 0; i < this.fallingSeeds.length; i++) {
+        const fs = this.fallingSeeds[i];
+        ctx.save();
+        ctx.translate(fs.x, fs.y);
+        ctx.rotate(fs.rot);
+        ctx.fillStyle = fs.color;
+        ctx.strokeStyle = U.INK.soft;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 4.2, 2.8, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Draw resting seed pouches, then watering can, then any actively dragged tool on top!
+      let draggedTool = null;
+      for (let i = 0; i < this.pouches.length; i++) {
+        if (this.pouches[i].dragging) draggedTool = this.pouches[i];
+        else this.pouches[i].draw(ctx);
+      }
+      if (!this.wateringCan.dragging) {
+        this.wateringCan.draw(ctx);
+      } else {
+        draggedTool = this.wateringCan;
+      }
+      if (draggedTool) {
+        draggedTool.draw(ctx);
+      }
+    }
+  }
+
+  Garden.ToolManager = ToolManager;
+})(window);
