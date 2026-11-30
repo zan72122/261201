@@ -106,17 +106,25 @@
     _interactWithPlant(plant, flowerMgr, world, creatures) {
       const head = plant.getHeadPosition(world);
       if (plant.bloomed) {
-        // Cross-pollinate if carrying pollen -> visible color burst AND immediately launch a glowing hybrid seed to multiply flowers!
+        // Cross-pollinate if carrying pollen -> sparkle burst & gentle accent WITHOUT washing out the player's chosen flower color!
         if (this.pollenColor && this.pollenAmount > 0.25) {
-          plant.mixColorFrom(this.pollenColor, 0.38);
-          flowerMgr.spawnFragranceSparkles(head.x, head.y, this.pollenColor, 16);
+          if (!plant.isPlayerSown && !plant.hasBeenBeeTinted) {
+            plant.hasBeenBeeTinted = true;
+            plant.mixColorFrom(this.pollenColor, 0.28, U.pick(['ombre', 'speckled']));
+          } else {
+            plant.pollinatedByColor = { ...this.pollenColor };
+            plant.bloomFlash = Math.max(plant.bloomFlash, 0.7);
+            plant.tapBounce = Math.max(plant.tapBounce, 0.55);
+          }
+          flowerMgr.spawnFragranceSparkles(head.x, head.y, this.pollenColor, 14);
           Garden.Sound.playPollinate();
 
-          // Launch a glowing hybrid cotton-fluff seed at a measured pace so players see bees multiply flowers WITHOUT auto-filling empty beds!
-          const emptyCount = world.plots.filter((p) => !p.isLawnPlot && !p.plant).length;
+          // Launch a glowing hybrid cotton-fluff seed into back furrows ONLY (never overwriting empty front furrows 2 & 3!)
+          const backEmpties = world.plots.filter((p) => !p.isLawnPlot && !p.plant && p.furrowIndex <= 1).length;
           const now = world.time;
-          if (emptyCount > 16 && flowerMgr.floatingSeeds.length < 2 && (now - creatures.lastBeeSeedTime > 12 || this.wasPlayerGuided)) {
+          if (backEmpties > 6 && flowerMgr.floatingSeeds.length === 0 && (now - creatures.lastBeeSeedTime > 38 || this.wasPlayerGuided)) {
             creatures.lastBeeSeedTime = now;
+            const guided = !!this.wasPlayerGuided;
             this.wasPlayerGuided = false;
             flowerMgr.spawnFloatingHybridSeed(head.x, head.y, plant.species, {
               primaryColor: U.mixFloralColors(plant.primaryColor, this.pollenColor, 0.5),
@@ -126,7 +134,7 @@
               generation: Math.min(6, plant.generation + 1),
               isHybrid: true,
               fromBee: true
-            });
+            }, !guided);
           }
         }
         // Collect sweet nectar & fresh pollen!
@@ -138,14 +146,15 @@
         this.visitCount++;
         Garden.Sound.playBeeVoice('nectar');
       } else if (plant.growth >= 0.22 && this.pollenColor && this.pollenAmount > 0.2) {
-        // Pollen delivered to a sprout/bud -> visibly surges growth + turns into a hybrid bloom!
-        plant.mixColorFrom(this.pollenColor, 0.55, 'bicolor');
-        plant.growth = Math.min(0.99, plant.growth + 0.34);
-        plant.waterTotal = Math.max(plant.waterTotal, 0.55);
+        // Pollen delivered to a sprout/bud -> boosts growth & adds subtle accent while keeping player's chosen seed color unmistakable!
+        const mixStrength = plant.isPlayerSown ? 0.10 : 0.45;
+        plant.mixColorFrom(this.pollenColor, mixStrength, plant.isPlayerSown ? 'speckled' : 'bicolor');
+        plant.growth = Math.min(0.99, plant.growth + 0.28);
+        plant.waterTotal = Math.max(plant.waterTotal, 0.50);
         this.pollenAmount = Math.max(0.25, this.pollenAmount - 0.35);
         this.mood = 'happy';
         this.moodTimer = 1.5;
-        flowerMgr.spawnFragranceSparkles(head.x, head.y, this.pollenColor, 16);
+        flowerMgr.spawnFragranceSparkles(head.x, head.y, this.pollenColor, 14);
         Garden.Sound.playPollinate();
       } else {
         this.mood = 'curious';
@@ -1174,7 +1183,7 @@
       this.friendBird = new GuardianBird(true);
       this.pollenTrail = [];
       this.shakeDrops = [];
-      this.lastBeeSeedTime = 14; // Give player wide-open beds on initial load before bees start spreading hybrid seeds!
+      this.lastBeeSeedTime = 35; // Keep open beds pristine for the player first!
     }
 
     initStarterCreatures() {
