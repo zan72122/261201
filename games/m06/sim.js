@@ -1,0 +1,1319 @@
+(function () {
+  'use strict';
+  const M06 = (window.M06 = window.M06 || {});
+  const { art, toys, sound } = M06;
+  const { INK, roundRect, inkOutline, drawTinyStar, drawTinyHeart } = art;
+
+  // Tool home positions matching the pegboard & workbench layout of assets/m06.jpg
+  function createInitialTools() {
+    return [
+      // Pegboard tools (y ~ 256)
+      { id: 'wrench',      hx: 224, hy: 256, x: 224, y: 256, r: 44, home: 'peg' },
+      { id: 'hammer',      hx: 312, hy: 256, x: 312, y: 256, r: 44, home: 'peg' },
+      { id: 'screwdriver', hx: 410, hy: 256, x: 410, y: 256, r: 44, home: 'peg' },
+      { id: 'pump',        hx: 492, hy: 256, x: 492, y: 256, r: 44, home: 'peg' },
+      { id: 'needle',      hx: 568, hy: 256, x: 568, y: 256, r: 44, home: 'peg' },
+      { id: 'brush',       hx: 636, hy: 256, x: 636, y: 256, r: 44, home: 'peg' },
+      // Workbench supplies & parts
+      { id: 'button',      hx: 80,  hy: 468, x: 80,  y: 468, r: 42, home: 'bench' },
+      { id: 'oilcan',      hx: 158, hy: 486, x: 158, y: 486, r: 42, home: 'bench' },
+      { id: 'glue',        hx: 232, hy: 428, x: 232, y: 428, r: 42, home: 'bench' },
+      { id: 'sponge',      hx: 306, hy: 472, x: 306, y: 472, r: 42, home: 'bench' },
+      { id: 'key',         hx: 350, hy: 528, x: 350, y: 528, r: 38, home: 'bench' },
+      { id: 'patch',       hx: 392, hy: 558, x: 392, y: 558, r: 40, home: 'bench', patchStyle: toys.PATCH_STYLES[0] },
+      { id: 'wheel',       hx: 736, hy: 496, x: 736, y: 496, r: 46, home: 'bench', visible: true },
+    ];
+  }
+
+  function createBlockTower() {
+    const colors = ['#60a05c', '#e4a63a', '#4f8dc2', '#e0584a', '#ecc84a', '#5aa062', '#d94c42'];
+    const blocks = [];
+    const baseX = 456, baseY = 860;
+    for (let i = 0; i < 6; i++) {
+      blocks.push({
+        id: i,
+        shape: i === 5 ? 'tri' : 'box',
+        color: colors[i % colors.length],
+        hx: baseX + (i % 2 === 0 ? -1 : 1) * 1.5,
+        hy: baseY - i * 38,
+        x: baseX,
+        y: baseY - i * 38,
+        vx: 0,
+        vy: 0,
+        angle: 0,
+        va: 0,
+        w: 44 - i * 2,
+        h: 36,
+        tumbled: false,
+      });
+    }
+    return blocks;
+  }
+
+  function createInitialState() {
+    const firstToy = toys.createToyOrder(0);
+    const dustMotes = [];
+    for (let i = 0; i < 28; i++) {
+      dustMotes.push({
+        x: 340 + Math.random() * 1020,
+        y: 120 + Math.random() * 740,
+        r: 1.5 + Math.random() * 2.6,
+        vx: -4 - Math.random() * 8,
+        vy: 2 + Math.random() * 5,
+        phase: Math.random() * Math.PI * 2,
+        alpha: 0.3 + Math.random() * 0.45,
+      });
+    }
+
+    return {
+      time: 0,
+      dayPhase: 0.08, // Starts warm sunlit morning (exact m06.jpg lighting!)
+      idleSeconds: 0,
+      orderIndex: 0,
+      repairedCount: 0,
+      interactionCount: 0,
+
+      // Selected craft colors (changeable by tapping jars, spools, or fabric basket!)
+      threadColorIdx: 0,
+      buttonColorIdx: 0,
+      patchStyleIdx: 0,
+
+      // Active workbench toy & transition animation
+      activeToy: firstToy,
+      phase: 'repair', // 'repair' | 'celebrate' | 'entering'
+      phaseTimer: 0,
+      leapingToy: null,
+
+      // Persistent repaired toys living & playing on the floor!
+      floorToys: [],
+
+      // Starter ambient characters from m06.jpg
+      dino: { x: 356, y: 785, excitedTimer: 0, restackTimer: 0 },
+      basketTeddyWave: 0,
+      train: { t: 0.45, speed: 0.095, dir: 1, boost: 0, puffs: [] },
+
+      // Interactive wooden block tower (can crumble & restack!)
+      blocks: createBlockTower(),
+      towerTumbled: false,
+      towerRestackTimer: 0,
+
+      // Shopkeeper Owl (perched right behind right-center of workbench!)
+      owl: {
+        x: 848,
+        y: 320,
+        mood: 'idle', // idle | watching | guiding | happy | surprised | reading | dozing
+        moodTimer: 0,
+        blinkTimer: 0,
+        nextBlink: 2.5,
+        tilt: 0,
+        hintToolId: null,
+      },
+
+      // Animal customer waiting at the right side of workbench
+      customer: {
+        species: firstToy.customerSpecies,
+        x: 1098,
+        y: 432,
+        alpha: 1,
+        emotion: 'worried', // worried | curious | startled | excited | overjoyed
+        emoTimer: 0,
+      },
+
+      // Tools & current pointer drag state
+      tools: createInitialTools(),
+      heldTool: null,
+      pointer: { x: 720, y: 480, down: false, prevX: 720, prevY: 480 },
+
+      // Liquid, curing, soaking & crumbling simulations!
+      dustMotes,
+      fallingDrops: [],   // oil drops, glue blobs, water drops, soap bubbles, mud drips
+      benchStains: [],    // persistent soaking oil stains, curing glue puddles, drying water smears
+      benchDebris: [],    // persistent flaking rust dust, wood shavings, cotton fluff (sweepable!)
+      particles: [],      // sparkles, stars, hearts, steam, musical notes, brush puffs
+
+      // Ambient interactive props
+      lampAngle: 0.02,
+      lampVel: 0,
+      bellAngle: 0.28,
+      bellVel: 0,
+      breeze: 0,
+      fairyRipple: 0,
+      fairyRipplePos: 0,
+      nextAmbientEvent: 14,
+      dripAccum: 0,
+    };
+  }
+
+  // Find which tool is best needed next so Owl can gently point without any text!
+  function getRecommendedToolId(toy) {
+    if (!toy) return null;
+    const active = toys.getActiveTasks(toy);
+    if (!active.length) return null;
+    const t = active[0].type;
+    if (t === 'wheel') return 'wheel';
+    if (t === 'screw') return 'screwdriver';
+    if (t === 'stitch') return 'needle';
+    if (t === 'oil') return 'oilcan';
+    if (t === 'glue') return 'glue';
+    if (t === 'patch') return 'patch';
+    if (t === 'button') return 'button';
+    if (t === 'wind') return 'key';
+    if (t === 'pump') return 'pump';
+    if (t === 'wash') return 'sponge';
+    if (t === 'hammer') return 'hammer';
+    return null;
+  }
+
+  function spawnSparkles(state, x, y, count = 8, kind = 'star') {
+    const cols = ['#ffe478', '#fff7d4', '#f4a261', '#eb7a88', '#8ad2e8'];
+    for (let i = 0; i < count; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = 45 + Math.random() * 115;
+      state.particles.push({
+        kind,
+        x,
+        y,
+        vx: Math.cos(a) * sp,
+        vy: Math.sin(a) * sp - 45,
+        r: 5 + Math.random() * 6,
+        color: cols[Math.floor(Math.random() * cols.length)],
+        life: 0.8 + Math.random() * 0.65,
+        maxLife: 1.45,
+      });
+    }
+  }
+
+  function spawnLiquidDrop(state, x, y, kind, targetY) {
+    state.fallingDrops.push({
+      kind, // 'oil' | 'glue' | 'mud' | 'water' | 'bubble'
+      x: x + (Math.random() - 0.5) * 14,
+      y,
+      vx: (Math.random() - 0.5) * 26,
+      vy: kind === 'bubble' ? -30 - Math.random() * 35 : 35 + Math.random() * 45,
+      r: kind === 'glue' ? 7 + Math.random() * 3 : kind === 'bubble' ? 6 + Math.random() * 7 : 5 + Math.random() * 2.5,
+      targetY: targetY || (465 + Math.random() * 75),
+      life: kind === 'bubble' ? 1.4 + Math.random() * 0.9 : 3.0,
+    });
+  }
+
+  function addBenchStain(state, x, y, kind) {
+    // Clamp roughly onto wooden workbench top surface
+    const sx = Math.max(120, Math.min(1040, x));
+    const sy = Math.max(418, Math.min(542, y));
+    if (state.benchStains.length > 36) state.benchStains.shift();
+    state.benchStains.push({
+      kind, // 'oil' | 'glue' | 'water'
+      x: sx,
+      y: sy,
+      r: kind === 'glue' ? 8 : 6,
+      maxR: kind === 'oil' ? 24 + Math.random() * 12 : kind === 'glue' ? 17 + Math.random() * 7 : 20 + Math.random() * 8,
+      age: 0,
+      wet: 1.0, // glue cures 1->0.14; water evaporates 1->0; oil soaks & spreads!
+      wobble: 0,
+    });
+  }
+
+  function addBenchDebris(state, x, y, kind, count = 3) {
+    for (let i = 0; i < count; i++) {
+      if (state.benchDebris.length > 65) state.benchDebris.shift();
+      state.benchDebris.push({
+        kind, // 'rust' | 'shaving' | 'cotton'
+        x: Math.max(130, Math.min(1020, x + (Math.random() - 0.5) * 56)),
+        y: Math.max(430, Math.min(545, y + (Math.random() - 0.5) * 32)),
+        vx: (Math.random() - 0.5) * 40,
+        vy: -25 - Math.random() * 30,
+        restY: Math.max(468, Math.min(548, 492 + Math.random() * 48)),
+        rot: Math.random() * Math.PI * 2,
+        r: kind === 'cotton' ? 6 + Math.random() * 4 : 3.5 + Math.random() * 3,
+        settled: false,
+      });
+    }
+  }
+
+  function tumbleBlockTower(state, pushX = 0) {
+    if (state.towerTumbled) return;
+    state.towerTumbled = true;
+    state.towerRestackTimer = 6.5;
+    state.dino.excitedTimer = 2.0;
+    sound.blockTumble();
+    for (let i = 0; i < state.blocks.length; i++) {
+      const b = state.blocks[i];
+      b.tumbled = true;
+      const dir = pushX !== 0 ? Math.sign(pushX) : (i % 2 === 0 ? -1 : 1);
+      b.vx = dir * (65 + Math.random() * 110) + (Math.random() - 0.5) * 70;
+      b.vy = -120 - Math.random() * 140 - i * 18;
+      b.va = (Math.random() - 0.5) * 9;
+    }
+  }
+
+  function restackBlockTower(state) {
+    state.towerTumbled = false;
+    state.dino.excitedTimer = 1.6;
+    sound.woodTap(1.2, 0.22);
+    for (const b of state.blocks) {
+      b.tumbled = false;
+      b.vx = 0;
+      b.vy = 0;
+      b.va = 0;
+    }
+  }
+
+  // Check & apply repair progress when a tool interacts with the active toy
+  function applyToolToToy(state, tool, x, y, dt, isTap) {
+    const toy = state.activeToy;
+    if (!toy || state.phase !== 'repair') return false;
+
+    const localX = (x - toy.x) / toy.scale;
+    const localY = (y - toy.y) / toy.scale;
+
+    // Special bonus: Brush polishes ANY toy to a bright gleaming shine!
+    if (tool.id === 'brush') {
+      const distCenter = Math.hypot(localX, localY);
+      if (distCenter < 110) {
+        toy.polished = Math.min(1, toy.polished + dt * 0.9);
+        if (Math.random() < 0.28) {
+          sound.brushSweep();
+          spawnSparkles(state, x, y, 2, 'star');
+        }
+        return true;
+      }
+      return false;
+    }
+
+    // Check matching active tasks first
+    let matchedTask = null;
+    for (const tk of toy.tasks) {
+      if (!toys.isTaskActive(toy, tk)) continue;
+      const dist = Math.hypot(localX - tk.ox, localY - tk.oy);
+      if (dist <= tk.r + 48 && toys.toolMatchesTask(tool.id, tk.type)) {
+        matchedTask = tk;
+        break;
+      }
+    }
+
+    if (matchedTask) {
+      state.interactionCount++;
+      state.idleSeconds = 0;
+      state.owl.mood = 'watching';
+      state.owl.moodTimer = 1.4;
+      state.owl.hintToolId = null;
+      if (state.customer.emotion !== 'overjoyed') {
+        state.customer.emotion = 'excited';
+        state.customer.emoTimer = 1.6;
+      }
+
+      // Apply custom color / fabric choice immediately!
+      if (tool.id === 'needle') toy.custom.stitchColor = toys.THREAD_COLORS[state.threadColorIdx];
+      if (tool.id === 'button') toy.custom.buttonColor = toys.BUTTON_COLORS[state.buttonColorIdx];
+      if (tool.id === 'patch') toy.custom.patchStyle = toys.PATCH_STYLES[state.patchStyleIdx];
+
+      const worldSpotX = toy.x + matchedTask.ox * toy.scale;
+      const worldSpotY = toy.y + matchedTask.oy * toy.scale;
+
+      // Instant snap parts (wheel, patch, button)
+      if (matchedTask.type === 'wheel' || matchedTask.type === 'patch' || matchedTask.type === 'button') {
+        matchedTask.progress = 1;
+        matchedTask.done = true;
+        toy.happyBounce = 0.85;
+        sound.snapClick(1.05);
+        spawnSparkles(state, worldSpotX, worldSpotY, 12, 'star');
+        if (matchedTask.type === 'patch') {
+          // Glue slightly squishes out when patch presses down!
+          spawnLiquidDrop(state, worldSpotX, worldSpotY + 6, 'glue');
+        }
+        onTaskCompleted(state, toy);
+        return true;
+      }
+
+      // Progressive tactile repairs!
+      const stepAmt = isTap ? 0.34 : Math.max(dt * 0.72, 0.015);
+      const prevStep = Math.floor(matchedTask.progress * 5);
+      matchedTask.progress = Math.min(1, matchedTask.progress + stepAmt);
+      const nextStep = Math.floor(matchedTask.progress * 5);
+
+      if (nextStep > prevStep || isTap) {
+        if (matchedTask.type === 'oil') {
+          sound.oilDrip(0.95 + matchedTask.progress * 0.3);
+          spawnLiquidDrop(state, worldSpotX, worldSpotY, 'oil', 495 + Math.random() * 45);
+          addBenchDebris(state, worldSpotX, worldSpotY + 28, 'rust', 2);
+          toy.oiledShine = Math.max(toy.oiledShine, matchedTask.progress);
+        } else if (matchedTask.type === 'glue') {
+          sound.glueSquish(0.95 + matchedTask.progress * 0.2);
+          spawnLiquidDrop(state, worldSpotX, worldSpotY + 4, 'glue', 500 + Math.random() * 42);
+        } else if (matchedTask.type === 'stitch') {
+          sound.stitchPull(nextStep);
+          addBenchDebris(state, worldSpotX, worldSpotY + 25, 'cotton', 1);
+          spawnSparkles(state, worldSpotX, worldSpotY, 3, 'star');
+        } else if (matchedTask.type === 'screw') {
+          sound.screwTurn(matchedTask.progress);
+          addBenchDebris(state, worldSpotX, worldSpotY + 26, 'shaving', 2);
+        } else if (matchedTask.type === 'wash') {
+          sound.soapBubble(0.9 + matchedTask.progress * 0.4);
+          spawnLiquidDrop(state, worldSpotX, worldSpotY, 'bubble');
+          spawnLiquidDrop(state, worldSpotX, worldSpotY, 'bubble');
+          spawnLiquidDrop(state, worldSpotX, worldSpotY + 10, 'water', 502 + Math.random() * 38);
+        } else if (matchedTask.type === 'wind') {
+          sound.windUp(nextStep);
+          spawnSparkles(state, worldSpotX, worldSpotY, 4, 'note');
+        } else if (matchedTask.type === 'pump') {
+          sound.pumpWhoosh(matchedTask.progress);
+          toy.happyBounce = 0.35;
+          spawnSparkles(state, worldSpotX, worldSpotY - 12, 3, 'star');
+        } else if (matchedTask.type === 'hammer') {
+          sound.woodTap(1.1 + matchedTask.progress * 0.35, 0.25);
+          addBenchDebris(state, worldSpotX, worldSpotY + 35, 'shaving', 2);
+          toy.happyBounce = 0.3;
+        }
+      }
+
+      if (matchedTask.progress >= 1 && !matchedTask.done) {
+        matchedTask.done = true;
+        toy.happyBounce = 0.95;
+        sound.snapClick(1.15);
+        spawnSparkles(state, worldSpotX, worldSpotY, 14, 'star');
+        onTaskCompleted(state, toy);
+      }
+      return true;
+    }
+
+    // Wrong tool playfully touches the toy! (Only trigger on release/tap so dragging across doesn't spam)
+    if (isTap && Math.hypot(localX, localY) < 115) {
+      toy.shakeTimer = 0.65;
+      sound.gentleBonk();
+      state.customer.emotion = 'startled';
+      state.customer.emoTimer = 1.6;
+      state.owl.mood = 'guiding';
+      state.owl.moodTimer = 4.5;
+      state.owl.hintToolId = getRecommendedToolId(toy);
+      // Playful material cross-reaction!
+      if (tool.id === 'oilcan') {
+        spawnLiquidDrop(state, x, y, 'oil', 505 + Math.random() * 35);
+      } else if (tool.id === 'glue') {
+        spawnLiquidDrop(state, x, y, 'glue', 505 + Math.random() * 35);
+      } else if (tool.id === 'sponge') {
+        spawnLiquidDrop(state, x, y, 'bubble');
+        spawnLiquidDrop(state, x, y, 'bubble');
+      } else if (tool.id === 'pump') {
+        sound.pumpWhoosh(0.4);
+        // Puff blows nearby workbench debris!
+        for (const d of state.benchDebris) {
+          d.vx += (Math.random() - 0.5) * 140;
+          d.vy -= 40 + Math.random() * 60;
+          d.settled = false;
+        }
+      }
+      return true;
+    }
+
+    return false;
+  }
+
+  function onTaskCompleted(state, toy) {
+    if (toys.isToyFullyRepaired(toy)) {
+      state.phase = 'celebrate';
+      state.phaseTimer = 2.6;
+      state.repairedCount++;
+      state.owl.mood = 'happy';
+      state.owl.moodTimer = 3.2;
+      state.owl.hintToolId = null;
+      state.customer.emotion = 'overjoyed';
+      state.customer.emoTimer = 3.4;
+      state.fairyRipple = 1.0;
+      state.fairyRipplePos = 0;
+
+      sound.repairComplete();
+      setTimeout(() => sound.animalVoice('happy', 0.9 + (state.orderIndex % 3) * 0.12), 260);
+      setTimeout(() => sound.toyPlay(toy.kind), 560);
+      spawnSparkles(state, toy.x, toy.y - 16, 22, 'star');
+      spawnSparkles(state, toy.x, toy.y - 36, 8, 'heart');
+    } else {
+      sound.animalVoice('curious', 0.95 + (state.orderIndex % 3) * 0.1);
+    }
+  }
+
+  function launchToyToFloor(state) {
+    const toy = state.activeToy;
+    if (!toy) return;
+    const destX = 320 + Math.random() * 780;
+    const destY = 735 + Math.random() * 130;
+    state.leapingToy = {
+      toy,
+      sx: toy.x,
+      sy: toy.y,
+      dx: destX,
+      dy: destY,
+      t: 0,
+    };
+    state.activeToy = null;
+  }
+
+  function bringNextCustomer(state) {
+    state.orderIndex++;
+    const nextToy = toys.createToyOrder(state.orderIndex);
+    nextToy.x = 525;
+    nextToy.y = 446;
+    nextToy.happyBounce = 0.55;
+
+    state.activeToy = nextToy;
+    state.phase = 'repair';
+    state.phaseTimer = 0;
+    state.customer = {
+      species: nextToy.customerSpecies,
+      x: 1155, // slides gently into 1098
+      y: 432,
+      alpha: 0,
+      emotion: 'worried',
+      emoTimer: 0,
+    };
+    // Ring brass shop bell!
+    state.bellVel = 8.5;
+    sound.shopBell();
+    setTimeout(() => sound.animalVoice('worried', 0.92 + (state.orderIndex % 3) * 0.1), 320);
+
+    // Wake Owl if dozing or reading!
+    if (state.owl.mood === 'dozing' || state.owl.mood === 'reading') {
+      state.owl.mood = 'idle';
+      sound.owlHoot('gentle');
+    }
+
+    // Show spare wheel on workbench whenever the active toy needs a wheel!
+    const wheelTool = state.tools.find((t) => t.id === 'wheel');
+    if (wheelTool) {
+      wheelTool.visible = nextToy.tasks.some((tk) => tk.type === 'wheel');
+      wheelTool.x = wheelTool.hx;
+      wheelTool.y = wheelTool.hy;
+    }
+  }
+
+  // Update whole continuous world each frame (dt in seconds, capped at 0.05)
+  function updateState(state, dt) {
+    state.time += dt;
+    state.idleSeconds += dt;
+    // Gentle day-to-twilight-to-dawn cycle (~140s per full cycle, visible change within 35s!)
+    state.dayPhase = (state.dayPhase + dt / 140) % 1;
+
+    // 1. Dust motes drifting in sunbeams
+    for (const m of state.dustMotes) {
+      m.x += (m.vx - state.breeze * 48) * dt;
+      m.y += (m.vy + Math.sin(state.time + m.phase) * 4) * dt;
+      if (m.x < 220) m.x = 1380;
+      if (m.y > 880) m.y = 110;
+    }
+
+    // 2. Swaying brass lamp & ringing shop bell (damped harmonic oscillators)
+    state.lampVel += (-12 * state.lampAngle - 1.4 * state.lampVel + state.breeze * 1.4) * dt;
+    state.lampAngle += state.lampVel * dt;
+
+    state.bellVel += (-36 * state.bellAngle - 2.6 * state.bellVel) * dt;
+    state.bellAngle += state.bellVel * dt;
+
+    state.breeze = Math.max(0, state.breeze - dt * 0.55);
+    if (state.fairyRipple > 0) {
+      state.fairyRipplePos += dt * 7;
+      if (state.fairyRipplePos > 11) state.fairyRipple = 0;
+    }
+    if (state.basketTeddyWave > 0) state.basketTeddyWave = Math.max(0, state.basketTeddyWave - dt);
+    if (state.dino.excitedTimer > 0) state.dino.excitedTimer = Math.max(0, state.dino.excitedTimer - dt);
+
+    // 3. Owl shopkeeper AI (blinking, guiding after pause, reading, dozing when idle!)
+    const owl = state.owl;
+    owl.nextBlink -= dt;
+    if (owl.nextBlink <= 0) {
+      owl.blinkTimer = 0.15;
+      owl.nextBlink = 2.6 + Math.random() * 3.5;
+    }
+    if (owl.blinkTimer > 0) owl.blinkTimer -= dt;
+    if (owl.moodTimer > 0) {
+      owl.moodTimer -= dt;
+      if (owl.moodTimer <= 0) {
+        owl.mood = 'idle';
+        owl.hintToolId = null;
+      }
+    }
+
+    // Gentle zero-text hint if child hasn't moved for 6.5s during repair
+    if (state.phase === 'repair' && state.idleSeconds > 6.5 && state.idleSeconds < 14 && owl.mood === 'idle') {
+      owl.mood = 'guiding';
+      owl.moodTimer = 5.5;
+      owl.hintToolId = getRecommendedToolId(state.activeToy);
+    } else if (state.idleSeconds > 16 && state.idleSeconds <= 27 && owl.mood === 'idle') {
+      owl.mood = 'reading';
+      owl.moodTimer = 9;
+    } else if (state.idleSeconds > 27 && owl.mood !== 'dozing') {
+      owl.mood = 'dozing';
+      owl.moodTimer = 14;
+    }
+    owl.tilt += ((owl.mood === 'guiding' ? -0.14 : owl.mood === 'watching' ? -0.07 : 0) - owl.tilt) * Math.min(1, dt * 5);
+
+    // 4. Animal Customer animation & smooth entry
+    const cust = state.customer;
+    if (cust) {
+      cust.x += (1098 - cust.x) * Math.min(1, dt * 4);
+      cust.alpha = Math.min(1, cust.alpha + dt * 2.2);
+      if (cust.emoTimer > 0) {
+        cust.emoTimer -= dt;
+        if (cust.emoTimer <= 0 && state.phase === 'repair') {
+          cust.emotion = state.activeToy && state.activeToy.tasks.some((tk) => tk.done) ? 'curious' : 'worried';
+        }
+      }
+    }
+
+    // 5. Active toy timers & celebration -> leap to floor -> next customer flow
+    if (state.activeToy) {
+      if (state.activeToy.shakeTimer > 0) state.activeToy.shakeTimer = Math.max(0, state.activeToy.shakeTimer - dt);
+      if (state.activeToy.happyBounce > 0) state.activeToy.happyBounce = Math.max(0, state.activeToy.happyBounce - dt);
+      // Update spare wheel visibility
+      const wheelTool = state.tools.find((t) => t.id === 'wheel');
+      if (wheelTool) {
+        wheelTool.visible = state.activeToy.tasks.some((tk) => tk.type === 'wheel' && !tk.done);
+      }
+    }
+
+    if (state.phase === 'celebrate') {
+      state.phaseTimer -= dt;
+      if (state.phaseTimer <= 0) {
+        launchToyToFloor(state);
+        state.phase = 'entering';
+        state.phaseTimer = 1.45;
+      }
+    } else if (state.phase === 'entering') {
+      state.phaseTimer -= dt;
+      if (state.phaseTimer <= 0) {
+        bringNextCustomer(state);
+      }
+    }
+
+    // 6. Leaping repaired toy arc down onto the wooden floor!
+    if (state.leapingToy) {
+      const lt = state.leapingToy;
+      lt.t += dt * 1.15;
+      const p = Math.min(1, lt.t);
+      const ease = 1 - Math.pow(1 - p, 2);
+      lt.toy.x = lt.sx + (lt.dx - lt.sx) * ease;
+      lt.toy.y = lt.sy + (lt.dy - lt.sy) * ease - Math.sin(p * Math.PI) * 145;
+      lt.toy.scale = 1 - 0.34 * ease; // comfortable floor scale (~0.66)
+      if (p >= 1) {
+        const landed = lt.toy;
+        landed.scale = 0.66;
+        landed.floor = {
+          vx: (Math.random() > 0.5 ? 1 : -1) * (28 + Math.random() * 28),
+          vy: (Math.random() - 0.5) * 16,
+          dir: 1,
+          bobY: 0,
+          greetCooldown: 2,
+          actionTimer: 2 + Math.random() * 4,
+        };
+        // Keep floor lively (cap at 11 roaming toys so iPad stays silky 60fps)
+        if (state.floorToys.length >= 11) state.floorToys.shift();
+        state.floorToys.push(landed);
+        spawnSparkles(state, landed.x, landed.y, 10, 'star');
+        sound.toyPlay(landed.kind);
+        state.leapingToy = null;
+      }
+    }
+
+    // 7. Tools spring smoothly back to pegboard/workbench when released
+    for (const tool of state.tools) {
+      if (state.heldTool === tool) {
+        // Continuous liquid dripping if oilcan/glue/sponge is held over workbench!
+        if (tool.id === 'oilcan' || tool.id === 'glue') {
+          state.dripAccum += dt;
+          if (state.dripAccum > 0.42) {
+            state.dripAccum = 0;
+            spawnLiquidDrop(state, tool.x + (tool.id === 'oilcan' ? 28 : 0), tool.y + 12, tool.id === 'oilcan' ? 'oil' : 'glue');
+          }
+        }
+        // Sweeping bench debris with Brush!
+        if (tool.id === 'brush' && tool.y > 410 && tool.y < 595) {
+          for (let i = state.benchDebris.length - 1; i >= 0; i--) {
+            const d = state.benchDebris[i];
+            if (Math.hypot(d.x - tool.x, d.y - tool.y) < 58) {
+              sound.brushSweep();
+              spawnSparkles(state, d.x, d.y, 2, 'puff');
+              state.benchDebris.splice(i, 1);
+            }
+          }
+        }
+        // Continuous rubbing repair on active toy!
+        applyToolToToy(state, tool, tool.x, tool.y, dt, false);
+      } else {
+        tool.x += (tool.hx - tool.x) * Math.min(1, dt * 11);
+        tool.y += (tool.hy - tool.y) * Math.min(1, dt * 11);
+        tool.dragTilt = (tool.dragTilt || 0) * Math.pow(0.05, dt);
+      }
+    }
+
+    // 8. Chugging Wooden Train on the Floor Loop Track (always moving!)
+    const tr = state.train;
+    tr.boost = Math.max(0, tr.boost - dt * 0.45);
+    tr.t += (tr.speed + tr.boost * 0.16) * tr.dir * dt;
+    if (tr.t > 1.05) { tr.t = 1.05; tr.dir = -1; }
+    if (tr.t < 0.24) { tr.t = 0.24; tr.dir = 1; }
+    // Emit cottony steam puffs from locomotive funnel
+    if (Math.random() < dt * (3.5 + tr.boost * 6)) {
+      const pos = getTrainPos(tr.t);
+      tr.puffs.push({
+        x: pos.x - 30 * tr.dir,
+        y: pos.y - 44,
+        vx: -10 * tr.dir + (Math.random() - 0.5) * 10,
+        vy: -22 - Math.random() * 14,
+        r: 5 + Math.random() * 4,
+        alpha: 0.72,
+      });
+    }
+    for (let i = tr.puffs.length - 1; i >= 0; i--) {
+      const p = tr.puffs[i];
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.r += dt * 7;
+      p.alpha -= dt * 0.48;
+      if (p.alpha <= 0) tr.puffs.splice(i, 1);
+    }
+
+    // 9. Repaired Floor Toys AI (roaming, bouncing, greeting each other, bumping blocks!)
+    for (let i = 0; i < state.floorToys.length; i++) {
+      const ft = state.floorToys[i];
+      const fl = ft.floor;
+      if (!fl) continue;
+      if (ft.happyBounce > 0) ft.happyBounce = Math.max(0, ft.happyBounce - dt);
+      if (fl.greetCooldown > 0) fl.greetCooldown -= dt;
+
+      fl.actionTimer -= dt;
+      if (fl.actionTimer <= 0) {
+        fl.actionTimer = 2.5 + Math.random() * 4.0;
+        const speedMul = ft.kind === 'car' ? 1.55 : ft.kind === 'ball' ? 1.35 : 0.95;
+        fl.vx = (Math.random() - 0.5) * 95 * speedMul;
+        fl.vy = (Math.random() - 0.5) * 32;
+      }
+
+      ft.x += fl.vx * dt;
+      ft.y += fl.vy * dt;
+      // Soft floor playground bounds
+      if (ft.x < 250) { ft.x = 250; fl.vx = Math.abs(fl.vx); }
+      if (ft.x > 1130) { ft.x = 1130; fl.vx = -Math.abs(fl.vx); }
+      if (ft.y < 695) { ft.y = 695; fl.vy = Math.abs(fl.vy); }
+      if (ft.y > 885) { ft.y = 885; fl.vy = -Math.abs(fl.vy); }
+
+      if (Math.abs(fl.vx) > 6) fl.dir = fl.vx > 0 ? 1 : -1;
+      // Distinct movement charm per toy type!
+      if (ft.kind === 'bunny' || ft.kind === 'ball' || ft.kind === 'teddy') {
+        fl.bobY = -Math.abs(Math.sin(state.time * (ft.kind === 'ball' ? 6.5 : 4.5) + i)) * (ft.kind === 'ball' ? 24 : 13);
+      } else if (ft.kind === 'robot') {
+        fl.bobY = Math.sin(state.time * 5 + i) * 4;
+      } else {
+        fl.bobY = Math.sin(state.time * 3.5 + i) * 2;
+      }
+
+      // Toy-to-toy adorable greetings!
+      if (fl.greetCooldown <= 0) {
+        for (let j = i + 1; j < state.floorToys.length; j++) {
+          const other = state.floorToys[j];
+          if (Math.hypot(ft.x - other.x, ft.y - other.y) < 92) {
+            fl.greetCooldown = 6;
+            other.floor.greetCooldown = 6;
+            ft.happyBounce = 0.7;
+            other.happyBounce = 0.7;
+            // Gentle playful bounce apart
+            const dx = ft.x - other.x || 1;
+            fl.vx = Math.sign(dx) * 46;
+            other.floor.vx = -Math.sign(dx) * 46;
+            spawnSparkles(state, (ft.x + other.x) * 0.5, Math.min(ft.y, other.y) - 38, 4, 'heart');
+          }
+        }
+      }
+
+      // Occasional playful bump into block tower!
+      if (!state.towerTumbled && Math.hypot(ft.x - 456, ft.y - 835) < 58 && Math.abs(fl.vx) > 30) {
+        tumbleBlockTower(state, fl.vx);
+      }
+    }
+
+    // 10. Physical Wooden Block Tower (crumbling gravity + Dino restacking!)
+    if (state.towerTumbled) {
+      state.towerRestackTimer -= dt;
+      for (const b of state.blocks) {
+        b.vy += 680 * dt;
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
+        b.angle += b.va * dt;
+        const floorStop = 868 + (b.id % 3) * 10;
+        if (b.y > floorStop) {
+          b.y = floorStop;
+          b.vy *= -0.35;
+          b.vx *= 0.72;
+          b.va *= 0.65;
+        }
+        b.x = Math.max(255, Math.min(720, b.x));
+      }
+      if (state.towerRestackTimer <= 0) {
+        restackBlockTower(state);
+      }
+    } else {
+      for (const b of state.blocks) {
+        b.x += (b.hx - b.x) * Math.min(1, dt * 6);
+        b.y += (b.hy - b.y) * Math.min(1, dt * 6);
+        b.angle += (0 - b.angle) * Math.min(1, dt * 6);
+      }
+    }
+
+    // 11. Falling Liquid Drops & Soaking/Curing Workbench Stains!
+    for (let i = state.fallingDrops.length - 1; i >= 0; i--) {
+      const d = state.fallingDrops[i];
+      d.life -= dt;
+      if (d.kind === 'bubble') {
+        d.x += (d.vx + Math.sin(state.time * 5 + i) * 18) * dt;
+        d.y += d.vy * dt;
+        if (d.life <= 0) {
+          spawnSparkles(state, d.x, d.y, 2, 'puff');
+          state.fallingDrops.splice(i, 1);
+        }
+      } else {
+        d.vy += 420 * dt;
+        d.x += d.vx * dt;
+        d.y += d.vy * dt;
+        if (d.y >= d.targetY) {
+          addBenchStain(state, d.x, d.y, d.kind === 'oil' ? 'oil' : d.kind === 'glue' ? 'glue' : 'water');
+          state.fallingDrops.splice(i, 1);
+        }
+      }
+    }
+
+    // Time-evolving workbench stains (oil spreads & soaks, glue cures white->translucent, water dries!)
+    for (let i = state.benchStains.length - 1; i >= 0; i--) {
+      const s = state.benchStains[i];
+      s.age += dt;
+      if (s.wobble > 0) s.wobble = Math.max(0, s.wobble - dt * 2.5);
+      // Continuous organic spreading!
+      if (s.r < s.maxR) {
+        const rate = s.kind === 'glue' ? 1.8 : 4.2;
+        s.r = Math.min(s.maxR, s.r + rate * dt);
+      }
+      if (s.kind === 'glue') {
+        // Oozes white, slowly cures clear glossy over ~18s (never vanishes completely until old!)
+        s.wet = Math.max(0.16, 1 - s.age * 0.048);
+        if (s.age > 90) state.benchStains.splice(i, 1);
+      } else if (s.kind === 'oil') {
+        // Slowly soaks into wood grain, leaving a rich darkened oiled sheen!
+        s.wet = Math.max(0.28, 1 - s.age * 0.025);
+        if (s.age > 110) state.benchStains.splice(i, 1);
+      } else {
+        // Water dries and gradually evaporates over ~14s
+        s.wet = Math.max(0, 1 - s.age * 0.072);
+        if (s.wet <= 0.01) state.benchStains.splice(i, 1);
+      }
+    }
+
+    // Settling workbench debris (rust flakes, wood shavings, cotton fluff)
+    for (const db of state.benchDebris) {
+      if (!db.settled) {
+        db.vy += 380 * dt;
+        db.x += db.vx * dt;
+        db.y += db.vy * dt;
+        db.rot += dt * 4;
+        if (db.y >= db.restY) {
+          db.y = db.restY;
+          db.vx = 0;
+          db.vy = 0;
+          db.settled = true;
+        }
+      }
+    }
+
+    // 12. Particles
+    for (let i = state.particles.length - 1; i >= 0; i--) {
+      const p = state.particles[i];
+      p.life -= dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vy += (p.kind === 'heart' || p.kind === 'note' ? -18 : 110) * dt;
+      if (p.life <= 0) state.particles.splice(i, 1);
+    }
+
+    // 13. Spontaneous Living Workshop Events every ~15-22s (even with ZERO player input!)
+    state.nextAmbientEvent -= dt;
+    if (state.nextAmbientEvent <= 0) {
+      state.nextAmbientEvent = 14 + Math.random() * 8;
+      triggerAmbientEvent(state);
+    }
+  }
+
+  function triggerAmbientEvent(state) {
+    const roll = Math.floor(Math.random() * 5);
+    if (roll === 0) {
+      // Soft breeze through the window rustling gingham curtains & lamp!
+      state.breeze = 1.0;
+      state.lampVel += 0.9;
+      spawnSparkles(state, 1140, 260, 6, 'star');
+    } else if (roll === 1) {
+      // Stray amber oil drop drips from oil can spout onto workbench & slowly soaks in!
+      const oil = state.tools.find((t) => t.id === 'oilcan');
+      if (oil) {
+        spawnLiquidDrop(state, oil.x + 34, oil.y - 24, 'oil', 518 + Math.random() * 24);
+      }
+    } else if (roll === 2) {
+      // Shop bell gentle chime & peeking basket teddy waves!
+      state.bellVel += 4.5;
+      state.basketTeddyWave = 2.4;
+      state.fairyRipple = 1;
+      state.fairyRipplePos = 0;
+      if (state.owl.mood === 'dozing') {
+        state.owl.mood = 'idle';
+      }
+    } else if (roll === 3 && !state.towerTumbled) {
+      // Dino playfully knocks over the block tower and then restacks it!
+      tumbleBlockTower(state, 1);
+    } else {
+      // Train speeds up briefly with happy puffs & active customer waves
+      state.train.boost = 1.0;
+      if (state.customer && state.phase === 'repair') {
+        state.customer.emotion = 'curious';
+        state.customer.emoTimer = 2.4;
+      }
+    }
+  }
+
+  function getTrainPos(t) {
+    const cx = 1120, cy = 770, rx = 435, ry = 132;
+    const a = Math.PI * t;
+    const x = cx + Math.cos(a) * rx;
+    const y = cy + Math.sin(a) * ry;
+    const dx = -Math.sin(a) * rx;
+    const dy = Math.cos(a) * ry;
+    return { x, y, angle: Math.atan2(dy, dx) };
+  }
+
+  // Unified Pointer Handlers (Tap + Drag!)
+  function onPointerDown(state, x, y) {
+    sound.unlock();
+    state.idleSeconds = 0;
+    state.interactionCount++;
+    state.pointer.down = true;
+    state.pointer.x = x;
+    state.pointer.y = y;
+    state.pointer.prevX = x;
+    state.pointer.prevY = y;
+
+    // 1. Check draggable tools/parts first (generous touch radius for 5yo fingers!)
+    for (let i = state.tools.length - 1; i >= 0; i--) {
+      const tool = state.tools[i];
+      if (tool.visible === false) continue;
+      if (Math.hypot(x - tool.x, y - tool.y) <= tool.r + 12) {
+        state.heldTool = tool;
+        state.owl.mood = 'watching';
+        state.owl.moodTimer = 2.5;
+        sound.woodTap(1.25, 0.16);
+        if (tool.id === 'button') {
+          // Slightly bounce button jar
+          spawnSparkles(state, tool.x, tool.y - 10, 4, 'star');
+        }
+        return;
+      }
+    }
+
+    // 2. Tap top-shelf thread spools to choose stitch thread color!
+    if (y >= 62 && y <= 132 && x >= 510 && x <= 685) {
+      const idx = Math.floor((x - 510) / 44) % toys.THREAD_COLORS.length;
+      state.threadColorIdx = Math.max(0, idx);
+      sound.chimeNote(659.25 + idx * 80, 0.14, 0.35);
+      spawnSparkles(state, x, y, 8, 'star');
+      return;
+    }
+
+    // 3. Tap large workbench button jar or top-shelf jars to pick button color!
+    if ((x >= 35 && x <= 122 && y >= 375 && y <= 495) || (x >= 148 && x <= 505 && y >= 48 && y <= 132)) {
+      state.buttonColorIdx = (state.buttonColorIdx + 1) % toys.BUTTON_COLORS.length;
+      sound.chimeNote(587.33 + state.buttonColorIdx * 75, 0.14, 0.35);
+      spawnSparkles(state, x, y, 8, 'star');
+      return;
+    }
+
+    // 4. Tap upper-right fabric basket to cycle fabric patch pattern!
+    if (x >= 680 && x <= 845 && y >= 85 && y <= 275) {
+      state.patchStyleIdx = (state.patchStyleIdx + 1) % toys.PATCH_STYLES.length;
+      const patchTool = state.tools.find((t) => t.id === 'patch');
+      if (patchTool) patchTool.patchStyle = toys.PATCH_STYLES[state.patchStyleIdx];
+      sound.stitchPull(state.patchStyleIdx);
+      spawnSparkles(state, x, y, 8, 'star');
+      return;
+    }
+
+    // 5. Tap Owl Shopkeeper!
+    if (Math.hypot(x - state.owl.x, y - state.owl.y) < 76) {
+      state.owl.mood = 'happy';
+      state.owl.moodTimer = 2.4;
+      sound.owlHoot('happy');
+      spawnSparkles(state, state.owl.x, state.owl.y - 46, 8, 'heart');
+      return;
+    }
+
+    // 6. Tap Animal Customer!
+    if (state.customer && Math.hypot(x - state.customer.x, y - state.customer.y) < 72) {
+      state.customer.emotion = 'excited';
+      state.customer.emoTimer = 2.2;
+      sound.animalVoice('curious', 1.05);
+      spawnSparkles(state, state.customer.x, state.customer.y - 44, 6, 'heart');
+      return;
+    }
+
+    // 7. Tap Hanging Brass Lamp -> swings and sweeps golden light!
+    if (Math.hypot(x - 942, y - 96) < 78) {
+      state.lampVel += (x < 942 ? 2.4 : -2.4);
+      sound.chimeNote(880, 0.12, 0.45);
+      return;
+    }
+
+    // 8. Tap Ceiling Fairy Lights -> musical twinkle wave!
+    if (y < 78 && x < 840) {
+      state.fairyRipple = 1;
+      state.fairyRipplePos = 0;
+      for (let i = 0; i < 5; i++) setTimeout(() => sound.twinkle(i), i * 85);
+      spawnSparkles(state, x, y + 12, 8, 'star');
+      return;
+    }
+
+    // 9. Tap Window or Gingham Curtains -> fresh breeze + fluttering sparkle!
+    if (x >= 1040 && x <= 1390 && y >= 55 && y <= 440) {
+      state.breeze = 1.0;
+      state.lampVel += 1.2;
+      sound.brushSweep();
+      spawnSparkles(state, x, y, 8, 'star');
+      return;
+    }
+
+    // 10. Tap Peeking Teddy in Right Wicker Basket!
+    if (Math.hypot(x - 1340, y - 595) < 92) {
+      state.basketTeddyWave = 2.8;
+      sound.toyPlay('teddy');
+      spawnSparkles(state, 1340, 545, 7, 'heart');
+      return;
+    }
+
+    // 11. Tap Wooden Block Tower -> tumble or restack!
+    if (x >= 395 && x <= 535 && y >= 640 && y <= 905) {
+      if (state.towerTumbled) restackBlockTower(state);
+      else tumbleBlockTower(state, x < 456 ? 1 : -1);
+      return;
+    }
+
+    // 12. Tap Green Dinosaur friend!
+    if (Math.hypot(x - state.dino.x, y - state.dino.y) < 76) {
+      state.dino.excitedTimer = 2.0;
+      sound.toyPlay('ball');
+      spawnSparkles(state, state.dino.x, state.dino.y - 45, 6, 'star');
+      return;
+    }
+
+    // 13. Tap Chugging Track Train!
+    const tPos = getTrainPos(state.train.t);
+    if (Math.hypot(x - tPos.x, y - tPos.y) < 88) {
+      state.train.boost = 1.2;
+      sound.toyPlay('train');
+      for (let i = 0; i < 3; i++) {
+        state.train.puffs.push({ x: tPos.x - 24, y: tPos.y - 44, vx: -12 + i * 6, vy: -32, r: 7, alpha: 0.85 });
+      }
+      return;
+    }
+
+    // 14. Tap any Repaired Toy on the Floor -> dances, honks, leaps!
+    for (let i = state.floorToys.length - 1; i >= 0; i--) {
+      const ft = state.floorToys[i];
+      if (Math.hypot(x - ft.x, y - ft.y) < 72) {
+        ft.happyBounce = 1.0;
+        if (ft.floor) {
+          ft.floor.vx = (Math.random() > 0.5 ? 1 : -1) * 95;
+          ft.floor.vy = (Math.random() - 0.5) * 35;
+        }
+        sound.toyPlay(ft.kind);
+        spawnSparkles(state, ft.x, ft.y - 26, 8, 'star');
+        return;
+      }
+    }
+
+    // 15. Tap Workbench Stains (squish glue / ripple oil!)
+    for (const s of state.benchStains) {
+      if (Math.hypot(x - s.x, y - s.y) < s.r + 14) {
+        s.wobble = 1.0;
+        s.r = Math.min(s.maxR + 4, s.r + 2.5);
+        if (s.kind === 'glue') sound.glueSquish(1.1);
+        else sound.oilDrip(1.15);
+        return;
+      }
+    }
+
+    // 16. Tap Active Toy directly on Workbench!
+    // Allows tapping to wind/pump/tap hammer steps when started, OR gently asks Owl for a hint!
+    if (state.activeToy && Math.hypot(x - state.activeToy.x, y - state.activeToy.y) < 110) {
+      const toy = state.activeToy;
+      const tapFriendly = toys.getActiveTasks(toy).find((tk) => tk.progress > 0 && (tk.type === 'pump' || tk.type === 'wind' || tk.type === 'hammer'));
+      if (tapFriendly) {
+        const matchingTool = state.tools.find((tl) => toys.toolMatchesTask(tl.id, tapFriendly.type));
+        if (matchingTool) {
+          applyToolToToy(state, matchingTool, toy.x + tapFriendly.ox, toy.y + tapFriendly.oy, 0.25, true);
+          return;
+        }
+      }
+      toy.happyBounce = 0.45;
+      sound.toyPlay(toy.kind);
+      state.owl.mood = 'guiding';
+      state.owl.moodTimer = 4.2;
+      state.owl.hintToolId = getRecommendedToolId(toy);
+    }
+  }
+
+  function onPointerMove(state, x, y) {
+    state.pointer.prevX = state.pointer.x;
+    state.pointer.prevY = state.pointer.y;
+    state.pointer.x = x;
+    state.pointer.y = y;
+
+    if (state.heldTool) {
+      state.idleSeconds = 0;
+      const dx = x - state.pointer.prevX;
+      state.heldTool.x = x;
+      state.heldTool.y = y;
+      state.heldTool.dragTilt = Math.max(-0.55, Math.min(0.55, dx * 0.03 - 0.18));
+    }
+  }
+
+  function onPointerUp(state, x, y) {
+    state.pointer.down = false;
+    if (state.heldTool) {
+      const tool = state.heldTool;
+      // Trigger tap/drop check on active toy!
+      const usedOnToy = applyToolToToy(state, tool, x, y, 0.2, true);
+      // If oil/glue/sponge dropped on wooden workbench itself, leave a real stain/bubble!
+      if (!usedOnToy && y > 405 && y < 575 && x > 110 && x < 1060) {
+        if (tool.id === 'oilcan') {
+          sound.oilDrip(0.95);
+          addBenchStain(state, x, y, 'oil');
+        } else if (tool.id === 'glue') {
+          sound.glueSquish(0.95);
+          addBenchStain(state, x, y, 'glue');
+        } else if (tool.id === 'sponge') {
+          sound.soapBubble(1.0);
+          spawnLiquidDrop(state, x, y, 'bubble');
+          spawnLiquidDrop(state, x, y, 'bubble');
+          addBenchStain(state, x, y, 'water');
+        }
+      }
+      state.heldTool = null;
+    }
+  }
+
+  // Render live world elements in proper painter's depth order
+  function renderDynamicWorld(ctx, state) {
+    const t = state.time;
+
+    // 1. Dynamic Window Outside Scene + Swaying Yellow Gingham Curtains + Brass Shop Bell
+    art.drawWindowScene(ctx, t, state.dayPhase, state.breeze);
+    art.drawShopBell(ctx, 1022, 74, state.bellAngle);
+
+    // 2. Owl Shopkeeper behind right-center of workbench
+    const lookTarget = state.heldTool || (state.activeToy ? { x: state.activeToy.x, y: state.activeToy.y } : state.pointer);
+    art.drawOwl(ctx, state.owl, t, lookTarget);
+
+    // 3. Animal Customer peeking beside right end of workbench
+    art.drawCustomer(ctx, state.customer, t, lookTarget);
+
+    // 4. Persistent Workbench Surface Stains (soaking oil, curing glue, drying water!)
+    for (const s of state.benchStains) {
+      ctx.save();
+      const wob = s.wobble > 0 ? 1 + Math.sin(t * 28) * 0.14 * s.wobble : 1;
+      ctx.translate(s.x, s.y);
+      ctx.scale(wob, 0.42 / wob); // perspective ellipse flat on workbench!
+      if (s.kind === 'oil') {
+        const og = ctx.createRadialGradient(0, 0, s.r * 0.15, 0, 0, s.r);
+        og.addColorStop(0, `rgba(116, 62, 16, ${0.42 + s.wet * 0.2})`);
+        og.addColorStop(0.65, `rgba(166, 104, 28, ${0.32 * s.wet})`);
+        og.addColorStop(1, 'rgba(166, 104, 28, 0)');
+        ctx.fillStyle = og;
+        ctx.beginPath(); ctx.arc(0, 0, s.r, 0, Math.PI * 2); ctx.fill();
+        // Warm oily specular shimmer
+        ctx.fillStyle = `rgba(255, 224, 130, ${0.28 * s.wet})`;
+        ctx.beginPath(); ctx.ellipse(-s.r * 0.25, -s.r * 0.2, s.r * 0.35, s.r * 0.18, -0.3, 0, Math.PI * 2); ctx.fill();
+      } else if (s.kind === 'glue') {
+        ctx.fillStyle = `rgba(255, 252, 244, ${0.2 + s.wet * 0.68})`;
+        ctx.beginPath(); ctx.arc(0, 0, s.r, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = `rgba(255, 255, 255, ${0.35 + s.wet * 0.35})`;
+        ctx.lineWidth = 2; ctx.stroke();
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
+        ctx.beginPath(); ctx.ellipse(-s.r * 0.3, -s.r * 0.22, s.r * 0.28, s.r * 0.15, -0.3, 0, Math.PI * 2); ctx.fill();
+      } else {
+        ctx.fillStyle = `rgba(168, 220, 240, ${0.36 * s.wet})`;
+        ctx.beginPath(); ctx.arc(0, 0, s.r, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // 5. Persistent Workbench Debris (rust specks, curled wood shavings, cotton fluff)
+    for (const db of state.benchDebris) {
+      ctx.save();
+      ctx.translate(db.x, db.y);
+      ctx.rotate(db.rot);
+      if (db.kind === 'rust') {
+        ctx.fillStyle = '#9c4c22';
+        ctx.beginPath(); ctx.arc(0, 0, db.r, 0, Math.PI * 2); ctx.fill();
+      } else if (db.kind === 'shaving') {
+        ctx.strokeStyle = '#d9a466'; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.arc(0, 0, db.r + 1.5, 0.2, Math.PI * 1.4); ctx.stroke();
+      } else {
+        ctx.fillStyle = '#fff9ee';
+        ctx.beginPath(); ctx.arc(0, 0, db.r, 0, Math.PI * 2); ctx.arc(db.r * 0.6, -1, db.r * 0.7, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = 'rgba(130, 96, 72, 0.35)'; ctx.lineWidth = 1; ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 6. Big Glass Button Jar on far-left workbench (always crisp & clickable!)
+    art.drawGlassButtonJar(ctx, 42, 372, 74, 96, 777, true);
+
+    // 7. Non-held Tools & Supplies on Pegboard & Workbench
+    for (const tool of state.tools) {
+      if (tool === state.heldTool || tool.visible === false) continue;
+      const isHinted = state.owl.hintToolId === tool.id;
+      const selCol = tool.id === 'needle'
+        ? toys.THREAD_COLORS[state.threadColorIdx]
+        : tool.id === 'button'
+        ? toys.BUTTON_COLORS[state.buttonColorIdx]
+        : null;
+      art.drawTool(ctx, tool, t, false, isHinted, selCol);
+    }
+
+    // 8. Active Toy on the Workbench Center Stage!
+    if (state.activeToy) {
+      toys.drawToy(ctx, state.activeToy, t, {
+        heldToolId: state.heldTool ? state.heldTool.id : null,
+        isOnFloor: false,
+      });
+    }
+
+    // 9. Floor Scene (depth-sorted by y so toys pass cleanly in front/behind blocks & train!)
+    // Basket peeking teddy behind right basket rim
+    art.drawBasketTeddy(ctx, t, state.basketTeddyWave);
+
+    // Collect floor drawables sorted by y
+    const drawList = [];
+    drawList.push({
+      y: state.dino.y,
+      fn: () => toys.drawDinoFriend(ctx, state.dino.x, state.dino.y, t, state.dino.excitedTimer > 0),
+    });
+
+    const tPos = getTrainPos(state.train.t);
+    drawList.push({
+      y: tPos.y,
+      fn: () => toys.drawTrackTrain(ctx, tPos.x, tPos.y, tPos.angle, t, state.train.puffs),
+    });
+
+    // Colorful wooden blocks
+    drawList.push({
+      y: 850,
+      fn: () => {
+        for (const b of state.blocks) {
+          ctx.save();
+          ctx.translate(b.x, b.y);
+          ctx.rotate(b.angle);
+          ctx.fillStyle = b.color;
+          if (b.shape === 'tri') {
+            ctx.beginPath();
+            ctx.moveTo(0, -b.h * 0.65);
+            ctx.lineTo(b.w * 0.55, b.h * 0.48);
+            ctx.lineTo(-b.w * 0.55, b.h * 0.48);
+            ctx.closePath();
+            ctx.fill(); inkOutline(ctx, 2.2);
+          } else {
+            roundRect(ctx, -b.w / 2, -b.h / 2, b.w, b.h, 4);
+            ctx.fill(); inkOutline(ctx, 2.2);
+            ctx.fillStyle = 'rgba(255,255,255,0.22)';
+            ctx.fillRect(-b.w / 2 + 4, -b.h / 2 + 4, b.w - 8, 6);
+          }
+          ctx.restore();
+        }
+      },
+    });
+
+    for (const ft of state.floorToys) {
+      drawList.push({
+        y: ft.y,
+        fn: () => toys.drawToy(ctx, ft, t, { isOnFloor: true }),
+      });
+    }
+
+    drawList.sort((a, b) => a.y - b.y);
+    for (const item of drawList) item.fn();
+
+    // 10. Leaping newly-repaired toy soaring gracefully to the floor!
+    if (state.leapingToy) {
+      toys.drawToy(ctx, state.leapingToy.toy, t, { isOnFloor: false });
+    }
+
+    // 11. Falling Liquid Drops & Floating Soap Bubbles
+    for (const d of state.fallingDrops) {
+      ctx.save();
+      if (d.kind === 'oil') {
+        ctx.fillStyle = '#e89c28';
+        ctx.beginPath();
+        ctx.moveTo(d.x, d.y - d.r * 1.4);
+        ctx.quadraticCurveTo(d.x + d.r, d.y, d.x, d.y + d.r);
+        ctx.quadraticCurveTo(d.x - d.r, d.y, d.x, d.y - d.r * 1.4);
+        ctx.fill(); inkOutline(ctx, 1.3);
+      } else if (d.kind === 'glue') {
+        ctx.fillStyle = '#fffdf6';
+        ctx.beginPath(); ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = 'rgba(130, 96, 62, 0.45)'; ctx.lineWidth = 1.4; ctx.stroke();
+      } else if (d.kind === 'bubble') {
+        ctx.fillStyle = 'rgba(222, 248, 255, 0.52)';
+        ctx.beginPath(); ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = 'rgba(128, 198, 224, 0.85)'; ctx.lineWidth = 1.5; ctx.stroke();
+        ctx.fillStyle = 'rgba(255,255,255,0.85)';
+        ctx.beginPath(); ctx.arc(d.x - d.r * 0.3, d.y - d.r * 0.3, d.r * 0.25, 0, Math.PI * 2); ctx.fill();
+      } else {
+        ctx.fillStyle = 'rgba(160, 212, 236, 0.78)';
+        ctx.beginPath(); ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // 12. Celebratory & Feedback Particles
+    for (const p of state.particles) {
+      const a = Math.max(0, p.life / p.maxLife);
+      ctx.save();
+      ctx.globalAlpha = a;
+      if (p.kind === 'heart') {
+        drawTinyHeart(ctx, p.x, p.y, p.r, p.color);
+      } else if (p.kind === 'puff') {
+        ctx.fillStyle = 'rgba(255, 248, 234, 0.75)';
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+      } else if (p.kind === 'note') {
+        ctx.fillStyle = '#e89e32';
+        ctx.beginPath(); ctx.ellipse(p.x, p.y, 5.5, 4, -0.3, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#e89e32'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(p.x + 4.5, p.y); ctx.lineTo(p.x + 4.5, p.y - 13); ctx.stroke();
+      } else {
+        drawTinyStar(ctx, p.x, p.y, p.r, p.color);
+      }
+      ctx.restore();
+    }
+
+    // 13. Held Tool always renders crisp on top of workbench & toys!
+    if (state.heldTool) {
+      const selCol = state.heldTool.id === 'needle'
+        ? toys.THREAD_COLORS[state.threadColorIdx]
+        : state.heldTool.id === 'button'
+        ? toys.BUTTON_COLORS[state.buttonColorIdx]
+        : null;
+      art.drawTool(ctx, state.heldTool, t, true, false, selCol);
+    }
+
+    // 14. Dynamic Lighting, Sunbeams, Dust Motes, Fairy Lights & Hanging Brass Lamp!
+    art.drawLightingAndAtmosphere(ctx, state);
+  }
+
+  M06.sim = {
+    createInitialState,
+    updateState,
+    renderDynamicWorld,
+    onPointerDown,
+    onPointerMove,
+    onPointerUp,
+  };
+})();
