@@ -59,86 +59,94 @@ window.HoshiBeach = window.HoshiBeach || {};
     fireflyGlow: '#b8f058'
   };
 
-  // 8 jewel-tone watercolor star-sand colors matching the 7 iconic bottles + rare moon pearl
+  // 8 jewel-tone watercolor star-sand & liquid starlight colors matching assets/m08.jpg
   HB.SAND_COLORS = [
     {
       id: 'lavender',
-      light: '#d8b9f5',
-      mid: '#a67dd8',
-      dark: '#6f4b9e',
-      glow: 'rgba(195, 155, 255, 0.72)',
-      spark: '#f3e5ff',
-      starFill: '#d2b8ff',
+      light: '#e2c5ff',
+      mid: '#a67ad9',
+      dark: '#664099',
+      meniscus: '#f5e8ff',
+      glow: 'rgba(195, 155, 255, 0.78)',
+      spark: '#f7ecff',
+      starFill: '#d8bfff',
       noteHz: 587.33 // D5
     },
     {
       id: 'cerulean',
-      light: '#9be4ff',
-      mid: '#4a98d4',
-      dark: '#225e94',
-      glow: 'rgba(120, 224, 255, 0.78)',
-      spark: '#dff8ff',
-      starFill: '#9df5ff',
+      light: '#a4ebff',
+      mid: '#4495d4',
+      dark: '#1d568c',
+      meniscus: '#e0faff',
+      glow: 'rgba(115, 224, 255, 0.82)',
+      spark: '#e5fbff',
+      starFill: '#9df7ff',
       noteHz: 659.25 // E5
     },
     {
       id: 'amber',
-      light: '#ffe88a',
-      mid: '#f0b63c',
-      dark: '#c27a1c',
-      glow: 'rgba(255, 214, 102, 0.76)',
-      spark: '#fff7cc',
-      starFill: '#ffe585',
+      light: '#ffed94',
+      mid: '#f0b232',
+      dark: '#b87014',
+      meniscus: '#fff8d1',
+      glow: 'rgba(255, 214, 96, 0.80)',
+      spark: '#fff9d6',
+      starFill: '#ffe785',
       noteHz: 739.99 // F#5
     },
     {
       id: 'seafoam',
-      light: '#b2f0c5',
-      mid: '#64bc84',
-      dark: '#357b52',
-      glow: 'rgba(128, 238, 168, 0.74)',
-      spark: '#e5ffed',
-      starFill: '#9ef5be',
+      light: '#b8f5cb',
+      mid: '#5ab87c',
+      dark: '#2c7349',
+      meniscus: '#e4ffec',
+      glow: 'rgba(122, 238, 164, 0.78)',
+      spark: '#ebfff1',
+      starFill: '#9ef7c0',
       noteHz: 880.00 // A5
     },
     {
       id: 'berry',
-      light: '#ffbbe0',
-      mid: '#db6eab',
-      dark: '#993d75',
-      glow: 'rgba(255, 150, 208, 0.76)',
-      spark: '#ffe6f4',
-      starFill: '#ffb3de',
+      light: '#ffc4e5',
+      mid: '#db65a8',
+      dark: '#91346c',
+      meniscus: '#ffeaf6',
+      glow: 'rgba(255, 145, 208, 0.80)',
+      spark: '#ffebf6',
+      starFill: '#ffb5e0',
       noteHz: 987.77 // B5
     },
     {
       id: 'indigo',
-      light: '#a8b5ff',
-      mid: '#5a68c7',
-      dark: '#313a87',
-      glow: 'rgba(138, 154, 255, 0.76)',
-      spark: '#e3e8ff',
-      starFill: '#a6beff',
+      light: '#b3bfff',
+      mid: '#5462c4',
+      dark: '#2b3380',
+      meniscus: '#e4e9ff',
+      glow: 'rgba(138, 154, 255, 0.80)',
+      spark: '#e9edff',
+      starFill: '#adc4ff',
       noteHz: 1174.66 // D6
     },
     {
       id: 'coral',
-      light: '#ffd0a6',
-      mid: '#eb9357',
-      dark: '#b85c2b',
-      glow: 'rgba(255, 174, 118, 0.76)',
-      spark: '#fff0e0',
-      starFill: '#ffc28f',
+      light: '#ffd5ad',
+      mid: '#eb8d4d',
+      dark: '#b05220',
+      meniscus: '#fff0e0',
+      glow: 'rgba(255, 174, 112, 0.80)',
+      spark: '#fff2e4',
+      starFill: '#ffc48f',
       noteHz: 1318.51 // E6
     },
     {
       id: 'pearl',
-      light: '#fff9f0',
-      mid: '#cdebf5',
-      dark: '#95b7d4',
-      glow: 'rgba(235, 252, 255, 0.85)',
+      light: '#fffaf2',
+      mid: '#c8e9f5',
+      dark: '#8cb0d1',
+      meniscus: '#ffffff',
+      glow: 'rgba(235, 252, 255, 0.88)',
       spark: '#ffffff',
-      starFill: '#e8fcff',
+      starFill: '#ebfdff',
       noteHz: 1479.98 // F#6
     }
   ];
@@ -149,11 +157,11 @@ window.HoshiBeach = window.HoshiBeach || {};
     HB.SAND_BY_ID[c.id] = c;
   });
 
-  // Subtle apothecary glass bottle silhouettes keeping strong visual harmony with assets/m08.jpg
+  // Graceful apothecary glass bottle silhouettes harmonized tightly with assets/m08.jpg
   HB.BOTTLE_SHAPES = [
-    { id: 'classic', widthMul: 1.0, heightMul: 1.0, shoulderY: 0.27, neckW: 0.34, bulge: 0.02 },
-    { id: 'round', widthMul: 1.08, heightMul: 0.94, shoulderY: 0.30, neckW: 0.33, bulge: 0.08 },
-    { id: 'tall', widthMul: 0.92, heightMul: 1.07, shoulderY: 0.24, neckW: 0.32, bulge: 0.01 }
+    { id: 'classic', widthMul: 1.0, heightMul: 1.0, shoulderY: 0.27, neckW: 0.34, bulge: 0.018 },
+    { id: 'round', widthMul: 1.03, heightMul: 0.97, shoulderY: 0.29, neckW: 0.33, bulge: 0.038 },
+    { id: 'tall', widthMul: 0.95, heightMul: 1.05, shoulderY: 0.25, neckW: 0.32, bulge: 0.012 }
   ];
 
   // Beach treasure shell & gem types washed up at low tide
