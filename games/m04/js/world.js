@@ -852,20 +852,34 @@
       return list;
     }
 
-    // Allow planting a brand-new plot directly on open meadow grass too!
-    createCustomLawnPlot(x, y) {
+    // Create a planting plot at the EXACT tapped (x, y) on either an empty furrow OR open meadow grass!
+    createCustomPlotAt(x, y) {
       const H = this.H;
       const W = this.W;
+      const onFurrow = this.isPointOnFurrow(x, y, 1.15);
       const depth = U.clamp((y - H * 0.34) / (H * 0.60), 0, 1);
-      const depthScale = U.lerp(0.72, 1.15, depth) * Math.min(W / 1280, H / 800);
+      const depthScale = U.lerp(0.76, 1.16, depth) * Math.min(W / 1280, H / 800);
+      let furrowIndex = -1;
+      if (onFurrow) {
+        let bestD = 9999;
+        for (let i = 0; i < this.furrows.length; i++) {
+          const f = this.furrows[i];
+          const dx = f.x1 - f.x0;
+          const dy = f.y1 - f.y0;
+          const t = U.clamp(((x - f.x0) * dx + (y - f.y0) * dy) / (dx * dx + dy * dy), 0, 1);
+          const d = U.dist(x, y, f.x0 + dx * t, f.y0 + dy * t);
+          if (d < bestD) { bestD = d; furrowIndex = i; }
+        }
+      }
       const plot = {
         id: this.plots.length + 1000,
-        furrowIndex: -1,
-        isLawnPlot: true,
+        furrowIndex,
+        isLawnPlot: !onFurrow,
+        isPlayerSpot: true,
         t: 0.5,
         x,
         y,
-        radius: 28 * depthScale,
+        radius: 30 * depthScale,
         depthScale,
         moisture: 0.10,
         wetVisual: 0.06,
@@ -875,42 +889,50 @@
       return plot;
     }
 
-    addWaterAt(x, y, amount) {
+    addWaterAt(x, y, amount, isFromRain) {
       const onSoil = this.isPointOnFurrow(x, y, 1.25);
-      // Merge or create lasting dark wet-soil patch (persists for several minutes!)
-      let merged = false;
-      for (let i = 0; i < this.wetPatches.length; i++) {
-        const wp = this.wetPatches[i];
-        if (U.dist(x, y, wp.x, wp.y) < wp.targetR * 0.85) {
-          wp.targetR = Math.min(wp.maxR, wp.targetR + amount * 20);
-          wp.wetness = Math.min(1.8, wp.wetness + amount * 0.85);
-          wp.puddle = Math.min(1.0, wp.puddle + amount * 0.5);
-          merged = true;
-          break;
+      // Player watering creates deep, long-lasting dark wet soil patches (~3+ minutes! Still clearly dark at 60s+!)
+      // Gentle rain adds only soft moisture without crowding out or masking player watering marks.
+      if (!isFromRain) {
+        let merged = false;
+        for (let i = 0; i < this.wetPatches.length; i++) {
+          const wp = this.wetPatches[i];
+          if (U.dist(x, y, wp.x, wp.y) < wp.targetR * 0.78) {
+            wp.targetR = Math.min(wp.maxR, wp.targetR + amount * 22);
+            wp.age = 0; // Refresh 3-minute timer!
+            wp.wetness = Math.min(1.6, wp.wetness + amount * 0.9);
+            wp.puddle = Math.min(1.0, wp.puddle + amount * 0.55);
+            merged = true;
+            break;
+          }
+        }
+        if (!merged) {
+          if (this.wetPatches.length >= 120) this.wetPatches.shift();
+          this.wetPatches.push({
+            x,
+            y,
+            onSoil,
+            r: 12,
+            targetR: Math.max(38 * (this.H / 800), 28 + amount * 24),
+            maxR: 72 * (this.H / 800),
+            age: 0,
+            duration: 185, // 3+ minutes total visible wetness!
+            wetness: Math.max(1.15, Math.min(1.6, 1.15 + amount * 0.65)),
+            puddle: Math.max(0.55, amount > 0.08 ? 0.72 : 0.55),
+            rot: -0.35 + (Math.random() - 0.5) * 0.18
+          });
         }
       }
-      if (!merged && this.wetPatches.length < 95) {
-        this.wetPatches.push({
-          x,
-          y,
-          onSoil,
-          r: 8,
-          targetR: 26 + amount * 20,
-          maxR: 68 * (this.H / 800),
-          wetness: Math.min(1.6, 0.88 + amount * 0.65),
-          puddle: amount > 0.10 ? 0.62 : 0.28,
-          rot: -0.35 + (Math.random() - 0.5) * 0.2
-        });
-      }
 
-      const reach = 112 * (this.H / 800);
+      const reach = (isFromRain ? 55 : 108) * (this.H / 800);
       for (let i = 0; i < this.plots.length; i++) {
         const p = this.plots[i];
         const d = U.dist(x, y, p.x, p.y);
         if (d < reach) {
           const falloff = 1 - d / reach;
-          const add = amount * falloff * 1.35;
-          p.moisture = U.clamp(p.moisture + add, 0, 2.2);
+          const mult = isFromRain ? 0.25 : 1.45;
+          const add = amount * falloff * mult;
+          p.moisture = U.clamp(p.moisture + add, 0, 2.4);
           if (p.plant) {
             p.plant.receiveWater(add);
           }
@@ -1020,18 +1042,27 @@
         r.x += r.vx * dt;
         r.y += r.vy * dt;
         if (r.y >= r.targetY) {
-          this.addWaterAt(r.x, r.y, 0.18);
+          this.addWaterAt(r.x, r.y, 0.14, true);
           this.raindrops.splice(i, 1);
         }
       }
 
-      // Wet soil stains linger deeply and visibly for SEVERAL MINUTES (~4+ minutes!) so watering traces last!
+      // Wet soil patches stay unmistakably DARK for 75s+, then gently dry over 3+ minutes (185s)!
       for (let i = this.wetPatches.length - 1; i >= 0; i--) {
         const wp = this.wetPatches[i];
-        wp.r += (wp.targetR - wp.r) * Math.min(1, dt * 2.4);
-        wp.puddle = Math.max(0.08, wp.puddle - dt * 0.008);
-        wp.wetness -= dt * 0.0032;
-        if (wp.wetness <= 0.02) {
+        wp.r += (wp.targetR - wp.r) * Math.min(1, dt * 3.0);
+        wp.age += dt;
+        const dur = wp.duration || 185;
+        if (wp.age <= 75) {
+          // Hold rich dark wet look & glistening sheen clearly past the 60-second mark!
+          wp.displayAlpha = 1.0 - (wp.age / 75) * 0.14;
+          wp.displayPuddle = Math.max(0.32, wp.puddle * (1.0 - (wp.age / 75) * 0.45));
+        } else {
+          const fadeT = U.clamp((wp.age - 75) / (dur - 75), 0, 1);
+          wp.displayAlpha = (1 - fadeT) * 0.86;
+          wp.displayPuddle = Math.max(0, (1 - fadeT * 1.6) * 0.32);
+        }
+        if (wp.age >= dur) {
           this.wetPatches.splice(i, 1);
         }
       }
@@ -1043,8 +1074,8 @@
 
       for (let i = 0; i < this.plots.length; i++) {
         const p = this.plots[i];
-        p.moisture = Math.max(0.06, p.moisture - dt * 0.0022);
-        p.wetVisual += (p.moisture - p.wetVisual) * Math.min(1, dt * 3.0);
+        p.moisture = Math.max(0.06, p.moisture - dt * 0.0020);
+        p.wetVisual += (p.moisture - p.wetVisual) * Math.min(1, dt * 3.2);
       }
 
       for (let i = this.soilCrumbs.length - 1; i >= 0; i--) {
@@ -1273,21 +1304,23 @@
         }
       }
 
-      // Lush dewy dark-green sheen where water fell on open meadow grass (stays visibly moist!)
+      // Lush dewy dark-green sheen where water fell on open meadow grass (stays visibly moist for 3+ min!)
       for (let i = 0; i < this.wetPatches.length; i++) {
         const wp = this.wetPatches[i];
         if (wp.onSoil) continue;
-        const a = U.clamp(wp.wetness * 0.34, 0, 0.42);
+        const da = wp.displayAlpha !== undefined ? wp.displayAlpha : 1;
+        const dp = wp.displayPuddle !== undefined ? wp.displayPuddle : wp.puddle;
+        const a = U.clamp(da * 0.48, 0, 0.52);
         const g = ctx.createRadialGradient(wp.x, wp.y, wp.r * 0.1, wp.x, wp.y, wp.r);
-        g.addColorStop(0, `rgba(42, 82, 34, ${a.toFixed(3)})`);
-        g.addColorStop(0.7, `rgba(54, 98, 44, ${(a * 0.6).toFixed(3)})`);
-        g.addColorStop(1, 'rgba(54, 98, 44, 0)');
+        g.addColorStop(0, `rgba(34, 72, 28, ${a.toFixed(3)})`);
+        g.addColorStop(0.7, `rgba(46, 90, 38, ${(a * 0.65).toFixed(3)})`);
+        g.addColorStop(1, 'rgba(46, 90, 38, 0)');
         ctx.fillStyle = g;
         ctx.beginPath();
         ctx.ellipse(wp.x, wp.y, wp.r * 1.15, wp.r * 0.62, wp.rot, 0, Math.PI * 2);
         ctx.fill();
-        if (wp.puddle > 0.1) {
-          ctx.fillStyle = `rgba(196, 236, 255, ${(wp.puddle * 0.36).toFixed(3)})`;
+        if (dp > 0.08) {
+          ctx.fillStyle = `rgba(196, 236, 255, ${(dp * 0.42).toFixed(3)})`;
           ctx.beginPath();
           ctx.ellipse(wp.x - wp.r * 0.08, wp.y - wp.r * 0.04, wp.r * 0.42, wp.r * 0.18, wp.rot, 0, Math.PI * 2);
           ctx.fill();
@@ -1329,26 +1362,28 @@
         ctx.fill();
       }
 
-      // Dynamic spreading dark wet soak pools + glistening sky-blue water sheen!
+      // Dynamic spreading dark wet soak pools + glistening sky-blue water sheen (clearly dark at 60s+ & lasts 3+ min!)
       for (let i = 0; i < this.wetPatches.length; i++) {
         const wp = this.wetPatches[i];
         if (!wp.onSoil) continue;
-        const a = U.clamp(wp.wetness * 0.70, 0, 0.84);
-        const g = ctx.createRadialGradient(wp.x, wp.y, wp.r * 0.15, wp.x, wp.y, wp.r);
-        g.addColorStop(0, `rgba(16, 7, 2, ${a.toFixed(3)})`);
-        g.addColorStop(0.65, `rgba(28, 13, 5, ${(a * 0.75).toFixed(3)})`);
-        g.addColorStop(1, 'rgba(28, 13, 5, 0)');
+        const da = wp.displayAlpha !== undefined ? wp.displayAlpha : 1;
+        const dp = wp.displayPuddle !== undefined ? wp.displayPuddle : wp.puddle;
+        const a = U.clamp(da * 0.86, 0, 0.88);
+        const g = ctx.createRadialGradient(wp.x, wp.y, wp.r * 0.12, wp.x, wp.y, wp.r);
+        g.addColorStop(0, `rgba(14, 6, 2, ${a.toFixed(3)})`);
+        g.addColorStop(0.65, `rgba(26, 12, 5, ${(a * 0.78).toFixed(3)})`);
+        g.addColorStop(1, 'rgba(26, 12, 5, 0)');
         ctx.fillStyle = g;
         ctx.beginPath();
-        ctx.ellipse(wp.x, wp.y, wp.r * 1.3, wp.r * 0.72, wp.rot, 0, Math.PI * 2);
+        ctx.ellipse(wp.x, wp.y, wp.r * 1.32, wp.r * 0.74, wp.rot, 0, Math.PI * 2);
         ctx.fill();
 
-        if (wp.puddle > 0.06) {
-          ctx.fillStyle = `rgba(202, 238, 255, ${(wp.puddle * 0.52).toFixed(3)})`;
+        if (dp > 0.06) {
+          ctx.fillStyle = `rgba(202, 238, 255, ${(dp * 0.56).toFixed(3)})`;
           ctx.beginPath();
-          ctx.ellipse(wp.x - wp.r * 0.1, wp.y - wp.r * 0.05, wp.r * 0.50, wp.r * 0.22, wp.rot, 0, Math.PI * 2);
+          ctx.ellipse(wp.x - wp.r * 0.1, wp.y - wp.r * 0.05, wp.r * 0.48, wp.r * 0.21, wp.rot, 0, Math.PI * 2);
           ctx.fill();
-          ctx.fillStyle = `rgba(255, 255, 255, ${(wp.puddle * 0.82).toFixed(2)})`;
+          ctx.fillStyle = `rgba(255, 255, 255, ${(dp * 0.85).toFixed(2)})`;
           ctx.beginPath();
           ctx.arc(wp.x - wp.r * 0.16, wp.y - wp.r * 0.08, 2.5, 0, Math.PI * 2);
           ctx.fill();
