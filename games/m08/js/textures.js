@@ -57,68 +57,79 @@ window.HoshiBeach = window.HoshiBeach || {};
     const g = c.getContext('2d');
     const rand = HB.mulberry32(420808);
 
-    // 1. Deep Watercolor Night Sky Wash (matching assets/m08.jpg indigo -> cobalt -> steel blue)
-    const skyGrad = g.createLinearGradient(0, 0, w * 0.25, h * 0.50);
-    skyGrad.addColorStop(0.0, '#0d1d44');
-    skyGrad.addColorStop(0.32, '#1a3873');
-    skyGrad.addColorStop(0.68, '#345b96');
-    skyGrad.addColorStop(1.0, '#5a80b4');
+    // 1. Deep Watercolor Night Sky Wash (rich velvety indigo -> cobalt -> moonlit horizon like assets/m08.jpg)
+    const skyGrad = g.createLinearGradient(0, 0, w * 0.25, h * 0.48);
+    skyGrad.addColorStop(0.0, '#0a183d');
+    skyGrad.addColorStop(0.28, '#16336d');
+    skyGrad.addColorStop(0.62, '#2d5391');
+    skyGrad.addColorStop(1.0, '#577db3');
     g.fillStyle = skyGrad;
     g.fillRect(0, 0, w, h * 0.56);
 
-    // Organic wet-on-wet sky pigment blooms
-    for (let i = 0; i < 24; i++) {
+    // Organic wet-on-wet sky pigment blooms & watercolor granulation
+    for (let i = 0; i < 36; i++) {
       const bx = rand() * w;
       const by = rand() * h * 0.42;
-      const br = (0.08 + rand() * 0.16) * w;
-      const dark = rand() < 0.55;
-      paintWash(g, bx, by, br, br * (0.55 + rand() * 0.45), [
-        [0, dark ? 'rgba(12, 26, 66, 0.22)' : 'rgba(116, 158, 214, 0.16)'],
-        [0.65, dark ? 'rgba(18, 42, 92, 0.08)' : 'rgba(92, 134, 192, 0.06)'],
+      const br = (0.06 + rand() * 0.16) * w;
+      const dark = rand() < 0.52;
+      paintWash(g, bx, by, br, br * (0.5 + rand() * 0.5), [
+        [0, dark ? 'rgba(9, 22, 58, 0.26)' : 'rgba(128, 168, 224, 0.18)'],
+        [0.62, dark ? 'rgba(16, 38, 86, 0.10)' : 'rgba(96, 138, 198, 0.08)'],
         [1, 'rgba(0,0,0,0)']
-      ], (rand() - 0.5) * 0.8);
+      ], (rand() - 0.5) * 0.9);
     }
 
     // Soft moonlit atmospheric glow in upper-right sky
     const moonX = w * 0.785;
     const moonY = h * 0.128;
-    paintWash(g, moonX, moonY, w * 0.28, w * 0.24, [
-      [0, 'rgba(255, 245, 206, 0.34)'],
-      [0.35, 'rgba(185, 208, 240, 0.20)'],
-      [0.72, 'rgba(110, 148, 204, 0.08)'],
+    paintWash(g, moonX, moonY, w * 0.30, w * 0.25, [
+      [0, 'rgba(255, 246, 206, 0.38)'],
+      [0.34, 'rgba(192, 214, 244, 0.22)'],
+      [0.70, 'rgba(112, 152, 210, 0.10)'],
       [1, 'rgba(0,0,0,0)']
     ]);
 
-    // 2. Painterly Watercolor Clouds around horizon & moon (subtle billowy puffs)
+    // 2. Painterly Billowy Watercolor Clouds around moon & horizon (matching assets/m08.jpg sky depth!)
     const cloudClusters = [
-      { cx: 0.64, cy: 0.22, rx: 0.14, ry: 0.06, lit: 0.65 },
-      { cx: 0.87, cy: 0.24, rx: 0.15, ry: 0.07, lit: 0.72 },
-      { cx: 0.76, cy: 0.28, rx: 0.18, ry: 0.065, lit: 0.55 },
-      { cx: 0.50, cy: 0.30, rx: 0.15, ry: 0.05, lit: 0.38 },
-      { cx: 0.18, cy: 0.25, rx: 0.16, ry: 0.06, lit: 0.25 },
-      { cx: 0.94, cy: 0.14, rx: 0.11, ry: 0.055, lit: 0.45 }
+      { cx: 0.62, cy: 0.20, rx: 0.15, ry: 0.065, lit: 0.72 },
+      { cx: 0.87, cy: 0.23, rx: 0.16, ry: 0.075, lit: 0.82 },
+      { cx: 0.75, cy: 0.27, rx: 0.19, ry: 0.070, lit: 0.66 },
+      { cx: 0.50, cy: 0.29, rx: 0.16, ry: 0.055, lit: 0.44 },
+      { cx: 0.20, cy: 0.22, rx: 0.18, ry: 0.065, lit: 0.28 },
+      { cx: 0.94, cy: 0.14, rx: 0.12, ry: 0.060, lit: 0.52 },
+      { cx: 0.36, cy: 0.31, rx: 0.14, ry: 0.050, lit: 0.35 }
     ];
     cloudClusters.forEach(function (cl) {
-      for (let k = 0; k < 7; k++) {
+      for (let k = 0; k < 10; k++) {
         const px = (cl.cx + (rand() - 0.5) * cl.rx * 1.4) * w;
         const py = (cl.cy + (rand() - 0.5) * cl.ry * 1.1) * h;
-        const r = (0.032 + rand() * 0.055) * w;
-        paintWash(g, px, py, r, r * (0.58 + rand() * 0.3), [
-          [0, 'rgba(155, 180, 218, ' + (0.14 + cl.lit * 0.14).toFixed(2) + ')'],
-          [0.6, 'rgba(84, 114, 162, 0.12)'],
+        const r = (0.026 + rand() * 0.052) * w;
+        paintWash(g, px, py, r, r * (0.55 + rand() * 0.34), [
+          [0, 'rgba(174, 196, 230, ' + (0.15 + cl.lit * 0.16).toFixed(2) + ')'],
+          [0.55, 'rgba(96, 128, 178, 0.14)'],
           [1, 'rgba(42, 68, 116, 0)']
+        ]);
+      }
+      // Subtle moonlit silver-cream cloud rim puff nearest the moon
+      if (cl.lit > 0.55) {
+        paintWash(g, cl.cx * w, (cl.cy - 0.015) * h, cl.rx * 0.55 * w, cl.ry * 0.48 * h, [
+          [0, 'rgba(248, 242, 224, 0.18)'],
+          [1, 'rgba(248, 242, 224, 0)']
         ]);
       }
     });
 
-    // Subtle background micro-star dust (static distant nebula flecks)
-    for (let i = 0; i < 260; i++) {
+    // Dense Milky-Way Starfield Sprinkle (480 crisp pinpoint stars like assets/m08.jpg!)
+    for (let i = 0; i < 480; i++) {
       const sx = rand() * w;
-      const sy = rand() * h * 0.39;
-      const sr = 0.45 + rand() * 1.15;
-      g.fillStyle = rand() < 0.25
-        ? 'rgba(255, 244, 204, ' + (0.25 + rand() * 0.5).toFixed(2) + ')'
-        : 'rgba(220, 238, 255, ' + (0.20 + rand() * 0.55).toFixed(2) + ')';
+      const sy = rand() * h * 0.385;
+      const sr = 0.4 + rand() * 1.25;
+      const tone = rand();
+      g.fillStyle = tone < 0.28
+        ? 'rgba(255, 244, 200, ' + (0.30 + rand() * 0.62).toFixed(2) + ')'
+        : tone < 0.42
+          ? 'rgba(182, 236, 255, ' + (0.28 + rand() * 0.58).toFixed(2) + ')'
+          : 'rgba(232, 244, 255, ' + (0.24 + rand() * 0.65).toFixed(2) + ')';
       g.beginPath();
       g.arc(sx, sy, sr, 0, Math.PI * 2);
       g.fill();
@@ -270,21 +281,22 @@ window.HoshiBeach = window.HoshiBeach || {};
       g.fill();
     }
 
-    // Small resting coastal pebbles along the shelf
-    for (let i = 0; i < 28; i++) {
-      const t = 0.12 + rand() * 0.80;
+    // Small resting coastal pebbles, tiny resting shells & mossy stones along the shelf (corner-to-corner richness!)
+    for (let i = 0; i < 46; i++) {
+      const t = 0.04 + rand() * 0.92;
       const px = t * w;
-      const py = (HB.beachTopY(t) + 0.055 + rand() * 0.15) * h;
-      const prx = (2.5 + rand() * 5.2) * (w / 1200);
-      const pry = prx * (0.52 + rand() * 0.25);
+      const py = (HB.beachTopY(t) + 0.045 + rand() * 0.18) * h;
+      const prx = (2.2 + rand() * 5.6) * (w / 1200);
+      const pry = prx * (0.50 + rand() * 0.28);
       g.save();
       g.translate(px, py);
-      g.rotate((rand() - 0.5) * 0.5);
-      g.fillStyle = 'rgba(34, 38, 52, 0.22)';
+      g.rotate((rand() - 0.5) * 0.6);
+      g.fillStyle = 'rgba(30, 34, 48, 0.24)';
       g.beginPath();
-      g.ellipse(1.2, 2.0, prx, pry, 0, 0, Math.PI * 2);
+      g.ellipse(1.4, 2.2, prx, pry, 0, 0, Math.PI * 2);
       g.fill();
-      g.fillStyle = rand() < 0.5 ? '#8f8479' : '#b2a696';
+      const tone = rand();
+      g.fillStyle = tone < 0.38 ? '#877d74' : tone < 0.72 ? '#b4a594' : '#c8b4a0';
       g.beginPath();
       g.ellipse(0, 0, prx, pry, 0, 0, Math.PI * 2);
       g.fill();
@@ -293,6 +305,22 @@ window.HoshiBeach = window.HoshiBeach || {};
       g.stroke();
       g.restore();
     }
+
+    // Small decorative coastal scallop shells & weathered twigs nestled in the corners (matching assets/m08.jpg!)
+    const decoShells = [
+      { nx: 0.08, ny: 0.46, r: 7.2, rot: -0.35, idx: 1 },
+      { nx: 0.18, ny: 0.51, r: 6.5, rot: 0.25, idx: 0 },
+      { nx: 0.35, ny: 0.56, r: 6.2, rot: -0.2, idx: 1 },
+      { nx: 0.49, ny: 0.62, r: 6.6, rot: 0.3, idx: 0 },
+      { nx: 0.75, ny: 0.71, r: 7.5, rot: -0.25, idx: 1 },
+      { nx: 0.92, ny: 0.67, r: 8.2, rot: 0.18, idx: 1 }
+    ];
+    decoShells.forEach(function (ds) {
+      g.save();
+      g.globalAlpha = 0.85;
+      HB.drawTreasure(g, HB.TREASURE_TYPES[ds.idx], ds.nx * w, ds.ny * h, ds.r * (w / 1200), ds.rot);
+      g.restore();
+    });
     g.restore();
 
     // Soft shoreline seam between distant sea and right sandy bank
