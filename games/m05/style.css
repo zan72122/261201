@@ -1,0 +1,71 @@
+*, *::before, *::after {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #3d4834;
+  touch-action: none;
+}
+
+#stage-wrap {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+#game-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+#audio-btn {
+  position: fixed;
+  top: max(14px, env(safe-area-inset-top, 14px));
+  right: max(14px, env(safe-area-inset-right, 14px));
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 244, 218, 0.55);
+  background: rgba(74, 62, 46, 0.36);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  color: #fff6df;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  z-index: 10;
+  transition: transform 0.18s ease, background 0.2s ease, opacity 0.2s ease;
+  box-shadow: 0 4px 14px rgba(42, 34, 22, 0.24);
+}
+
+#audio-btn:active {
+  transform: scale(0.92);
+}
+
+#audio-btn .mute-slash {
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+
+#audio-btn.muted {
+  background: rgba(68, 56, 46, 0.52);
+  color: rgba(255, 238, 210, 0.65);
+}
+
+#audio-btn.muted .mute-slash {
+  opacity: 1;
+}
