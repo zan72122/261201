@@ -301,13 +301,13 @@
       // Paint into 2D persistent warmth grid (gaussian kernel)
       const gx = u * (this.gridW - 1);
       const gy = v * (this.gridH - 1);
-      const energy = U.clamp(0.16 + speed * 0.012, 0.16, 0.42);
+      const energy = U.clamp(0.22 + speed * 0.015, 0.22, 0.52);
       for (let j = 0; j < this.gridH; j++) {
         for (let i = 0; i < this.gridW; i++) {
           const d2 = (i - gx) * (i - gx) + (j - gy) * (j - gy);
-          if (d2 < 3.6) {
+          if (d2 < 4.2) {
             const idx = j * this.gridW + i;
-            const add = energy * Math.exp(-d2 * 0.65);
+            const add = energy * Math.exp(-d2 * 0.58);
             this.heatGrid[idx] = Math.min(1.0, this.heatGrid[idx] + add);
           }
         }
@@ -317,33 +317,57 @@
       if (v < 0.36) this.history.rubTop += energy;
       else if (v < 0.68) this.history.rubMid += energy;
       else this.history.rubBottom += energy;
-      this.history.rubStrokes += 0.2;
+      this.history.rubStrokes += 0.25;
       this.rubTotal += energy;
 
       // Melt frost-dew into real dripping liquid water droplets!
       if (this.frost > 0.04) {
-        this.frost = Math.max(0, this.frost - energy * 0.45);
-        this.wetness = Math.min(1, this.wetness + 0.2);
-        if (Math.random() < 0.55) {
+        this.frost = Math.max(0, this.frost - energy * 0.5);
+        this.wetness = Math.min(1, this.wetness + 0.22);
+        if (Math.random() < 0.6) {
           this.spawnDroplet(local.x, local.y, 'melt');
         }
       }
 
-      // Warmth accumulation
-      const gain = (0.012 + Math.min(0.018, speed * 0.0009)) * (this.tuckedFeather ? 1.25 : 1.0);
+      // Responsive warmth accumulation: ~2-3 seconds of gentle rubbing hatches cleanly!
+      const gain = (0.018 + Math.min(0.052, speed * 0.0024)) * (this.tuckedFeather ? 1.25 : 1.0);
       this.addWarmth(gain, world);
 
-      // Occasionally bead a glowing golden warmth-dew droplet that slides down the egg
-      if (Math.random() < 0.14 && this.droplets.length < 14) {
+      // Bead glowing golden warmth-dew droplets that slide down the egg
+      if (Math.random() < 0.18 && this.droplets.length < 14) {
         this.spawnDroplet(local.x, local.y, 'warmth');
       }
 
       // Gentle joyful wobble toward rub side
-      this.wobbleVel += (local.x / this.rx) * 0.35;
-      this.babyShiftTargetX = U.clamp(local.x * 0.18, -14, 14);
-      this.babyShiftTargetY = U.clamp(local.y * 0.14, -14, 14);
+      this.wobbleVel += (local.x / this.rx) * 0.42;
+      this.babyShiftTargetX = U.clamp(local.x * 0.2, -16, 16);
+      this.babyShiftTargetY = U.clamp(local.y * 0.16, -16, 16);
 
       ED.Audio.playRubWarm(this.warmth, speed);
+    }
+
+    // Pressing & holding a warm hand still on an egg also gently warms it!
+    applyHoldWarm(wx, wy, dt, world) {
+      if (this.state !== 'incubating' || this.arrivalT < 0.85) return;
+      const local = this.worldToLocal(wx, wy);
+      const u = U.clamp((local.x / this.rx + 1) * 0.5, 0, 0.999);
+      const v = U.clamp((local.y / this.ry + 1) * 0.5, 0, 0.999);
+      const gx = u * (this.gridW - 1);
+      const gy = v * (this.gridH - 1);
+      for (let j = 0; j < this.gridH; j++) {
+        for (let i = 0; i < this.gridW; i++) {
+          const d2 = (i - gx) * (i - gx) + (j - gy) * (j - gy);
+          if (d2 < 4.0) {
+            const idx = j * this.gridW + i;
+            this.heatGrid[idx] = Math.min(1.0, this.heatGrid[idx] + dt * 1.4 * Math.exp(-d2 * 0.6));
+          }
+        }
+      }
+      if (v < 0.36) this.history.rubTop += dt * 0.6;
+      else if (v < 0.68) this.history.rubMid += dt * 0.6;
+      else this.history.rubBottom += dt * 0.6;
+      this.rubTotal += dt * 0.6;
+      this.addWarmth(dt * 0.26, world);
     }
 
     // Player taps egg to encourage baby inside
@@ -355,10 +379,10 @@
 
       // Immediate knock impulse + baby knocks back!
       const side = local.x >= 0 ? -1 : 1;
-      this.wobbleVel += side * 2.4;
-      this.squashVel += 1.6;
-      this.babyShiftTargetX = -side * 12;
-      this.babyShiftTargetY = -8;
+      this.wobbleVel += side * 2.8;
+      this.squashVel += 1.85;
+      this.babyShiftTargetX = -side * 14;
+      this.babyShiftTargetY = -9;
 
       // Localized warm tap bloom in heat grid
       const u = U.clamp((local.x / this.rx + 1) * 0.5, 0, 0.999);
@@ -368,30 +392,31 @@
       for (let j = 0; j < this.gridH; j++) {
         for (let i = 0; i < this.gridW; i++) {
           const d2 = (i - gx) * (i - gx) + (j - gy) * (j - gy);
-          if (d2 < 3.2) {
+          if (d2 < 3.8) {
             const idx = j * this.gridW + i;
-            this.heatGrid[idx] = Math.min(1.0, this.heatGrid[idx] + 0.38 * Math.exp(-d2 * 0.7));
+            this.heatGrid[idx] = Math.min(1.0, this.heatGrid[idx] + 0.52 * Math.exp(-d2 * 0.62));
           }
         }
       }
 
-      this.addWarmth(0.058, world);
+      // Generous warmth step: ~6 taps progress cleanly through all 4 crack stages and hatch!
+      this.addWarmth(0.175, world);
 
-      // If already cracked, tapping pops off a couple painted shell shards!
+      // If already cracked, tapping pops off painted shell shards!
       if (this.crackStage >= 1 && world) {
-        this._emitShards(world, 2 + Math.floor(Math.random() * 2), wx, wy);
+        this._emitShards(world, 3 + Math.floor(Math.random() * 2), wx, wy);
         ED.Audio.playCrack(this.crackStage * 0.25);
       }
 
       ED.Audio.playEggTap(this.warmth);
 
       if (world) {
-        for (let i = 0; i < 8; i++) {
+        for (let i = 0; i < 10; i++) {
           world.spawnSparkle(
-            wx + U.randRange(-24, 24),
-            wy + U.randRange(-24, 24),
+            wx + U.randRange(-28, 28),
+            wy + U.randRange(-28, 24),
             this.spec.palette.rim,
-            U.randRange(4, 9)
+            U.randRange(4.5, 10)
           );
         }
       }
@@ -425,65 +450,80 @@
       if (this.state !== 'incubating') return;
       this.warmth = U.clamp(this.warmth + amount, 0, 1);
 
-      // Progressive cracking thresholds
-      const thresholds = [0.46, 0.66, 0.83, 0.94];
+      // Clear, unmistakable progressive cracking thresholds!
+      const thresholds = [0.20, 0.42, 0.64, 0.84];
       while (this.crackStage < thresholds.length && this.warmth >= thresholds[this.crackStage]) {
         this.crackStage += 1;
         this._addCrackBranch(this.crackStage);
-        this.wobbleVel += (Math.random() < 0.5 ? -1 : 1) * 3.1;
-        this.squashVel += 1.9;
+        this.wobbleVel += (Math.random() < 0.5 ? -1 : 1) * 3.6;
+        this.squashVel += 2.2;
         ED.Audio.playCrack(this.crackStage * 0.28);
         if (world) {
-          this._emitShards(world, 3 + this.crackStage, this.x, this.y - this.ry * 0.15);
-          for (let i = 0; i < 10; i++) {
+          this._emitShards(world, 4 + this.crackStage, this.x, this.y - this.ry * 0.18);
+          for (let i = 0; i < 12; i++) {
             world.spawnSparkle(
-              this.x + U.randRange(-this.rx * 0.8, this.rx * 0.8),
-              this.y + U.randRange(-this.ry * 0.7, this.ry * 0.5),
+              this.x + U.randRange(-this.rx * 0.85, this.rx * 0.85),
+              this.y + U.randRange(-this.ry * 0.75, this.ry * 0.45),
               '#fff0c8',
-              U.randRange(5, 11)
+              U.randRange(5, 12)
             );
+          }
+          if (world.onEggCrack) {
+            world.onEggCrack(this, this.crackStage);
           }
         }
       }
 
-      if (this.warmth >= 0.995 && this.state === 'incubating') {
+      if (this.warmth >= 0.99 && this.state === 'incubating') {
         this.beginHatching(world);
       }
     }
 
     _addCrackBranch(stage) {
       const rng = U.createRng(this.seed + stage * 997);
-      const startX = U.randRange(-this.rx * 0.45, this.rx * 0.45, rng);
-      const startY = U.randRange(-this.ry * 0.35, this.ry * 0.25, rng);
-      const segments = 4 + stage;
+      // Place cracks clearly in the visible upper-to-mid face of the egg (never hidden in moss!)
+      const anchors = [
+        [-0.22, -0.26],
+        [0.24, -0.14],
+        [-0.08, 0.04],
+        [0.14, -0.44],
+      ];
+      const [ax, ay] = anchors[(stage - 1) % anchors.length];
+      const startX = ax * this.rx + U.randRange(-12, 12, rng);
+      const startY = ay * this.ry + U.randRange(-10, 10, rng);
+      const segments = 5 + stage;
       let cx = startX;
       let cy = startY;
-      let ang = U.randRange(-Math.PI, Math.PI, rng);
+      let ang = U.randRange(-0.8, 0.8, rng) + (stage % 2 === 0 ? Math.PI : 0);
       const pts = [{ x: cx, y: cy }];
       for (let i = 0; i < segments; i++) {
-        const len = U.randRange(14, 28, rng);
-        ang += U.randRange(-0.85, 0.85, rng);
+        const len = U.randRange(20, 34, rng);
+        ang += U.randRange(-0.95, 0.95, rng);
         cx = U.clamp(cx + Math.cos(ang) * len, -this.rx * 0.86, this.rx * 0.86);
-        cy = U.clamp(cy + Math.sin(ang) * len, -this.ry * 0.78, this.ry * 0.72);
+        cy = U.clamp(cy + Math.sin(ang) * len, -this.ry * 0.78, this.ry * 0.45);
         pts.push({ x: cx, y: cy });
       }
-      // Optional side fork
-      let fork = null;
-      if (pts.length > 2) {
-        const pivot = pts[Math.floor(pts.length / 2)];
-        const fang = ang + (rng() < 0.5 ? 1.05 : -1.05);
-        fork = [
+      // Two clear branching side forks
+      const forks = [];
+      for (let f = 0; f < 2; f++) {
+        const idx = Math.min(pts.length - 1, 1 + f * 2);
+        const pivot = pts[idx];
+        const fang = ang + (f === 0 ? 1.15 : -1.15);
+        const fmidX = U.clamp(pivot.x + Math.cos(fang) * 16, -this.rx * 0.85, this.rx * 0.85);
+        const fmidY = U.clamp(pivot.y + Math.sin(fang) * 16, -this.ry * 0.78, this.ry * 0.48);
+        const fendX = U.clamp(fmidX + Math.cos(fang + (f === 0 ? 0.5 : -0.5)) * 16, -this.rx * 0.86, this.rx * 0.86);
+        const fendY = U.clamp(fmidY + Math.sin(fang + (f === 0 ? 0.5 : -0.5)) * 16, -this.ry * 0.78, this.ry * 0.5);
+        forks.push([
           { x: pivot.x, y: pivot.y },
-          {
-            x: U.clamp(pivot.x + Math.cos(fang) * 18, -this.rx * 0.85, this.rx * 0.85),
-            y: U.clamp(pivot.y + Math.sin(fang) * 18, -this.ry * 0.75, this.ry * 0.7),
-          },
-        ];
+          { x: fmidX, y: fmidY },
+          { x: fendX, y: fendY },
+        ]);
       }
       this.cracks.push({
         pts,
-        fork,
-        growth: 0, // animates smoothly 0 -> 1
+        forks,
+        stage,
+        growth: 0.35, // immediately visible and finishes growing fast!
       });
     }
 
@@ -631,27 +671,27 @@
         }
       }
 
-      // Hatching progression
+      // Hatching progression (punchy & joyful!)
       if (this.state === 'hatching') {
         this.hatchTimer += dt;
-        if (this.hatchTimer < 1.05) {
+        if (this.hatchTimer < 0.65) {
           // Rapid joyful pulsing wobble before shell pops
-          this.wobbleAngle = Math.sin(this.hatchTimer * 26) * (0.08 + this.hatchTimer * 0.08);
-          if (Math.random() < 0.45 && world) {
+          this.wobbleAngle = Math.sin(this.hatchTimer * 30) * (0.09 + this.hatchTimer * 0.14);
+          if (Math.random() < 0.55 && world) {
             world.spawnSparkle(
               this.x + U.randRange(-this.rx, this.rx),
               this.y + U.randRange(-this.ry, this.ry * 0.6),
               '#fff2cc',
-              U.randRange(5, 12)
+              U.randRange(6, 13)
             );
           }
         } else {
-          this.capPopProgress = Math.min(1, (this.hatchTimer - 1.05) / 0.68);
-          if (!this.hatchedEmitted && this.capPopProgress >= 0.22) {
+          this.capPopProgress = Math.min(1, (this.hatchTimer - 0.65) / 0.55);
+          if (!this.hatchedEmitted && this.capPopProgress >= 0.18) {
             this.hatchedEmitted = true;
             ED.Audio.playHatch();
             if (world) {
-              this._emitShards(world, 10, this.x, this.y - this.ry * 0.25);
+              this._emitShards(world, 12, this.x, this.y - this.ry * 0.25);
               world.onEggHatched(this);
             }
           }
@@ -882,34 +922,58 @@
         const pts = crack.pts;
         const maxSeg = Math.max(1, Math.floor((pts.length - 1) * crack.growth));
 
-        // Warm golden light spilling through crack
+        // Bright golden light spilling through fissure!
         ctx.beginPath();
         ctx.moveTo(pts[0].x, pts[0].y);
         for (let i = 1; i <= maxSeg; i++) {
           ctx.lineTo(pts[i].x, pts[i].y);
         }
-        ctx.strokeStyle = `rgba(255, 240, 178, ${0.42 + glowExtra * 0.55})`;
-        ctx.lineWidth = 4.5 + glowExtra * 2.8;
+        ctx.strokeStyle = `rgba(255, 242, 174, ${0.55 + glowExtra * 0.45})`;
+        ctx.lineWidth = 6.2 + glowExtra * 4.2;
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
         ctx.stroke();
 
-        // Crisp dark sepia fissure line
-        ctx.strokeStyle = 'rgba(72, 50, 36, 0.85)';
-        ctx.lineWidth = 1.6;
+        // Bold warm-umber fracture line clearly readable at a glance!
+        ctx.strokeStyle = 'rgba(64, 42, 28, 0.92)';
+        ctx.lineWidth = 2.5 + (crack.stage >= 3 ? 0.6 : 0);
         ctx.stroke();
 
-        // Fork
-        if (crack.fork && crack.growth > 0.55) {
+        // Branching side forks
+        if (crack.forks && crack.growth > 0.45) {
+          for (let f = 0; f < crack.forks.length; f++) {
+            const fk = crack.forks[f];
+            ctx.beginPath();
+            ctx.moveTo(fk[0].x, fk[0].y);
+            for (let k = 1; k < fk.length; k++) {
+              ctx.lineTo(fk[k].x, fk[k].y);
+            }
+            ctx.strokeStyle = `rgba(255, 240, 170, ${0.46 + glowExtra * 0.45})`;
+            ctx.lineWidth = 4.5;
+            ctx.stroke();
+            ctx.strokeStyle = 'rgba(64, 42, 28, 0.86)';
+            ctx.lineWidth = 1.9;
+            ctx.stroke();
+          }
+        }
+
+        // At stage 3+, show a small chipped peek-hole with warm glowing inner spark!
+        if (crack.stage >= 3 && pts.length > 2) {
+          const hp = pts[2];
+          ctx.save();
           ctx.beginPath();
-          ctx.moveTo(crack.fork[0].x, crack.fork[0].y);
-          ctx.lineTo(crack.fork[1].x, crack.fork[1].y);
-          ctx.strokeStyle = `rgba(255, 238, 172, ${0.35 + glowExtra * 0.45})`;
-          ctx.lineWidth = 3.2;
-          ctx.stroke();
-          ctx.strokeStyle = 'rgba(72, 50, 36, 0.78)';
-          ctx.lineWidth = 1.3;
-          ctx.stroke();
+          ctx.moveTo(hp.x - 9, hp.y - 4);
+          ctx.lineTo(hp.x + 8, hp.y - 8);
+          ctx.lineTo(hp.x + 5, hp.y + 9);
+          ctx.lineTo(hp.x - 7, hp.y + 6);
+          ctx.closePath();
+          ctx.fillStyle = '#4a3222';
+          ctx.fill();
+          ctx.fillStyle = `rgba(255, 242, 184, ${0.65 + glowExtra * 0.35})`;
+          ctx.beginPath();
+          ctx.arc(hp.x, hp.y, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
         }
       }
     }
