@@ -83,6 +83,8 @@
       phase: 'repair', // 'repair' | 'celebrate' | 'entering'
       phaseTimer: 0,
       leapingToy: null,
+      deliveryAnim: null, // smooth wooden delivery slide for incoming broken toys!
+      autoToolAnim: null, // animated tool flying out to repair when player clicks a tool OR taps a broken part!
 
       // Persistent repaired toys living & playing on the floor!
       floorToys: [],
@@ -122,7 +124,7 @@
       // Tools & current pointer drag state
       tools: createInitialTools(),
       heldTool: null,
-      pointer: { x: 720, y: 480, down: false, prevX: 720, prevY: 480 },
+      pointer: { x: 720, y: 480, down: false, downX: 720, downY: 480, prevX: 720, prevY: 480 },
 
       // Liquid, curing, soaking & crumbling simulations!
       dustMotes,
@@ -258,151 +260,196 @@
     }
   }
 
-  // Check & apply repair progress when a tool interacts with the active toy
+  function getToolForTaskType(state, type) {
+    const map = {
+      wheel: 'wheel',
+      screw: 'screwdriver',
+      stitch: 'needle',
+      oil: 'oilcan',
+      glue: 'glue',
+      patch: 'patch',
+      button: 'button',
+      wind: 'key',
+      pump: 'pump',
+      wash: 'sponge',
+      hammer: 'hammer',
+    };
+    const id = map[type] || 'hammer';
+    return state.tools.find((t) => t.id === id) || state.tools[1];
+  }
+
+  // Advance a specific broken task with rich material/liquid/sound feedback!
+  // Works with ANY tool or direct tap (no strict tool/order gating!) while preserving each tool's unique visual & liquid effects.
+  function advanceTask(state, toy, task, tool, isTap, dt) {
+    if (!toy || !task || task.done) return false;
+    const toolId = tool ? tool.id : null;
+    const isNaturalMatch = toolId ? toys.toolMatchesTask(toolId, task.type) : true;
+
+    state.interactionCount++;
+    state.idleSeconds = 0;
+    state.owl.mood = 'watching';
+    state.owl.moodTimer = 1.6;
+    state.owl.hintToolId = null;
+    if (state.customer && state.customer.emotion !== 'overjoyed') {
+      state.customer.emotion = 'excited';
+      state.customer.emoTimer = 2.0;
+    }
+
+    // Apply player's chosen custom thread / button / fabric swatch!
+    if (task.type === 'stitch' || toolId === 'needle') toy.custom.stitchColor = toys.THREAD_COLORS[state.threadColorIdx];
+    if (task.type === 'button' || toolId === 'button') toy.custom.buttonColor = toys.BUTTON_COLORS[state.buttonColorIdx];
+    if (task.type === 'patch' || toolId === 'patch') toy.custom.patchStyle = toys.PATCH_STYLES[state.patchStyleIdx];
+
+    const worldSpotX = toy.x + task.ox * toy.scale;
+    const worldSpotY = toy.y + task.oy * toy.scale;
+
+    // Instant snap parts (wheel, patch, button) lock on with a juicy KACHI!
+    if (task.type === 'wheel' || task.type === 'patch' || task.type === 'button') {
+      task.progress = 1;
+      task.done = true;
+      toy.happyBounce = 0.95;
+      sound.snapClick(1.08);
+      spawnSparkles(state, worldSpotX, worldSpotY, 16, 'star');
+      if (task.type === 'patch') {
+        sound.glueSquish(1.05);
+        spawnLiquidDrop(state, worldSpotX, worldSpotY + 6, 'glue');
+      } else if (task.type === 'wheel') {
+        addBenchDebris(state, worldSpotX, worldSpotY + 18, 'rust', 3);
+      }
+      onTaskCompleted(state, toy);
+      return true;
+    }
+
+    // Progressive tactile repairs (generous step on tap so 1-2 taps finishes cleanly; smooth drag-rub!)
+    const mul = isNaturalMatch ? 1.25 : 1.0;
+    const stepAmt = isTap ? 0.55 * mul : Math.max(dt * 0.95 * mul, 0.02);
+    const prevStep = Math.floor(task.progress * 4);
+    task.progress = Math.min(1, task.progress + stepAmt);
+    const nextStep = Math.floor(task.progress * 4);
+
+    if (nextStep > prevStep || isTap) {
+      // Combine the broken part's effect AND the chosen tool's signature liquid/material effect!
+      const effectType = (toolId === 'oilcan' || task.type === 'oil') ? 'oil'
+        : (toolId === 'glue' || task.type === 'glue') ? 'glue'
+        : (toolId === 'sponge' || task.type === 'wash') ? 'wash'
+        : (toolId === 'needle' || task.type === 'stitch') ? 'stitch'
+        : (toolId === 'pump' || task.type === 'pump') ? 'pump'
+        : (toolId === 'key' || task.type === 'wind') ? 'wind'
+        : (toolId === 'screwdriver' || toolId === 'wrench' || task.type === 'screw') ? 'screw'
+        : 'hammer';
+
+      if (effectType === 'oil') {
+        sound.oilDrip(0.95 + task.progress * 0.3);
+        spawnLiquidDrop(state, worldSpotX, worldSpotY, 'oil', 495 + Math.random() * 45);
+        addBenchDebris(state, worldSpotX, worldSpotY + 28, 'rust', 2);
+        toy.oiledShine = Math.max(toy.oiledShine, task.progress);
+      } else if (effectType === 'glue') {
+        sound.glueSquish(0.95 + task.progress * 0.2);
+        spawnLiquidDrop(state, worldSpotX, worldSpotY + 4, 'glue', 500 + Math.random() * 42);
+      } else if (effectType === 'wash') {
+        sound.soapBubble(0.9 + task.progress * 0.4);
+        spawnLiquidDrop(state, worldSpotX, worldSpotY, 'bubble');
+        spawnLiquidDrop(state, worldSpotX, worldSpotY, 'bubble');
+        spawnLiquidDrop(state, worldSpotX, worldSpotY + 10, 'water', 502 + Math.random() * 38);
+      } else if (effectType === 'stitch') {
+        sound.stitchPull(nextStep);
+        addBenchDebris(state, worldSpotX, worldSpotY + 25, 'cotton', 1);
+        spawnSparkles(state, worldSpotX, worldSpotY, 4, 'star');
+      } else if (effectType === 'screw') {
+        sound.screwTurn(task.progress);
+        addBenchDebris(state, worldSpotX, worldSpotY + 26, 'shaving', 2);
+      } else if (effectType === 'wind') {
+        sound.windUp(nextStep);
+        spawnSparkles(state, worldSpotX, worldSpotY, 5, 'note');
+      } else if (effectType === 'pump') {
+        sound.pumpWhoosh(task.progress);
+        toy.happyBounce = 0.45;
+        spawnSparkles(state, worldSpotX, worldSpotY - 12, 4, 'star');
+      } else {
+        sound.woodTap(1.1 + task.progress * 0.35, 0.26);
+        addBenchDebris(state, worldSpotX, worldSpotY + 35, 'shaving', 2);
+        toy.happyBounce = 0.4;
+        spawnSparkles(state, worldSpotX, worldSpotY, 5, 'star');
+      }
+      if (toolId === 'brush') {
+        toy.polished = Math.min(1, toy.polished + 0.45);
+        sound.brushSweep();
+      }
+    }
+
+    if (task.progress >= 1 && !task.done) {
+      task.done = true;
+      toy.happyBounce = 1.0;
+      sound.snapClick(1.15);
+      spawnSparkles(state, worldSpotX, worldSpotY, 16, 'star');
+      onTaskCompleted(state, toy);
+    }
+    return true;
+  }
+
+  // Launch a cute animated tool swing/hop onto a broken spot when clicking a tool OR tapping a broken part!
+  function triggerAutoToolRepair(state, tool, targetTask) {
+    const toy = state.activeToy;
+    if (!toy || state.phase !== 'repair') return false;
+    const active = toys.getActiveTasks(toy);
+    if (!active.length) return false;
+
+    const chosenTask = targetTask
+      || active.find((tk) => tool && toys.toolMatchesTask(tool.id, tk.type))
+      || active[0];
+    const chosenTool = tool || getToolForTaskType(state, chosenTask.type);
+    const tx = toy.x + chosenTask.ox * toy.scale;
+    const ty = toy.y + chosenTask.oy * toy.scale;
+
+    // Immediately apply visible repair progress so feedback is instant AND animate the tool flying there!
+    advanceTask(state, toy, chosenTask, chosenTool, true, 0.25);
+    state.autoToolAnim = {
+      tool: chosenTool,
+      sx: chosenTool.hx,
+      sy: chosenTool.hy,
+      tx,
+      ty,
+      t: 0,
+      dur: 0.44,
+    };
+    return true;
+  }
+
+  // Check & apply repair progress when dragging/dropping a tool onto the active toy
   function applyToolToToy(state, tool, x, y, dt, isTap) {
     const toy = state.activeToy;
     if (!toy || state.phase !== 'repair') return false;
 
     const localX = (x - toy.x) / toy.scale;
     const localY = (y - toy.y) / toy.scale;
+    const distCenter = Math.hypot(localX, localY);
 
-    // Special bonus: Brush polishes ANY toy to a bright gleaming shine!
-    if (tool.id === 'brush') {
-      const distCenter = Math.hypot(localX, localY);
-      if (distCenter < 110) {
-        toy.polished = Math.min(1, toy.polished + dt * 0.9);
-        if (Math.random() < 0.28) {
-          sound.brushSweep();
-          spawnSparkles(state, x, y, 2, 'star');
-        }
-        return true;
-      }
-      return false;
+    // Extra polish sparkle when rubbing Brush over toy
+    if (tool.id === 'brush' && distCenter < 130) {
+      toy.polished = Math.min(1, toy.polished + dt * 0.9);
     }
 
-    // Check matching active tasks first
-    let matchedTask = null;
-    for (const tk of toy.tasks) {
-      if (!toys.isTaskActive(toy, tk)) continue;
-      const dist = Math.hypot(localX - tk.ox, localY - tk.oy);
-      if (dist <= tk.r + 48 && toys.toolMatchesTask(tool.id, tk.type)) {
-        matchedTask = tk;
-        break;
-      }
+    const active = toys.getActiveTasks(toy);
+    if (!active.length) return false;
+
+    // 1. If holding a snap-part (wheel/patch/button/key) anywhere over the toy (huge forgiving radius!), snap immediately!
+    const exactMatch = active.find((tk) => toys.toolMatchesTask(tool.id, tk.type));
+    if (exactMatch && distCenter < 145) {
+      return advanceTask(state, toy, exactMatch, tool, isTap, dt);
     }
 
-    if (matchedTask) {
-      state.interactionCount++;
-      state.idleSeconds = 0;
-      state.owl.mood = 'watching';
-      state.owl.moodTimer = 1.4;
-      state.owl.hintToolId = null;
-      if (state.customer.emotion !== 'overjoyed') {
-        state.customer.emotion = 'excited';
-        state.customer.emoTimer = 1.6;
+    // 2. Otherwise pick the closest unfinished broken spot within generous touch distance — ANY tool helps repair!
+    let closest = null;
+    let bestD = Infinity;
+    for (const tk of active) {
+      const d = Math.hypot(localX - tk.ox, localY - tk.oy);
+      if (d < bestD) {
+        bestD = d;
+        closest = tk;
       }
-
-      // Apply custom color / fabric choice immediately!
-      if (tool.id === 'needle') toy.custom.stitchColor = toys.THREAD_COLORS[state.threadColorIdx];
-      if (tool.id === 'button') toy.custom.buttonColor = toys.BUTTON_COLORS[state.buttonColorIdx];
-      if (tool.id === 'patch') toy.custom.patchStyle = toys.PATCH_STYLES[state.patchStyleIdx];
-
-      const worldSpotX = toy.x + matchedTask.ox * toy.scale;
-      const worldSpotY = toy.y + matchedTask.oy * toy.scale;
-
-      // Instant snap parts (wheel, patch, button)
-      if (matchedTask.type === 'wheel' || matchedTask.type === 'patch' || matchedTask.type === 'button') {
-        matchedTask.progress = 1;
-        matchedTask.done = true;
-        toy.happyBounce = 0.85;
-        sound.snapClick(1.05);
-        spawnSparkles(state, worldSpotX, worldSpotY, 12, 'star');
-        if (matchedTask.type === 'patch') {
-          // Glue slightly squishes out when patch presses down!
-          spawnLiquidDrop(state, worldSpotX, worldSpotY + 6, 'glue');
-        }
-        onTaskCompleted(state, toy);
-        return true;
-      }
-
-      // Progressive tactile repairs!
-      const stepAmt = isTap ? 0.34 : Math.max(dt * 0.72, 0.015);
-      const prevStep = Math.floor(matchedTask.progress * 5);
-      matchedTask.progress = Math.min(1, matchedTask.progress + stepAmt);
-      const nextStep = Math.floor(matchedTask.progress * 5);
-
-      if (nextStep > prevStep || isTap) {
-        if (matchedTask.type === 'oil') {
-          sound.oilDrip(0.95 + matchedTask.progress * 0.3);
-          spawnLiquidDrop(state, worldSpotX, worldSpotY, 'oil', 495 + Math.random() * 45);
-          addBenchDebris(state, worldSpotX, worldSpotY + 28, 'rust', 2);
-          toy.oiledShine = Math.max(toy.oiledShine, matchedTask.progress);
-        } else if (matchedTask.type === 'glue') {
-          sound.glueSquish(0.95 + matchedTask.progress * 0.2);
-          spawnLiquidDrop(state, worldSpotX, worldSpotY + 4, 'glue', 500 + Math.random() * 42);
-        } else if (matchedTask.type === 'stitch') {
-          sound.stitchPull(nextStep);
-          addBenchDebris(state, worldSpotX, worldSpotY + 25, 'cotton', 1);
-          spawnSparkles(state, worldSpotX, worldSpotY, 3, 'star');
-        } else if (matchedTask.type === 'screw') {
-          sound.screwTurn(matchedTask.progress);
-          addBenchDebris(state, worldSpotX, worldSpotY + 26, 'shaving', 2);
-        } else if (matchedTask.type === 'wash') {
-          sound.soapBubble(0.9 + matchedTask.progress * 0.4);
-          spawnLiquidDrop(state, worldSpotX, worldSpotY, 'bubble');
-          spawnLiquidDrop(state, worldSpotX, worldSpotY, 'bubble');
-          spawnLiquidDrop(state, worldSpotX, worldSpotY + 10, 'water', 502 + Math.random() * 38);
-        } else if (matchedTask.type === 'wind') {
-          sound.windUp(nextStep);
-          spawnSparkles(state, worldSpotX, worldSpotY, 4, 'note');
-        } else if (matchedTask.type === 'pump') {
-          sound.pumpWhoosh(matchedTask.progress);
-          toy.happyBounce = 0.35;
-          spawnSparkles(state, worldSpotX, worldSpotY - 12, 3, 'star');
-        } else if (matchedTask.type === 'hammer') {
-          sound.woodTap(1.1 + matchedTask.progress * 0.35, 0.25);
-          addBenchDebris(state, worldSpotX, worldSpotY + 35, 'shaving', 2);
-          toy.happyBounce = 0.3;
-        }
-      }
-
-      if (matchedTask.progress >= 1 && !matchedTask.done) {
-        matchedTask.done = true;
-        toy.happyBounce = 0.95;
-        sound.snapClick(1.15);
-        spawnSparkles(state, worldSpotX, worldSpotY, 14, 'star');
-        onTaskCompleted(state, toy);
-      }
-      return true;
     }
-
-    // Wrong tool playfully touches the toy! (Only trigger on release/tap so dragging across doesn't spam)
-    if (isTap && Math.hypot(localX, localY) < 115) {
-      toy.shakeTimer = 0.65;
-      sound.gentleBonk();
-      state.customer.emotion = 'startled';
-      state.customer.emoTimer = 1.6;
-      state.owl.mood = 'guiding';
-      state.owl.moodTimer = 4.5;
-      state.owl.hintToolId = getRecommendedToolId(toy);
-      // Playful material cross-reaction!
-      if (tool.id === 'oilcan') {
-        spawnLiquidDrop(state, x, y, 'oil', 505 + Math.random() * 35);
-      } else if (tool.id === 'glue') {
-        spawnLiquidDrop(state, x, y, 'glue', 505 + Math.random() * 35);
-      } else if (tool.id === 'sponge') {
-        spawnLiquidDrop(state, x, y, 'bubble');
-        spawnLiquidDrop(state, x, y, 'bubble');
-      } else if (tool.id === 'pump') {
-        sound.pumpWhoosh(0.4);
-        // Puff blows nearby workbench debris!
-        for (const d of state.benchDebris) {
-          d.vx += (Math.random() - 0.5) * 140;
-          d.vy -= 40 + Math.random() * 60;
-          d.settled = false;
-        }
-      }
-      return true;
+    if (closest && (bestD <= closest.r + 68 || distCenter < 125)) {
+      return advanceTask(state, toy, closest, tool, isTap, dt);
     }
 
     return false;
@@ -411,23 +458,25 @@
   function onTaskCompleted(state, toy) {
     if (toys.isToyFullyRepaired(toy)) {
       state.phase = 'celebrate';
-      state.phaseTimer = 2.6;
+      state.phaseTimer = 3.0; // Plenty of time to enjoy toy coming alive + Cat leaping with joy!
       state.repairedCount++;
       state.owl.mood = 'happy';
-      state.owl.moodTimer = 3.2;
+      state.owl.moodTimer = 3.6;
       state.owl.hintToolId = null;
       state.customer.emotion = 'overjoyed';
-      state.customer.emoTimer = 3.4;
+      state.customer.emoTimer = 4.0;
       state.fairyRipple = 1.0;
       state.fairyRipplePos = 0;
 
       sound.repairComplete();
-      setTimeout(() => sound.animalVoice('happy', 0.9 + (state.orderIndex % 3) * 0.12), 260);
-      setTimeout(() => sound.toyPlay(toy.kind), 560);
-      spawnSparkles(state, toy.x, toy.y - 16, 22, 'star');
-      spawnSparkles(state, toy.x, toy.y - 36, 8, 'heart');
+      setTimeout(() => sound.animalVoice('happy', 1.05 + (state.orderIndex % 3) * 0.08), 220);
+      setTimeout(() => sound.toyPlay(toy.kind), 540);
+      setTimeout(() => sound.animalVoice('happy', 1.18), 950);
+      spawnSparkles(state, toy.x, toy.y - 16, 28, 'star');
+      spawnSparkles(state, toy.x, toy.y - 42, 12, 'heart');
+      spawnSparkles(state, state.customer.x, state.customer.y - 54, 14, 'heart');
     } else {
-      sound.animalVoice('curious', 0.95 + (state.orderIndex % 3) * 0.1);
+      sound.animalVoice('curious', 1.0 + (state.orderIndex % 3) * 0.08);
     }
   }
 
@@ -450,25 +499,30 @@
   function bringNextCustomer(state) {
     state.orderIndex++;
     const nextToy = toys.createToyOrder(state.orderIndex);
-    nextToy.x = 525;
-    nextToy.y = 446;
-    nextToy.happyBounce = 0.55;
+    // Start sliding visibly onto the workbench from the right doorway side!
+    nextToy.x = 980;
+    nextToy.y = 438;
+    nextToy.happyBounce = 0.65;
 
     state.activeToy = nextToy;
     state.phase = 'repair';
     state.phaseTimer = 0;
+    state.deliveryAnim = { t: 0, dur: 0.9, sx: 980, dx: 525 };
     state.customer = {
       species: nextToy.customerSpecies,
-      x: 1155, // slides gently into 1098
+      x: 1320, // walks/hops visibly in from the right edge to 1098!
       y: 432,
-      alpha: 0,
+      alpha: 0.2,
       emotion: 'worried',
       emoTimer: 0,
     };
-    // Ring brass shop bell!
-    state.bellVel = 8.5;
+    // Ring brass shop bell with golden chime sparkle!
+    state.bellVel = 11.5;
+    state.fairyRipple = 1.0;
+    state.fairyRipplePos = 0;
     sound.shopBell();
-    setTimeout(() => sound.animalVoice('worried', 0.92 + (state.orderIndex % 3) * 0.1), 320);
+    spawnSparkles(state, 1022, 92, 10, 'star');
+    setTimeout(() => sound.animalVoice('worried', 0.96 + (state.orderIndex % 3) * 0.08), 320);
 
     // Wake Owl if dozing or reading!
     if (state.owl.mood === 'dozing' || state.owl.mood === 'reading') {
@@ -480,8 +534,8 @@
     const wheelTool = state.tools.find((t) => t.id === 'wheel');
     if (wheelTool) {
       wheelTool.visible = nextToy.tasks.some((tk) => tk.type === 'wheel');
-      wheelTool.x = wheelTool.hx;
-      wheelTool.y = wheelTool.hy;
+      wheelTool.x = wheelTool.hx + (wheelTool.visible ? 180 : 0);
+      wheelTool.y = wheelTool.hy - (wheelTool.visible ? 28 : 0);
     }
   }
 
@@ -558,7 +612,35 @@
       }
     }
 
-    // 5. Active toy timers & celebration -> leap to floor -> next customer flow
+    // 5. Active toy timers, theatrical delivery slide & celebration -> leap -> next customer flow
+    if (state.deliveryAnim && state.activeToy) {
+      const da = state.deliveryAnim;
+      da.t += dt;
+      const p = Math.min(1, da.t / da.dur);
+      const ease = 1 - Math.pow(1 - p, 3);
+      state.activeToy.x = da.sx + (da.dx - da.sx) * ease;
+      state.activeToy.y = 446 - Math.sin(p * Math.PI) * 28;
+      if (p >= 1) {
+        state.activeToy.x = da.dx;
+        state.activeToy.y = 446;
+        spawnSparkles(state, da.dx, 456, 8, 'puff');
+        state.deliveryAnim = null;
+      }
+    }
+
+    if (state.autoToolAnim) {
+      const aa = state.autoToolAnim;
+      aa.t += dt;
+      const p = Math.min(1, aa.t / aa.dur);
+      const wave = Math.sin(p * Math.PI);
+      aa.tool.x = aa.sx + (aa.tx - aa.sx) * wave;
+      aa.tool.y = aa.sy + (aa.ty - aa.sy) * wave - Math.sin(p * Math.PI) * 32;
+      aa.tool.dragTilt = Math.sin(p * Math.PI * 2) * 0.65;
+      if (p >= 1) {
+        state.autoToolAnim = null;
+      }
+    }
+
     if (state.activeToy) {
       if (state.activeToy.shakeTimer > 0) state.activeToy.shakeTimer = Math.max(0, state.activeToy.shakeTimer - dt);
       if (state.activeToy.happyBounce > 0) state.activeToy.happyBounce = Math.max(0, state.activeToy.happyBounce - dt);
@@ -574,7 +656,7 @@
       if (state.phaseTimer <= 0) {
         launchToyToFloor(state);
         state.phase = 'entering';
-        state.phaseTimer = 1.45;
+        state.phaseTimer = 1.05;
       }
     } else if (state.phase === 'entering') {
       state.phaseTimer -= dt;
@@ -636,7 +718,7 @@
         }
         // Continuous rubbing repair on active toy!
         applyToolToToy(state, tool, tool.x, tool.y, dt, false);
-      } else {
+      } else if (!state.autoToolAnim || state.autoToolAnim.tool !== tool) {
         tool.x += (tool.hx - tool.x) * Math.min(1, dt * 11);
         tool.y += (tool.hy - tool.y) * Math.min(1, dt * 11);
         tool.dragTilt = (tool.dragTilt || 0) * Math.pow(0.05, dt);
@@ -890,6 +972,8 @@
     state.pointer.down = true;
     state.pointer.x = x;
     state.pointer.y = y;
+    state.pointer.downX = x;
+    state.pointer.downY = y;
     state.pointer.prevX = x;
     state.pointer.prevY = y;
 
@@ -1040,23 +1124,24 @@
       }
     }
 
-    // 16. Tap Active Toy directly on Workbench!
-    // Allows tapping to wind/pump/tap hammer steps when started, OR gently asks Owl for a hint!
-    if (state.activeToy && Math.hypot(x - state.activeToy.x, y - state.activeToy.y) < 110) {
+    // 16. Direct Tap on Active Toy or ANY broken part -> immediately repairs that part intuitively!
+    if (state.activeToy && state.phase === 'repair' && Math.hypot(x - state.activeToy.x, y - state.activeToy.y) < 145) {
       const toy = state.activeToy;
-      const tapFriendly = toys.getActiveTasks(toy).find((tk) => tk.progress > 0 && (tk.type === 'pump' || tk.type === 'wind' || tk.type === 'hammer'));
-      if (tapFriendly) {
-        const matchingTool = state.tools.find((tl) => toys.toolMatchesTask(tl.id, tapFriendly.type));
-        if (matchingTool) {
-          applyToolToToy(state, matchingTool, toy.x + tapFriendly.ox, toy.y + tapFriendly.oy, 0.25, true);
-          return;
+      const active = toys.getActiveTasks(toy);
+      if (active.length) {
+        const localX = (x - toy.x) / toy.scale;
+        const localY = (y - toy.y) / toy.scale;
+        let nearest = active[0];
+        let bestD = Infinity;
+        for (const tk of active) {
+          const d = Math.hypot(localX - tk.ox, localY - tk.oy);
+          if (d < bestD) { bestD = d; nearest = tk; }
         }
+        triggerAutoToolRepair(state, null, nearest);
+        return;
       }
-      toy.happyBounce = 0.45;
+      toy.happyBounce = 0.55;
       sound.toyPlay(toy.kind);
-      state.owl.mood = 'guiding';
-      state.owl.moodTimer = 4.2;
-      state.owl.hintToolId = getRecommendedToolId(toy);
     }
   }
 
@@ -1072,6 +1157,18 @@
       state.heldTool.x = x;
       state.heldTool.y = y;
       state.heldTool.dragTilt = Math.max(-0.55, Math.min(0.55, dx * 0.03 - 0.18));
+    } else if (state.pointer.down && state.activeToy && state.phase === 'repair') {
+      // Direct finger rubbing over the broken toy also repairs smoothly!
+      const toy = state.activeToy;
+      const localX = (x - toy.x) / toy.scale;
+      const localY = (y - toy.y) / toy.scale;
+      const active = toys.getActiveTasks(toy);
+      for (const tk of active) {
+        if (Math.hypot(localX - tk.ox, localY - tk.oy) <= tk.r + 36) {
+          advanceTask(state, toy, tk, getToolForTaskType(state, tk.type), false, 0.045);
+          break;
+        }
+      }
     }
   }
 
@@ -1079,9 +1176,18 @@
     state.pointer.down = false;
     if (state.heldTool) {
       const tool = state.heldTool;
-      // Trigger tap/drop check on active toy!
-      const usedOnToy = applyToolToToy(state, tool, x, y, 0.2, true);
-      // If oil/glue/sponge dropped on wooden workbench itself, leave a real stain/bubble!
+      const dragDist = Math.hypot(x - state.pointer.downX, y - state.pointer.downY);
+
+      // Click / Tap on ANY tool (e.g. clicking Hammer, Wheel, Sponge, Oil Can!) flies it to repair the toy right away!
+      if (dragDist < 24 && state.activeToy && state.phase === 'repair') {
+        triggerAutoToolRepair(state, tool, null);
+        state.heldTool = null;
+        return;
+      }
+
+      // Drag-and-drop onto active toy!
+      const usedOnToy = applyToolToToy(state, tool, x, y, 0.25, true);
+      // If oil/glue/sponge dropped on wooden workbench itself, leave a real spreading stain/bubble!
       if (!usedOnToy && y > 405 && y < 575 && x > 110 && x < 1060) {
         if (tool.id === 'oilcan') {
           sound.oilDrip(0.95);
@@ -1107,6 +1213,15 @@
     // 1. Dynamic Window Outside Scene + Swaying Yellow Gingham Curtains + Brass Shop Bell
     art.drawWindowScene(ctx, t, state.dayPhase, state.breeze);
     art.drawShopBell(ctx, 1022, 74, state.bellAngle);
+    if (Math.abs(state.bellAngle) > 0.1) {
+      ctx.save();
+      const ringA = Math.min(0.85, Math.abs(state.bellAngle) * 2.2);
+      ctx.strokeStyle = `rgba(255, 232, 128, ${ringA})`;
+      ctx.lineWidth = 2.6;
+      const rr = 22 + ((t * 55) % 26);
+      ctx.beginPath(); ctx.arc(1022, 92, rr, 0, Math.PI * 2); ctx.stroke();
+      ctx.restore();
+    }
 
     // 2. Owl Shopkeeper behind right-center of workbench
     const lookTarget = state.heldTool || (state.activeToy ? { x: state.activeToy.x, y: state.activeToy.y } : state.pointer);
@@ -1168,8 +1283,9 @@
     art.drawGlassButtonJar(ctx, 42, 372, 74, 96, 777, true);
 
     // 7. Non-held Tools & Supplies on Pegboard & Workbench
+    const flyingTool = state.autoToolAnim ? state.autoToolAnim.tool : null;
     for (const tool of state.tools) {
-      if (tool === state.heldTool || tool.visible === false) continue;
+      if (tool === state.heldTool || tool === flyingTool || tool.visible === false) continue;
       const isHinted = state.owl.hintToolId === tool.id;
       const selCol = tool.id === 'needle'
         ? toys.THREAD_COLORS[state.threadColorIdx]
@@ -1179,8 +1295,15 @@
       art.drawTool(ctx, tool, t, false, isHinted, selCol);
     }
 
-    // 8. Active Toy on the Workbench Center Stage!
+    // 8. Active Toy on the Workbench Center Stage (with wooden delivery tray when sliding in!)
     if (state.activeToy) {
+      if (state.deliveryAnim) {
+        ctx.save();
+        ctx.translate(state.activeToy.x, state.activeToy.y + 62);
+        roundRect(ctx, -108, -10, 216, 20, 7);
+        ctx.fillStyle = '#c88e52'; ctx.fill(); inkOutline(ctx, 2.2);
+        ctx.restore();
+      }
       toys.drawToy(ctx, state.activeToy, t, {
         heldToolId: state.heldTool ? state.heldTool.id : null,
         isOnFloor: false,
@@ -1294,14 +1417,15 @@
       ctx.restore();
     }
 
-    // 13. Held Tool always renders crisp on top of workbench & toys!
-    if (state.heldTool) {
-      const selCol = state.heldTool.id === 'needle'
+    // 13. Held Tool or Auto-Flying Tool always renders crisp on top of workbench & toys!
+    const topTool = state.heldTool || (state.autoToolAnim ? state.autoToolAnim.tool : null);
+    if (topTool) {
+      const selCol = topTool.id === 'needle'
         ? toys.THREAD_COLORS[state.threadColorIdx]
-        : state.heldTool.id === 'button'
+        : topTool.id === 'button'
         ? toys.BUTTON_COLORS[state.buttonColorIdx]
         : null;
-      art.drawTool(ctx, state.heldTool, t, true, false, selCol);
+      art.drawTool(ctx, topTool, t, true, false, selCol);
     }
 
     // 14. Dynamic Lighting, Sunbeams, Dust Motes, Fairy Lights & Hanging Brass Lamp!
