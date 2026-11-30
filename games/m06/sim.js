@@ -20,8 +20,8 @@
       { id: 'glue',        hx: 232, hy: 428, x: 232, y: 428, r: 42, home: 'bench' },
       { id: 'sponge',      hx: 306, hy: 472, x: 306, y: 472, r: 42, home: 'bench' },
       { id: 'key',         hx: 350, hy: 528, x: 350, y: 528, r: 38, home: 'bench' },
-      { id: 'patch',       hx: 392, hy: 558, x: 392, y: 558, r: 40, home: 'bench', patchStyle: toys.PATCH_STYLES[0] },
-      { id: 'wheel',       hx: 736, hy: 496, x: 736, y: 496, r: 46, home: 'bench', visible: true },
+      { id: 'patch',       hx: 392, hy: 558, x: 392, y: 558, r: 44, home: 'bench', patchStyle: toys.PATCH_STYLES[0] },
+      { id: 'wheel',       hx: 736, hy: 496, x: 736, y: 496, r: 68, home: 'bench', visible: true },
     ];
   }
 
@@ -86,7 +86,8 @@
       deliveryAnim: null, // smooth wooden delivery slide for incoming broken toys!
       autoToolAnim: null, // animated tool flying out to repair when player clicks a tool OR taps a broken part!
 
-      // Persistent repaired toys living & playing on the floor!
+      // Persistent repaired toys accumulated on the sunlit display shelf AND playing on the floor!
+      shelfToys: [],
       floorToys: [],
 
       // Starter ambient characters from m06.jpg
@@ -111,11 +112,11 @@
         hintToolId: null,
       },
 
-      // Animal customer waiting at the right side of workbench
+      // Animal customer waiting at the right side of workbench (positioned slightly below windowsill shelf!)
       customer: {
         species: firstToy.customerSpecies,
-        x: 1098,
-        y: 432,
+        x: 1068,
+        y: 472,
         alpha: 1,
         emotion: 'worried', // worried | curious | startled | excited | overjoyed
         emoTimer: 0,
@@ -320,9 +321,11 @@
       return true;
     }
 
-    // Progressive tactile repairs (generous step on tap so 1-2 taps finishes cleanly; smooth drag-rub!)
-    const mul = isNaturalMatch ? 1.25 : 1.0;
-    const stepAmt = isTap ? 0.55 * mul : Math.max(dt * 0.95 * mul, 0.02);
+    // Progressive tactile repairs:
+    // Tap completes 1 FULL stage immediately (so a 5-year-old can tap through every stage effortlessly with instant visible change!),
+    // while dragging smoothly progresses rapidly to completion too!
+    const mul = isNaturalMatch ? 1.35 : 1.1;
+    const stepAmt = isTap ? 1.0 : Math.max(dt * 1.45 * mul, 0.035);
     const prevStep = Math.floor(task.progress * 4);
     task.progress = Math.min(1, task.progress + stepAmt);
     const nextStep = Math.floor(task.progress * 4);
@@ -403,6 +406,16 @@
 
     // Immediately apply visible repair progress so feedback is instant AND animate the tool flying there!
     advanceTask(state, toy, chosenTask, chosenTool, true, 0.25);
+
+    // If a wheel just snapped onto the car, keep it attached (no return-to-desk animation!)
+    if (chosenTool.id === 'wheel' && chosenTask.type === 'wheel' && chosenTask.done) {
+      chosenTool.visible = false;
+      chosenTool.x = chosenTool.hx;
+      chosenTool.y = chosenTool.hy;
+      state.autoToolAnim = null;
+      return true;
+    }
+
     state.autoToolAnim = {
       tool: chosenTool,
       sx: chosenTool.hx,
@@ -410,7 +423,7 @@
       tx,
       ty,
       t: 0,
-      dur: 0.44,
+      dur: 0.42,
     };
     return true;
   }
@@ -425,20 +438,30 @@
     const distCenter = Math.hypot(localX, localY);
 
     // Extra polish sparkle when rubbing Brush over toy
-    if (tool.id === 'brush' && distCenter < 130) {
+    if (tool.id === 'brush' && distCenter < 180) {
       toy.polished = Math.min(1, toy.polished + dt * 0.9);
     }
 
     const active = toys.getActiveTasks(toy);
     if (!active.length) return false;
 
-    // 1. If holding a snap-part (wheel/patch/button/key) anywhere over the toy (huge forgiving radius!), snap immediately!
+    // 1. SUPER-FORGIVING WHEEL / SNAP-PART MAGNET:
+    // Dragging the wheel anywhere near the car OR anywhere in the central/right half of the screen snaps it straight onto the axle!
     const exactMatch = active.find((tk) => toys.toolMatchesTask(tool.id, tk.type));
-    if (exactMatch && distCenter < 145) {
-      return advanceTask(state, toy, exactMatch, tool, isTap, dt);
+    if (exactMatch) {
+      const movedTowardToy = Math.hypot(x - tool.hx, y - tool.hy) > 36;
+      const inWideZone = x >= 180 && x <= 1160 && y >= 180 && y <= 700;
+      if (distCenter < 240 || (tool.id === 'wheel' && (distCenter < 310 || (isTap && inWideZone && movedTowardToy)))) {
+        const ok = advanceTask(state, toy, exactMatch, tool, true, dt);
+        if (ok && tool.id === 'wheel') {
+          tool.visible = false;
+          state.heldTool = null;
+        }
+        return ok;
+      }
     }
 
-    // 2. Otherwise pick the closest unfinished broken spot within generous touch distance — ANY tool helps repair!
+    // 2. ANY tool dragged anywhere near the active toy repairs the closest unfinished broken spot (no pinpoint aiming needed!)
     let closest = null;
     let bestD = Infinity;
     for (const tk of active) {
@@ -448,7 +471,7 @@
         closest = tk;
       }
     }
-    if (closest && (bestD <= closest.r + 68 || distCenter < 125)) {
+    if (closest && (bestD <= closest.r + 125 || distCenter < 220)) {
       return advanceTask(state, toy, closest, tool, isTap, dt);
     }
 
@@ -458,7 +481,7 @@
   function onTaskCompleted(state, toy) {
     if (toys.isToyFullyRepaired(toy)) {
       state.phase = 'celebrate';
-      state.phaseTimer = 3.0; // Plenty of time to enjoy toy coming alive + Cat leaping with joy!
+      state.phaseTimer = 2.3; // Snappy celebration: toy wakes up & dances, Cat leaps with joy!
       state.repairedCount++;
       state.owl.mood = 'happy';
       state.owl.moodTimer = 3.6;
@@ -483,16 +506,40 @@
   function launchToyToFloor(state) {
     const toy = state.activeToy;
     if (!toy) return;
-    const destX = 320 + Math.random() * 780;
-    const destY = 735 + Math.random() * 130;
-    state.leapingToy = {
-      toy,
-      sx: toy.x,
-      sy: toy.y,
-      dx: destX,
-      dy: destY,
-      t: 0,
-    };
+    // Place completed toys onto BOTH the sunlit display shelf (starting with Toy #1!) AND the lively wooden floor!
+    const putOnShelf = state.shelfToys.length < 4 && (state.shelfToys.length === 0 || state.shelfToys.length <= state.floorToys.length);
+    if (putOnShelf) {
+      const slot = state.shelfToys.length;
+      const shelfSlots = [
+        { x: 1126, y: 384 },
+        { x: 1204, y: 384 },
+        { x: 1280, y: 384 },
+        { x: 1340, y: 384 },
+      ];
+      const dest = shelfSlots[slot];
+      state.leapingToy = {
+        toy,
+        toShelf: true,
+        shelfIdx: slot,
+        sx: toy.x,
+        sy: toy.y,
+        dx: dest.x,
+        dy: dest.y,
+        t: 0,
+      };
+    } else {
+      const destX = 320 + Math.random() * 760;
+      const destY = 735 + Math.random() * 130;
+      state.leapingToy = {
+        toy,
+        toShelf: false,
+        sx: toy.x,
+        sy: toy.y,
+        dx: destX,
+        dy: destY,
+        t: 0,
+      };
+    }
     state.activeToy = null;
   }
 
@@ -510,8 +557,8 @@
     state.deliveryAnim = { t: 0, dur: 0.9, sx: 980, dx: 525 };
     state.customer = {
       species: nextToy.customerSpecies,
-      x: 1320, // walks/hops visibly in from the right edge to 1098!
-      y: 432,
+      x: 1320, // walks/hops visibly in from the right edge to 1068!
+      y: 472,
       alpha: 0.2,
       emotion: 'worried',
       emoTimer: 0,
@@ -602,7 +649,7 @@
     // 4. Animal Customer animation & smooth entry
     const cust = state.customer;
     if (cust) {
-      cust.x += (1098 - cust.x) * Math.min(1, dt * 4);
+      cust.x += (1068 - cust.x) * Math.min(1, dt * 4);
       cust.alpha = Math.min(1, cust.alpha + dt * 2.2);
       if (cust.emoTimer > 0) {
         cust.emoTimer -= dt;
@@ -665,30 +712,37 @@
       }
     }
 
-    // 6. Leaping repaired toy arc down onto the wooden floor!
+    // 6. Leaping repaired toy arc onto the sunlit display shelf OR down onto the wooden floor!
     if (state.leapingToy) {
       const lt = state.leapingToy;
       lt.t += dt * 1.15;
       const p = Math.min(1, lt.t);
       const ease = 1 - Math.pow(1 - p, 2);
+      const targetScale = lt.toShelf ? 0.48 : 0.66;
       lt.toy.x = lt.sx + (lt.dx - lt.sx) * ease;
       lt.toy.y = lt.sy + (lt.dy - lt.sy) * ease - Math.sin(p * Math.PI) * 145;
-      lt.toy.scale = 1 - 0.34 * ease; // comfortable floor scale (~0.66)
+      lt.toy.scale = 1.12 - (1.12 - targetScale) * ease;
       if (p >= 1) {
         const landed = lt.toy;
-        landed.scale = 0.66;
-        landed.floor = {
-          vx: (Math.random() > 0.5 ? 1 : -1) * (28 + Math.random() * 28),
-          vy: (Math.random() - 0.5) * 16,
-          dir: 1,
-          bobY: 0,
-          greetCooldown: 2,
-          actionTimer: 2 + Math.random() * 4,
-        };
-        // Keep floor lively (cap at 11 roaming toys so iPad stays silky 60fps)
-        if (state.floorToys.length >= 11) state.floorToys.shift();
-        state.floorToys.push(landed);
-        spawnSparkles(state, landed.x, landed.y, 10, 'star');
+        landed.x = lt.dx;
+        landed.y = lt.dy;
+        landed.scale = targetScale;
+        if (lt.toShelf) {
+          landed.shelfIdx = lt.shelfIdx;
+          state.shelfToys.push(landed);
+        } else {
+          landed.floor = {
+            vx: (Math.random() > 0.5 ? 1 : -1) * (28 + Math.random() * 28),
+            vy: (Math.random() - 0.5) * 16,
+            dir: 1,
+            bobY: 0,
+            greetCooldown: 2,
+            actionTimer: 2 + Math.random() * 4,
+          };
+          if (state.floorToys.length >= 11) state.floorToys.shift();
+          state.floorToys.push(landed);
+        }
+        spawnSparkles(state, landed.x, landed.y, 12, 'star');
         sound.toyPlay(landed.kind);
         state.leapingToy = null;
       }
@@ -981,15 +1035,25 @@
     for (let i = state.tools.length - 1; i >= 0; i--) {
       const tool = state.tools[i];
       if (tool.visible === false) continue;
-      if (Math.hypot(x - tool.x, y - tool.y) <= tool.r + 12) {
+      if (Math.hypot(x - tool.x, y - tool.y) <= tool.r + 18) {
         state.heldTool = tool;
         state.owl.mood = 'watching';
         state.owl.moodTimer = 2.5;
         sound.woodTap(1.25, 0.16);
         if (tool.id === 'button') {
-          // Slightly bounce button jar
           spawnSparkles(state, tool.x, tool.y - 10, 4, 'star');
         }
+        return;
+      }
+    }
+
+    // 1b. Tap any Completed Toy displayed on the sunlit windowsill shelf -> bounces & plays sound!
+    for (let i = state.shelfToys.length - 1; i >= 0; i--) {
+      const st = state.shelfToys[i];
+      if (Math.hypot(x - st.x, y - st.y) < 48) {
+        st.happyBounce = 1.0;
+        sound.toyPlay(st.kind);
+        spawnSparkles(state, st.x, st.y - 18, 8, 'star');
         return;
       }
     }
@@ -1124,8 +1188,8 @@
       }
     }
 
-    // 16. Direct Tap on Active Toy or ANY broken part -> immediately repairs that part intuitively!
-    if (state.activeToy && state.phase === 'repair' && Math.hypot(x - state.activeToy.x, y - state.activeToy.y) < 145) {
+    // 16. Direct Tap on Active Toy or ANY broken part -> immediately completes 1 full stage intuitively!
+    if (state.activeToy && state.phase === 'repair' && Math.hypot(x - state.activeToy.x, y - state.activeToy.y) < 185) {
       const toy = state.activeToy;
       const active = toys.getActiveTasks(toy);
       if (active.length) {
@@ -1157,6 +1221,8 @@
       state.heldTool.x = x;
       state.heldTool.y = y;
       state.heldTool.dragTilt = Math.max(-0.55, Math.min(0.55, dx * 0.03 - 0.18));
+      // Instant magnetic check during drag too (so even a quick drag snaps wheel/parts right on!)
+      applyToolToToy(state, state.heldTool, x, y, 0.03, false);
     } else if (state.pointer.down && state.activeToy && state.phase === 'repair') {
       // Direct finger rubbing over the broken toy also repairs smoothly!
       const toy = state.activeToy;
@@ -1164,8 +1230,8 @@
       const localY = (y - toy.y) / toy.scale;
       const active = toys.getActiveTasks(toy);
       for (const tk of active) {
-        if (Math.hypot(localX - tk.ox, localY - tk.oy) <= tk.r + 36) {
-          advanceTask(state, toy, tk, getToolForTaskType(state, tk.type), false, 0.045);
+        if (Math.hypot(localX - tk.ox, localY - tk.oy) <= tk.r + 55) {
+          advanceTask(state, toy, tk, getToolForTaskType(state, tk.type), false, 0.055);
           break;
         }
       }
@@ -1178,15 +1244,15 @@
       const tool = state.heldTool;
       const dragDist = Math.hypot(x - state.pointer.downX, y - state.pointer.downY);
 
-      // Click / Tap on ANY tool (e.g. clicking Hammer, Wheel, Sponge, Oil Can!) flies it to repair the toy right away!
-      if (dragDist < 24 && state.activeToy && state.phase === 'repair') {
+      // Tap on ANY tool OR spare wheel (even with tiny finger wobble up to 42px!) immediately repairs 1 full stage!
+      if (dragDist < 42 && state.activeToy && state.phase === 'repair') {
         triggerAutoToolRepair(state, tool, null);
         state.heldTool = null;
         return;
       }
 
-      // Drag-and-drop onto active toy!
-      const usedOnToy = applyToolToToy(state, tool, x, y, 0.25, true);
+      // Drag-and-drop onto active toy (ultra-generous snap zone!)
+      const usedOnToy = applyToolToToy(state, tool, x, y, 0.3, true);
       // If oil/glue/sponge dropped on wooden workbench itself, leave a real spreading stain/bubble!
       if (!usedOnToy && y > 405 && y < 575 && x > 110 && x < 1060) {
         if (tool.id === 'oilcan') {
@@ -1223,11 +1289,17 @@
       ctx.restore();
     }
 
-    // 2. Owl Shopkeeper behind right-center of workbench
+    // 2. Completed Toys proudly displayed & gleaming on the sunlit wooden windowsill shelf!
+    for (const st of state.shelfToys) {
+      if (st.happyBounce > 0) st.happyBounce = Math.max(0, st.happyBounce - 0.016);
+      toys.drawToy(ctx, st, t, { isOnShelf: true });
+    }
+
+    // 3. Owl Shopkeeper behind right-center of workbench
     const lookTarget = state.heldTool || (state.activeToy ? { x: state.activeToy.x, y: state.activeToy.y } : state.pointer);
     art.drawOwl(ctx, state.owl, t, lookTarget);
 
-    // 3. Animal Customer peeking beside right end of workbench
+    // 4. Animal Customer peeking beside right end of workbench
     art.drawCustomer(ctx, state.customer, t, lookTarget);
 
     // 4. Persistent Workbench Surface Stains (soaking oil, curing glue, drying water!)
@@ -1286,7 +1358,8 @@
     const flyingTool = state.autoToolAnim ? state.autoToolAnim.tool : null;
     for (const tool of state.tools) {
       if (tool === state.heldTool || tool === flyingTool || tool.visible === false) continue;
-      const isHinted = state.owl.hintToolId === tool.id;
+      // Gently highlight the spare wheel whenever the car/train needs it so kids immediately spot it!
+      const isHinted = state.owl.hintToolId === tool.id || (tool.id === 'wheel' && state.phase === 'repair');
       const selCol = tool.id === 'needle'
         ? toys.THREAD_COLORS[state.threadColorIdx]
         : tool.id === 'button'
