@@ -14,10 +14,11 @@
   const JellyDroplet = JellySea.JellyDroplet;
   const Bubble = JellySea.Bubble;
   const FloraPatch = JellySea.FloraPatch;
-  const ElderReefMound = JellySea.ElderReefMound;
   const FluidField = JellySea.FluidField;
   const SeaRenderer = JellySea.SeaRenderer;
   const SoundEngine = JellySea.SoundEngine;
+
+  const MAX_JELLIES = 28;
 
   class JellySeaWorld {
     constructor(canvas) {
@@ -35,14 +36,14 @@
       this.frameCount = 0;
       this.lastTimestamp = 0;
 
-      // World accumulation, location-order branching & persistent sea palette tint!
+      // World accumulation, location-order branching & persistent sea palette tint
       this.gardenEnergy = 0;
       this.gardenStage = 0;
       this.mergeTotal = 0;
       this.splitTotal = 0;
       this.awakenTotal = 0;
-      this.touchSequence = []; // History of zone keys ('sun','kelp','reef','deep')
-      this.sequenceBranches = []; // Named distinct harmonic branches unlocked
+      this.touchSequence = [];
+      this.sequenceBranches = [];
       this.seaTint = {
         hue: 204,
         strength: 0,
@@ -50,20 +51,19 @@
         zoneCounts: { sun: 0, kelp: 0, reef: 0, deep: 0 }
       };
 
-      this.eventTimer = 16;
+      this.eventTimer = 18;
       this.nextEventIdx = 0;
 
-      // Entities
+      // Entities (ALL visible jellyfish — including the 3 giant right-side Elders — are real interactive JellyCreatures!)
       this.jellies = [];
       this.distantJellies = [];
       this.fish = [];
       this.bunnies = [];
-      this.sprites = []; // Unlockable star-mantas & pastel sea-turtles!
+      this.sprites = [];
       this.droplets = [];
       this.bubbles = [];
       this.sparkles = [];
       this.flora = [];
-      this.reef = new ElderReefMound();
       this.whale = new WhaleVisitor(this.width, this.height);
 
       this.pointers = new Map();
@@ -100,14 +100,36 @@
       const H = this.height;
       const sc = this._scaleFactor();
 
-      // Start with 6 calm, paler UNTOUCHED jellies (awakened = 0) so every touch creates an unmistakable before/after!
+      // 3 Giant Right-Side Elder Jellies (matching assets/m07.jpg's iconic reef cluster — ALL 100% interactive!)
+      const elders = [
+        { nx: 0.62, ny: 0.45, tier: 4, pal: 0 }, // Giant Rose-Pink Elder
+        { nx: 0.75, ny: 0.35, tier: 5, pal: 2 }, // Monumental Mint-Aqua Crown Elder
+        { nx: 0.69, ny: 0.57, tier: 4, pal: 3 }  // Lower Sky-Blue Elder
+      ];
+      for (let i = 0; i < elders.length; i++) {
+        const e = elders[i];
+        this.jellies.push(new JellyCreature({
+          x: W * e.nx,
+          y: H * e.ny,
+          tier: e.tier,
+          isElder: true,
+          scale: sc,
+          awakened: 0,
+          color: PALETTES[e.pal],
+          homeXNorm: e.nx,
+          homeYNorm: e.ny,
+          mergeCooldown: 0.6
+        }));
+      }
+
+      // 6 Swimming Starter Jellies (calm untouched pale pastel — every tap immediately transforms them!)
       const starters = [
-        { nx: 0.16, ny: 0.28, tier: 1, pal: 0 }, // Rose-pink top-left
-        { nx: 0.30, ny: 0.45, tier: 1, pal: 2 }, // Sky-blue mid-left
-        { nx: 0.44, ny: 0.32, tier: 2, pal: 3 }, // Lavender under sunbeams
-        { nx: 0.22, ny: 0.66, tier: 1, pal: 1 }, // Seafoam-mint lower-left
-        { nx: 0.56, ny: 0.56, tier: 1, pal: 5 }, // Peach center
-        { nx: 0.85, ny: 0.28, tier: 2, pal: 4 }  // Butter-gold top-right
+        { nx: 0.15, ny: 0.28, tier: 2, pal: 0 }, // Rose-Pink top-left
+        { nx: 0.29, ny: 0.45, tier: 1, pal: 3 }, // Sky-Blue mid-left
+        { nx: 0.44, ny: 0.31, tier: 2, pal: 4 }, // Lavender under sunbeams
+        { nx: 0.21, ny: 0.66, tier: 1, pal: 2 }, // Seafoam-Mint lower-left
+        { nx: 0.51, ny: 0.57, tier: 1, pal: 5 }, // Coral-Peach center
+        { nx: 0.89, ny: 0.27, tier: 2, pal: 1 }  // Lemon-Gold top-right
       ];
 
       for (let i = 0; i < starters.length; i++) {
@@ -116,38 +138,35 @@
           x: W * s.nx,
           y: H * s.ny,
           tier: s.tier,
+          isElder: false,
           scale: sc,
           awakened: 0,
           color: PALETTES[s.pal],
           homeXNorm: s.nx,
           homeYNorm: s.ny,
-          mergeCooldown: 0.8
+          mergeCooldown: 0.6
         }));
       }
 
       const farDefs = [
-        { nx: 0.22, ny: 0.22, r: 12, hue: 348, alpha: 0.48 },
-        { nx: 0.28, ny: 0.28, r: 10, hue: 205, alpha: 0.42 },
-        { nx: 0.55, ny: 0.25, r: 14, hue: 344, alpha: 0.46 },
-        { nx: 0.64, ny: 0.24, r: 15, hue: 152, alpha: 0.44 },
-        { nx: 0.34, ny: 0.38, r: 9,  hue: 196, alpha: 0.36 }
+        { nx: 0.22, ny: 0.21, r: 10, hue: 344, alpha: 0.38 },
+        { nx: 0.32, ny: 0.26, r: 9,  hue: 204, alpha: 0.34 },
+        { nx: 0.56, ny: 0.24, r: 11, hue: 344, alpha: 0.36 }
       ];
       for (let i = 0; i < farDefs.length; i++) {
         this.distantJellies.push(Object.assign({ phase: i * 1.3 }, farDefs[i]));
       }
 
-      // Modest initial resident cast (grows richly with location/order choices!)
       for (let i = 0; i < 4; i++) {
         this.fish.push(new RibbonFish(
-          W * (0.30 + i * 0.11),
+          W * (0.28 + i * 0.11),
           H * (0.42 + (i % 2) * 0.12),
           PALETTES[i % PALETTES.length],
           i
         ));
       }
 
-      // Start with 1 adorable Sea-Bunny; more join via zone sequences!
-      this.bunnies.push(new SeaBunny(0.24, 0.77, PALETTES[3]));
+      this.bunnies.push(new SeaBunny(0.24, 0.77, PALETTES[4]));
 
       const floraDefs = [
         { nx: 0.04, ny: 0.56, kind: 'kelp',  hue: 108, sat: 36, light: 74, height: 0.21, growth: 0.56, branches: 3 },
@@ -181,35 +200,29 @@
       }
     }
 
-    // Record player's touched zone & order -> shifts sea palette persistently AND spawns distinct cast & flora!
-    _recordZoneAction(zoneKey, x, y, source) {
+    _recordZoneAction(zoneKey, x, y) {
       const profile = ZONE_PROFILES[zoneKey] || ZONE_PROFILES.sun;
       const prevZone = this.touchSequence.length > 0 ? this.touchSequence[this.touchSequence.length - 1] : null;
       this.touchSequence.push(zoneKey);
       if (this.touchSequence.length > 16) this.touchSequence.shift();
 
-      // Update persistent sea color tint immediately so the whole ocean visibly responds!
       this.seaTint.zoneCounts[zoneKey] = (this.seaTint.zoneCounts[zoneKey] || 0) + 1;
       const prevHue = this.seaTint.hue;
       const dh = ((profile.color.h - prevHue + 540) % 360) - 180;
-      const hueBlend = this.seaTint.strength < 0.05 ? 1.0 : 0.48;
+      const hueBlend = this.seaTint.strength < 0.05 ? 1.0 : 0.45;
       this.seaTint.hue = (prevHue + dh * hueBlend + 360) % 360;
-      this.seaTint.strength = Math.min(0.85, this.seaTint.strength + 0.22);
+      this.seaTint.strength = Math.min(0.84, this.seaTint.strength + 0.20);
       this.seaTint.dominantZone = zoneKey;
 
-      // Always stain the seabed below the touched zone and tint the Elder Reef!
       this.fluid.addSeabedStain(x / Math.max(1, this.width), Math.max(0.68, Math.min(0.92, y / Math.max(1, this.height))), profile.color, 0.11);
-      this.reef.absorbColor(profile.color, 0.045);
 
-      // Evaluate Order-Based Branching (prevZone -> zoneKey)!
       if (prevZone) {
         const pairKey = prevZone + '->' + zoneKey;
         const isNewBranch = this.sequenceBranches.indexOf(pairKey) < 0;
         if (isNewBranch) {
           this.sequenceBranches.push(pairKey);
         }
-
-        const pairColor = mixColors((ZONE_PROFILES[prevZone] || profile).color, profile.color, 0.45);
+        const pairColor = mixColors((ZONE_PROFILES[prevZone] || profile).color, profile.color, 0.5);
         this._applyOrderBranchEffect(prevZone, zoneKey, pairColor, x, y, isNewBranch);
       }
     }
@@ -217,11 +230,9 @@
     _applyOrderBranchEffect(prevZone, curZone, pairColor, x, y, isNewBranch) {
       const W = this.width;
       const H = this.height;
-      const sc = this._scaleFactor();
 
       if (prevZone === curZone) {
-        // Same-zone resonance: deepens local coral/kelp & spawns a luminous crystal fish of that zone!
-        if (this.flora.length < 13 && (isNewBranch || Math.random() < 0.45)) {
+        if (this.flora.length < 13 && (isNewBranch || Math.random() < 0.4)) {
           const fl = new FloraPatch({
             nx: Math.max(0.05, Math.min(0.95, x / W + (Math.random() - 0.5) * 0.08)),
             ny: Math.max(0.74, Math.min(0.91, this.getSeabedY(x) / H + 0.06)),
@@ -237,15 +248,13 @@
           fl.targetGrowth = 1.02;
           this.flora.push(fl);
         }
-        if (this.fish.length < 14 && (isNewBranch || Math.random() < 0.5)) {
+        if (this.fish.length < 14 && (isNewBranch || Math.random() < 0.45)) {
           this.fish.push(new RibbonFish(x, y, pairColor, this.fish.length));
         }
         return;
       }
 
-      // Cross-zone sequences unlock NEW creatures & distinct visual harmonies!
       if ((prevZone === 'sun' && curZone === 'reef') || (prevZone === 'reef' && curZone === 'sun')) {
-        // Sakura Sunrise Harmony -> summons a glowing Star-Manta sprite & pastel fish!
         if (this.sprites.length < 4 && (isNewBranch || this.sprites.length < 2)) {
           this.sprites.push(new SeaSprite(x, y, 'manta', pairColor));
           this.audio.playBloomChord();
@@ -254,7 +263,6 @@
           this.fish.push(new RibbonFish(W * 0.5, H * 0.35, pairColor, this.fish.length));
         }
       } else if ((prevZone === 'kelp' && curZone === 'sun') || (prevZone === 'sun' && curZone === 'kelp')) {
-        // Emerald Sunburst -> summons a cute Pastel Baby Sea-Turtle sprite & lush emerald kelp!
         if (this.sprites.length < 4 && (isNewBranch || this.sprites.length < 2)) {
           this.sprites.push(new SeaSprite(x, y, 'turtle', pairColor));
           this.audio.playBloomChord();
@@ -276,7 +284,6 @@
           this.flora.push(fl);
         }
       } else if ((prevZone === 'reef' && curZone === 'deep') || (prevZone === 'deep' && curZone === 'reef')) {
-        // Opal Twilight -> invites a brand-new colorful Sea-Bunny resident (up to 4!)
         if (this.bunnies.length < 4) {
           const slots = [0.66, 0.46, 0.82];
           const nx = slots[(this.bunnies.length - 1) % slots.length];
@@ -287,31 +294,6 @@
           b.hop = 1;
           this.bunnies.push(b);
           this.audio.playBloomChord();
-        }
-      } else {
-        // Other cross-zone pairings (kelp<->deep, sun<->deep, kelp<->reef) -> summons a vibrant awakened companion jelly!
-        if (this.jellies.length < 17) {
-          const prof = ZONE_PROFILES[curZone];
-          const comp = new JellyCreature({
-            x: Math.max(60, Math.min(W - 60, x + (Math.random() - 0.5) * 90)),
-            y: Math.max(H * 0.2, Math.min(H * 0.74, y - 30)),
-            vx: (Math.random() - 0.5) * 45,
-            vy: -35,
-            tier: 1,
-            scale: sc,
-            awakened: 1,
-            color: pairColor,
-            colorHistory: [pairColor, ZONE_PROFILES[prevZone].color, prof.color],
-            ornament: prof.ornament,
-            pattern: prof.pattern,
-            tentacleStyle: prof.tentacle,
-            emotion: 'happy',
-            emotionTimer: 2.5,
-            mergeCooldown: 1.1
-          });
-          comp.anchorHere(W, H);
-          this.jellies.push(comp);
-          this.spawnSparkleBurst(comp.x, comp.y, pairColor, 8);
         }
       }
     }
@@ -361,8 +343,6 @@
 
     nourishGarden(x, y, color, amount) {
       this.gardenEnergy += amount || 1;
-      this.reef.absorbColor(color, 0.022 * (amount || 1));
-
       for (let i = 0; i < this.flora.length; i++) {
         const fl = this.flora[i];
         const dist = Math.hypot(fl.nx * this.width - x, fl.ny * this.height - y);
@@ -385,27 +365,24 @@
 
     _onGardenStageUp(stage, color) {
       this.audio.playBloomChord();
-      this.reef.tapPulse(3.2);
-      this.reef.targetGrowth = Math.min(1.15, this.reef.targetGrowth + 0.16);
-
       const W = this.width;
       const H = this.height;
 
       if (stage === 1) {
-        const fl = new FloraPatch({ nx: 0.08, ny: 0.86, kind: 'coral', hue: color ? color.h : 346, sat: 54, light: 80, height: 0.14, growth: 0.18, branches: 3, chimeIdx: 6 });
-        fl.targetGrowth = 0.92;
+        const fl = new FloraPatch({ nx: 0.08, ny: 0.86, kind: 'coral', hue: color ? color.h : 346, sat: 56, light: 78, height: 0.14, growth: 0.18, branches: 3, chimeIdx: 6 });
+        fl.targetGrowth = 0.94;
         this.flora.push(fl);
-        if (this.fish.length < 14) this.fish.push(new RibbonFish(W * 0.45, H * 0.34, color || PALETTES[4], this.fish.length));
+        if (this.fish.length < 14) this.fish.push(new RibbonFish(W * 0.45, H * 0.34, color || PALETTES[1], this.fish.length));
       } else if (stage === 2) {
         const fl1 = new FloraPatch({ nx: 0.56, ny: 0.89, kind: 'kelp', hue: 146, sat: 46, light: 76, height: 0.15, growth: 0.18, branches: 3, chimeIdx: 7 });
         fl1.targetGrowth = 0.96;
-        const fl2 = new FloraPatch({ nx: 0.90, ny: 0.86, kind: 'coral', hue: 30, sat: 60, light: 80, height: 0.15, growth: 0.18, branches: 4, chimeIdx: 8 });
+        const fl2 = new FloraPatch({ nx: 0.90, ny: 0.86, kind: 'coral', hue: 30, sat: 62, light: 78, height: 0.15, growth: 0.18, branches: 4, chimeIdx: 8 });
         fl2.targetGrowth = 0.96;
         this.flora.push(fl1, fl2);
-        if (this.bunnies.length < 4) this.bunnies.push(new SeaBunny(0.66, 0.79, PALETTES[4]));
+        if (this.bunnies.length < 4) this.bunnies.push(new SeaBunny(0.66, 0.79, PALETTES[1]));
       } else if (stage === 3) {
-        const fl = new FloraPatch({ nx: 0.34, ny: 0.91, kind: 'coral', hue: 282, sat: 52, light: 82, height: 0.14, growth: 0.18, branches: 3, chimeIdx: 9 });
-        fl.targetGrowth = 1.02;
+        const fl = new FloraPatch({ nx: 0.34, ny: 0.91, kind: 'coral', hue: 282, sat: 56, light: 78, height: 0.14, growth: 0.18, branches: 3, chimeIdx: 9 });
+        fl.targetGrowth = 1.04;
         this.flora.push(fl);
         for (let i = 0; i < 16; i++) {
           this.sparkles.push({
@@ -424,77 +401,65 @@
         }
       } else if (stage === 4) {
         if (this.sprites.length < 4) {
-          this.sprites.push(new SeaSprite(W * 0.38, H * 0.28, 'manta', color || PALETTES[4]));
+          this.sprites.push(new SeaSprite(W * 0.38, H * 0.28, 'manta', color || PALETTES[1]));
         }
-        this._spawnBabyFromCanopy(color || PALETTES[4], 'auroraCrest', 1);
       }
 
-      this.spawnSparkleBurst(W * 0.72, H * 0.46, color || PALETTES[4], 14);
+      this.spawnSparkleBurst(W * 0.70, H * 0.45, color || PALETTES[1], 14);
     }
 
-    _spawnBabyFromCanopy(palette, ornament, awakened) {
-      if (this.jellies.length >= 18) return null;
+    // Spawn a cute hybrid baby jelly from a parent (combining two colors -> distinct mixed child color!)
+    budBabyFromJelly(parent, secondColor, zoneKey) {
+      if (this.jellies.length >= MAX_JELLIES) return null;
       const W = this.width;
       const H = this.height;
-      const pal = palette || PALETTES[Math.floor(Math.random() * PALETTES.length)];
-      const x = W * (0.26 + Math.random() * 0.34);
-      const y = H * 0.17;
-      const j = new JellyCreature({
-        x: x,
-        y: y,
-        vx: (Math.random() - 0.5) * 35,
-        vy: 30 + Math.random() * 20,
-        tier: 1,
-        scale: this._scaleFactor(),
-        awakened: awakened || 0,
-        color: pal,
-        ornament: ornament || 'none',
-        emotion: 'happy',
-        emotionTimer: 2.2,
-        mergeCooldown: 1.0
-      });
-      j.homeXNorm = x / W;
-      j.homeYNorm = 0.30 + Math.random() * 0.35;
-      this.jellies.push(j);
-      this.fluid.addRipple(x, y, pal, 72);
-      this.spawnSparkleBurst(x, y, pal, 6);
-      return j;
-    }
-
-    _callCompanionNear(j, zoneKey) {
-      if (this.jellies.length >= 18) return null;
-      const W = this.width;
-      const H = this.height;
+      const sc = this._scaleFactor();
       const prof = ZONE_PROFILES[zoneKey] || ZONE_PROFILES.sun;
-      const angle = Math.random() * Math.PI * 2;
-      const dist = j.radius * 2.1 + 38;
-      const cx = Math.max(54, Math.min(W - 54, j.x + Math.cos(angle) * dist));
-      const cy = Math.max(H * 0.20, Math.min(H * 0.76, j.y + Math.sin(angle) * dist * 0.75));
-      const friendCol = mixColors(j.color, prof.color, 0.35);
+      const partnerCol = secondColor || parent.colorHistory[1] || prof.color;
+      const childCol = mixColors(parent.color, partnerCol, 0.5);
 
-      const friend = new JellyCreature({
-        x: cx,
-        y: cy,
-        vx: (j.x - cx) * 0.35,
-        vy: -38,
+      // Pop baby out cleanly beside the parent so BOTH remain visible & parent stays easy to keep tapping!
+      const angle = (this.splitTotal * 1.45 + Math.random() * 0.8) % (Math.PI * 2);
+      const offsetDist = parent.radius + 32 * sc;
+      const bx = Math.max(46, Math.min(W - 46, parent.x + Math.cos(angle) * offsetDist));
+      const by = Math.max(H * 0.18, Math.min(H * 0.76, parent.y + Math.sin(angle) * offsetDist * 0.75));
+
+      const baby = new JellyCreature({
+        x: bx,
+        y: by,
+        vx: Math.cos(angle) * 95,
+        vy: Math.sin(angle) * 75 - 45,
         tier: 1,
-        scale: this._scaleFactor(),
+        isElder: false,
+        scale: sc,
         awakened: 1,
-        color: friendCol,
-        colorHistory: [friendCol, j.color],
-        ornament: prof.ornament,
-        pattern: prof.pattern,
-        tentacleStyle: prof.tentacle,
-        emotion: 'happy',
-        emotionTimer: 2.6,
-        mergeCooldown: 1.8 // Give player time to clearly see the newly called friend!
+        tapCount: 1,
+        color: childCol,
+        colorHistory: [childCol, parent.color, partnerCol],
+        ornament: parent.ornament !== 'none' ? parent.ornament : prof.ornament,
+        pattern: parent.pattern !== 'dewdrops' ? parent.pattern : prof.pattern,
+        tentacleStyle: parent.tentacleStyle !== 'classic' ? parent.tentacleStyle : prof.tentacle,
+        emotion: 'dizzy',
+        emotionTimer: 1.9,
+        mergeCooldown: 2.2
       });
-      friend.anchorHere(W, H);
-      friend.impulseSquash(-1.8, 0.2);
-      this.jellies.push(friend);
-      this.fluid.addRipple(cx, cy, friendCol, 68);
-      this.spawnSparkleBurst(cx, cy, friendCol, 7);
-      return friend;
+      baby.anchorHere(W, H);
+      baby.impulseSquash(-2.2, 0.25);
+      this.jellies.push(baby);
+      this.splitTotal++;
+
+      this.audio.playSplit();
+      this.fluid.addRadialPulse(parent.x, parent.y, 120, parent.radius * 3.0);
+      this.fluid.addRipple(bx, by, childCol, 85);
+      this.fluid.addDyePlume(bx, by, childCol, 34, Math.cos(angle) * 14, Math.sin(angle) * 14);
+      this.spawnSparkleBurst(bx, by, childCol, 10);
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2;
+        this.spawnDroplet(bx, by, Math.cos(a) * 65, Math.sin(a) * 55 - 20, childCol, 5);
+        this.spawnBubble(bx + Math.cos(a) * 12, by + Math.sin(a) * 12, 4.5 + Math.random() * 4, childCol);
+      }
+      this.nourishGarden(bx, by, childCol, 1.5);
+      return baby;
     }
 
     _runWorldEvent() {
@@ -515,24 +480,14 @@
         }
         this.spawnSparkleBurst(gx, gy - 30, pal, 7);
       } else if (kind === 1) {
-        if (this.jellies.length < 11) {
-          this._spawnBabyFromCanopy(null, 'none', 0);
-          this.audio.playBubble(1.1);
-        } else {
-          this.whale.trigger(W, H);
-          this.audio.playWhaleSong();
-        }
+        this.whale.trigger(W, H);
+        this.audio.playWhaleSong();
       } else {
-        this.reef.tapPulse(2.2);
-        const rx = W * 0.72;
-        const ry = H * 0.45;
-        this.fluid.addRadialPulse(rx, ry, 95, 220);
-        const pal = this.reef.tintTop;
-        for (let i = 0; i < 5; i++) {
-          const a = Math.random() * Math.PI * 2;
-          this.spawnDroplet(rx + Math.cos(a) * 50, ry + Math.sin(a) * 40, Math.cos(a) * 45, -20 + Math.sin(a) * 25, pal, 5.5);
-        }
-        this.spawnSparkleBurst(rx, ry, pal, 10);
+        // Gentle golden sparkle breeze across the sunlit basin
+        const rx = W * 0.45;
+        const ry = H * 0.35;
+        this.fluid.addRadialPulse(rx, ry, 75, 220);
+        this.spawnSparkleBurst(rx, ry, PALETTES[1], 12);
       }
     }
 
@@ -556,296 +511,246 @@
             nearest = b;
           }
 
-          const touchDist = (a.radius + b.radius) * 0.80;
+          const isDraggedPair = (a.draggedBy !== null || b.draggedBy !== null);
+          const touchDist = (a.radius + b.radius) * (isDraggedPair ? 0.92 : 0.78);
           if (dist < touchDist) {
-            // Merge when actively brought together (at least one was touched/awakened/dragged/pushed)
-            const playerInvolved = a.awakened > 0 || b.awakened > 0 || a.draggedBy || b.draggedBy || a.playerTouchedTimer > 0 || b.playerTouchedTimer > 0;
-            const canMerge = playerInvolved && a.mergeCooldown <= 0 && b.mergeCooldown <= 0 && !(a.tier === 5 && b.tier === 5);
+            const playerInvolved = isDraggedPair || a.playerTouchedTimer > 0 || b.playerTouchedTimer > 0;
+            const canCombine = playerInvolved && a.mergeCooldown <= 0 && b.mergeCooldown <= 0;
 
-            if (canMerge) {
-              const relSpeed = Math.hypot(a.vx - b.vx, a.vy - b.vy);
-              const flowMid = this.fluid.sample((a.x + b.x) * 0.5, (a.y + b.y) * 0.5);
-              const flowSpd = Math.hypot(flowMid.vx, flowMid.vy);
-              let collisionType = 'gentle';
-              if (Math.abs(a.tier - b.tier) >= 2) {
-                collisionType = 'bigSwallow';
-              } else if (flowSpd > 95 || Math.abs(a.tilt - b.tilt) > 0.34) {
-                collisionType = 'spin';
-              } else if (relSpeed > 78) {
-                collisionType = 'bounce';
+            if (canCombine) {
+              // Special Case: Dragging/pushing a jelly onto a Giant Elder -> Elder absorbs & blends its FULL color + births 2 hybrid baby jellies!
+              if (a.isElder !== b.isElder) {
+                const elder = a.isElder ? a : b;
+                const visitor = a.isElder ? b : a;
+                const blended = mixColors(elder.color, visitor.color, 0.42);
+                elder.transformOnTap(this.getZoneAt(elder.x, elder.y), sc, blended);
+                elder.setEmotion('surprised', 0.65);
+                setTimeout(() => {
+                  if (this.jellies.indexOf(elder) >= 0 && elder.emotion === 'surprised') {
+                    elder.setEmotion('happy', 2.8);
+                  }
+                }, 480);
+                elder.mergeCooldown = 1.6;
+                visitor.mergeCooldown = 1.6;
+                visitor.vx = (visitor.x - elder.x) * 2.2;
+                visitor.vy = (visitor.y - elder.y) * 2.2 - 50;
+                visitor.setEmotion('happy', 2.4);
+                this.mergeTotal++;
+
+                this.audio.playMerge(5, 'bigSwallow');
+                this.fluid.addRipple(elder.x, elder.y, blended, elder.radius * 2.8);
+                this.spawnSparkleBurst(elder.x, elder.y, blended, 14);
+                // Birth TWO colorful hybrid baby jellies!
+                this.budBabyFromJelly(elder, visitor.color, this.getZoneAt(elder.x, elder.y));
+                this.budBabyFromJelly(visitor, elder.color, this.getZoneAt(visitor.x, visitor.y));
+                this.nourishGarden(elder.x, elder.y, blended, 3.0);
+                return;
               }
 
-              const draggedPtr = a.draggedBy || b.draggedBy;
-              const merged = createMergedJelly(a, b, collisionType, sc);
-              merged.anchorHere(this.width, this.height);
-              if (draggedPtr) {
-                const ptr = this.pointers.get(draggedPtr);
-                if (ptr) {
-                  ptr.grabbedJelly = merged;
-                  merged.draggedBy = draggedPtr;
+              // Two swimming jellies overlapping -> Combinatorial Merge into vivid blended jelly + birth a hybrid baby!
+              if (!a.isElder && !b.isElder && !(a.tier === 5 && b.tier === 5)) {
+                const relSpeed = Math.hypot(a.vx - b.vx, a.vy - b.vy);
+                const flowMid = this.fluid.sample((a.x + b.x) * 0.5, (a.y + b.y) * 0.5);
+                const flowSpd = Math.hypot(flowMid.vx, flowMid.vy);
+                let collisionType = 'gentle';
+                if (Math.abs(a.tier - b.tier) >= 2) collisionType = 'bigSwallow';
+                else if (flowSpd > 95 || Math.abs(a.tilt - b.tilt) > 0.34) collisionType = 'spin';
+                else if (relSpeed > 78) collisionType = 'bounce';
+
+                const draggedPtr = a.draggedBy !== null ? a.draggedBy : b.draggedBy;
+                const colA = { h: a.color.h, s: a.color.s, l: a.color.l };
+                const colB = { h: b.color.h, s: b.color.s, l: b.color.l };
+                const merged = createMergedJelly(a, b, collisionType, sc);
+                merged.anchorHere(this.width, this.height);
+
+                if (draggedPtr !== null) {
+                  const ptr = this.pointers.get(draggedPtr);
+                  if (ptr) {
+                    ptr.grabbedJelly = merged;
+                    merged.draggedBy = draggedPtr;
+                    merged.dragTargetX = ptr.x;
+                    merged.dragTargetY = ptr.y;
+                  }
                 }
+
+                list.splice(j, 1);
+                list.splice(i, 1, merged);
+                this.mergeTotal++;
+
+                setTimeout(() => {
+                  if (this.jellies.indexOf(merged) >= 0 && merged.emotion === 'surprised') {
+                    merged.setEmotion('happy', 2.8);
+                    this.audio.playEmotion('happy');
+                  }
+                }, 480);
+
+                this.audio.playMerge(merged.tier, collisionType);
+                this.fluid.addRadialPulse(merged.x, merged.y, 130 + merged.tier * 25, merged.radius * 3.5);
+                this.fluid.addRipple(merged.x, merged.y, merged.color, merged.radius * 3.4);
+                this.fluid.addDyePlume(merged.x, merged.y, merged.color, merged.radius * 1.1, 0, 8);
+
+                // Also pop out a cute hybrid baby jelly of the blended colors so overlapping NEVER feels like you "lost" jellies!
+                this.budBabyFromJelly(merged, mixColors(colA, colB, 0.3), this.getZoneAt(merged.x, merged.y));
+
+                const dropCount = 5 + merged.tier * 2;
+                for (let d = 0; d < dropCount; d++) {
+                  const ang = (d / dropCount) * Math.PI * 2 + Math.random() * 0.5;
+                  const spd = 45 + Math.random() * 75;
+                  const dc = merged.colorHistory[d % merged.colorHistory.length];
+                  this.spawnDroplet(merged.x, merged.y, Math.cos(ang) * spd, Math.sin(ang) * spd - 20, dc, 5 + Math.random() * 3.5);
+                }
+                this.spawnSparkleBurst(merged.x, merged.y, merged.color, 12 + merged.tier * 2);
+                this.nourishGarden(merged.x, merged.y, merged.color, 2.2 + merged.tier * 0.7);
+
+                if (merged.tier >= 3) {
+                  for (let f = 0; f < this.fish.length; f++) {
+                    this.fish[f].mood = 'celebrate';
+                    this.fish[f].moodTimer = 4.5;
+                    this.fish[f].celebrateTarget = merged;
+                  }
+                  for (let bn = 0; bn < this.bunnies.length; bn++) {
+                    this.bunnies[bn].emotion = 'happy';
+                    this.bunnies[bn].emotionTimer = 3.2;
+                    this.bunnies[bn].hop = 1;
+                  }
+                }
+                return;
               }
+            }
 
-              list.splice(j, 1);
-              list.splice(i, 1, merged);
-              this.mergeTotal++;
-
-              setTimeout(() => {
-                if (this.jellies.indexOf(merged) >= 0 && merged.emotion === 'surprised') {
-                  merged.setEmotion('happy', 2.8);
-                  this.audio.playEmotion('happy');
-                }
-              }, 500);
-
-              this.audio.playMerge(merged.tier, collisionType);
-              this.fluid.addRadialPulse(merged.x, merged.y, 125 + merged.tier * 25, merged.radius * 3.5);
-              this.fluid.addRipple(merged.x, merged.y, merged.color, merged.radius * 3.4);
-              this.fluid.addDyePlume(merged.x, merged.y, merged.color, merged.radius * 1.0, 0, 8);
-
-              const dropCount = 5 + merged.tier * 2;
-              for (let d = 0; d < dropCount; d++) {
-                const ang = (d / dropCount) * Math.PI * 2 + Math.random() * 0.5;
-                const spd = 45 + Math.random() * 75;
-                const dc = merged.colorHistory[d % merged.colorHistory.length];
-                this.spawnDroplet(merged.x, merged.y, Math.cos(ang) * spd, Math.sin(ang) * spd - 20, dc, 5 + Math.random() * 3.5);
-              }
-              this.spawnSparkleBurst(merged.x, merged.y, merged.color, 10 + merged.tier * 3);
-              this.nourishGarden(merged.x, merged.y, merged.color, 2.0 + merged.tier * 0.8);
-
-              if (merged.tier >= 3) {
-                for (let f = 0; f < this.fish.length; f++) {
-                  this.fish[f].mood = 'celebrate';
-                  this.fish[f].moodTimer = 4.5;
-                  this.fish[f].celebrateTarget = merged;
-                }
-                for (let bn = 0; bn < this.bunnies.length; bn++) {
-                  this.bunnies[bn].emotion = 'happy';
-                  this.bunnies[bn].emotionTimer = 3.2;
-                  this.bunnies[bn].hop = 1;
-                }
-              }
-              return;
-            } else if (dist > 0.5) {
+            // Soft elastic bounce apart when not combining
+            if (dist > 0.5 && !(a.isElder && b.isElder)) {
               const nx = dx / dist;
               const ny = dy / dist;
               const overlap = touchDist - dist;
-              const push = overlap * 0.45;
-              a.x -= nx * push;
-              a.y -= ny * push;
-              b.x += nx * push;
-              b.y += ny * push;
-              const bounce = 55;
-              a.vx -= nx * bounce * dt * 8;
-              a.vy -= ny * bounce * dt * 8;
-              b.vx += nx * bounce * dt * 8;
-              b.vy += ny * bounce * dt * 8;
-              if (a.tier === 5 && b.tier === 5 && a.emotion !== 'happy') {
-                a.setEmotion('happy', 2.4);
-                b.setEmotion('happy', 2.4);
-                this.audio.playBloomChord();
-                this.spawnSparkleBurst((a.x + b.x) * 0.5, (a.y + b.y) * 0.5, a.color, 10);
-              }
+              const push = overlap * 0.42;
+              if (!a.isElder) { a.x -= nx * push; a.y -= ny * push; }
+              if (!b.isElder) { b.x += nx * push; b.y += ny * push; }
+              const bounce = 48;
+              if (!a.isElder) { a.vx -= nx * bounce * dt * 7; a.vy -= ny * bounce * dt * 7; }
+              if (!b.isElder) { b.vx += nx * bounce * dt * 7; b.vy += ny * bounce * dt * 7; }
             }
           }
         }
 
-        if (nearest && !a.draggedBy) {
+        if (nearest && a.draggedBy === null) {
           const d = Math.hypot(nearest.x - a.x, nearest.y - a.y) || 1;
           a.lookX += ((nearest.x - a.x) / d - a.lookX) * Math.min(1, dt * 6);
           a.lookY += ((nearest.y - a.y) / d - a.lookY) * Math.min(1, dt * 6);
-          if (d < (a.radius + nearest.radius) * 1.45 && a.emotion === 'calm' && a.mergeCooldown <= 0) {
-            a.emotion = 'curious';
-            a.emotionTimer = 0.45;
-          }
-        } else if (!a.draggedBy) {
+        } else if (a.draggedBy === null) {
           a.lookX *= Math.exp(-3 * dt);
           a.lookY *= Math.exp(-3 * dt);
         }
       }
     }
 
-    splitJelly(j, zoneKey) {
-      if (j.tier < 2 || this.jellies.length >= 18) return false;
-      const idx = this.jellies.indexOf(j);
-      if (idx < 0) return false;
-
-      const sc = this._scaleFactor();
-      const childTier = Math.max(1, j.tier - 1);
-      const sepAngle = (Math.random() - 0.5) * 0.7;
-      const dx = Math.cos(sepAngle);
-      const dy = Math.sin(sepAngle);
-
-      const prof = ZONE_PROFILES[zoneKey] || ZONE_PROFILES.sun;
-      // Sibling 1 keeps vivid mixed hue; Sibling 2 blends toward the tapped zone hue!
-      const c1 = { h: (j.color.h - 14 + 360) % 360, s: Math.min(88, j.color.s + 6), l: Math.min(84, j.color.l + 1) };
-      const c2 = mixColors(j.color, prof.color, 0.42);
-      const hist1 = [c1].concat(j.colorHistory.slice(0, 4));
-      const hist2 = [c2].concat(j.colorHistory.slice(0, 4));
-
-      const left = new JellyCreature({
-        x: j.x - dx * (j.radius * 0.72 + 10),
-        y: j.y - dy * (j.radius * 0.65) - 6,
-        vx: j.vx - dx * 135,
-        vy: j.vy - dy * 105 - 55,
-        tier: childTier,
-        scale: sc,
-        awakened: Math.max(1, j.awakened),
-        color: c1,
-        colorHistory: hist1,
-        ornament: j.ornament !== 'none' ? j.ornament : prof.ornament,
-        pattern: j.pattern,
-        tentacleStyle: j.tentacleStyle !== 'classic' ? j.tentacleStyle : prof.tentacle,
-        mergeCount: Math.max(0, j.mergeCount - 1),
-        emotion: 'dizzy',
-        emotionTimer: 1.85,
-        mergeCooldown: 2.2
-      });
-
-      const right = new JellyCreature({
-        x: j.x + dx * (j.radius * 0.72 + 10),
-        y: j.y + dy * (j.radius * 0.65) - 6,
-        vx: j.vx + dx * 135,
-        vy: j.vy + dy * 105 - 55,
-        tier: childTier,
-        scale: sc,
-        awakened: Math.max(1, j.awakened),
-        color: c2,
-        colorHistory: hist2,
-        ornament: prof.ornament,
-        pattern: prof.pattern,
-        tentacleStyle: prof.tentacle,
-        mergeCount: Math.max(0, j.mergeCount - 1),
-        emotion: 'dizzy',
-        emotionTimer: 1.85,
-        mergeCooldown: 2.2
-      });
-
-      left.anchorHere(this.width, this.height);
-      right.anchorHere(this.width, this.height);
-      left.impulseSquash(-2.3, 0.25);
-      right.impulseSquash(-2.3, 0.25);
-
-      this.jellies.splice(idx, 1, left, right);
-      this.splitTotal++;
-
-      this.audio.playSplit();
-      this.fluid.addRadialPulse(j.x, j.y, 135, j.radius * 3.2);
-      this.fluid.addRipple(j.x, j.y, c2, j.radius * 2.8);
-      this.fluid.addDyePlume(j.x, j.y, c1, j.radius * 0.95, -10, 6);
-      this.fluid.addDyePlume(j.x, j.y, c2, j.radius * 0.95, 10, 6);
-
-      for (let i = 0; i < 6; i++) {
-        const a = (i / 6) * Math.PI * 2 + Math.random() * 0.5;
-        this.spawnDroplet(j.x, j.y, Math.cos(a) * 85, Math.sin(a) * 70 - 25, i % 2 === 0 ? c1 : c2, 5 + Math.random() * 2.5);
-        this.spawnBubble(j.x + Math.cos(a) * 14, j.y + Math.sin(a) * 14, 4.5 + Math.random() * 5, i % 2 === 0 ? c1 : c2);
-      }
-      this.spawnSparkleBurst(j.x, j.y, c2, 10);
-      this.nourishGarden(j.x, j.y, c2, 1.4);
-      return true;
-    }
-
+    // Generous hitbox covering BOTH the jelly bell dome AND its hanging ribbon tentacles!
     _hitTestJelly(x, y) {
       let best = null;
-      let bestDist = Infinity;
+      let bestScore = Infinity;
       for (let i = this.jellies.length - 1; i >= 0; i--) {
         const j = this.jellies[i];
-        const d = Math.hypot(x - j.x, y - j.y);
-        if (d <= j.radius * 1.42 + 8 && d < bestDist) {
-          best = j;
-          bestDist = d;
+        // Bell circle hit
+        const dBell = Math.hypot(x - j.x, y - j.y);
+        const bellR = j.radius * 1.38 + 14;
+        // Tentacle region below bell
+        const dx = Math.abs(x - j.x);
+        const dy = y - j.y;
+        const inTentacles = dx <= j.radius * 1.05 + 10 && dy >= 0 && dy <= j.radius * 2.15;
+
+        if (dBell <= bellR || inTentacles) {
+          // Prefer swimming front jellies slightly over back Elders when overlapping
+          const score = dBell + (j.isElder ? 35 : 0);
+          if (score < bestScore) {
+            best = j;
+            bestScore = score;
+          }
         }
       }
       return best;
     }
 
-    _onTap(x, y, grabbedJelly) {
+    // Executed on EVERY tap OR long-press on a JellyCreature — GUARANTEED unmistakable color shift + expressive reaction + split/bud growth!
+    _activateJelly(j, x, y, isLongPress) {
+      const zoneKey = this.getZoneAt(j.x, j.y);
+      const sc = this._scaleFactor();
+
+      this._recordZoneAction(zoneKey, j.x, j.y);
+
+      // 1. GUARANTEED bold full-body color change that persists permanently!
+      const oldColor = j.transformOnTap(zoneKey, sc);
+      this.awakenTotal++;
+      j.playerTouchedTimer = 2.8;
+      j.chargeProgress = 0;
+
+      // Gentle bounce (stays near where player tapped so repeated taps hit the SAME jelly easily!)
+      if (!j.isElder) {
+        j.vx += (Math.random() - 0.5) * 45;
+        j.vy -= 68;
+        j.anchorHere(this.width, this.height);
+      }
+      j.impulseSquash(3.0, 0.26);
+
+      // 2. Clear emotional reaction: Surprised ('O') -> Laughing Happy ('^ ◡ ^') -> Permanent Sparkling Smile ('touchedHappy')!
+      j.setEmotion('surprised', 0.52);
+      this.audio.playJellyBoing(j.tier, 0.92);
+      setTimeout(() => {
+        if (this.jellies.indexOf(j) >= 0 && j.emotion === 'surprised') {
+          j.setEmotion('happy', 2.2);
+          this.audio.playEmotion('happy');
+        }
+      }, 420);
+
+      // Luminous splash, watercolor dye plume, droplets & sparkles
+      this.fluid.addRipple(j.x, j.y, j.color, j.radius * 2.8);
+      this.fluid.addDyePlume(j.x, j.y, j.color, j.radius * 1.05, 0, 5);
+      this.spawnSparkleBurst(j.x, j.y, j.color, 12);
+      for (let k = 0; k < 5; k++) {
+        const a = (k / 5) * Math.PI * 2;
+        this.spawnDroplet(j.x, j.y, Math.cos(a) * 65, Math.sin(a) * 50 - 20, j.color, 5 + Math.random() * 2.5);
+        this.spawnBubble(j.x + (Math.random() - 0.5) * j.radius, j.y, 4.5 + Math.random() * 4.5, j.color);
+      }
+      this.nourishGarden(j.x, j.y, j.color, 1.8);
+
+      // 3. Repeated taps (Tap 2, Tap 4, Tap 6... OR Tap 3, 5, 7) OR Long-Press -> SPLITS / BUDS hybrid baby jellies so total jelly count visibly increases!
+      if (isLongPress) {
+        // Long-press bursts out TWO hybrid color-mixed baby jellies!
+        this.budBabyFromJelly(j, oldColor, zoneKey);
+        this.budBabyFromJelly(j, ZONE_PROFILES[zoneKey].color, zoneKey);
+      } else if (j.tapCount >= 2 && j.tapCount % 2 === 0) {
+        // Every 2nd tap (2nd, 4th, 6th...) buds a brand-new hybrid baby jelly combining oldColor + newColor!
+        this.budBabyFromJelly(j, oldColor, zoneKey);
+      }
+    }
+
+    _onTap(x, y, grabbedJelly, isLongPress) {
       const zoneKey = this.getZoneAt(x, y);
       const prof = ZONE_PROFILES[zoneKey];
       const sc = this._scaleFactor();
 
-      // Record zone & order on EVERY tap so location & sequence visibly transform the sea & cast!
-      this._recordZoneAction(zoneKey, x, y, 'tap');
-
-      // 1. Tapped a Jelly Creature -> IMMEDIATE, UNMISTAKABLE, PERMANENT CHANGE!
+      // 1. Tapped or long-pressed ANY JellyCreature (including the 3 Giant Elders!)
       if (grabbedJelly && this.jellies.indexOf(grabbedJelly) >= 0) {
-        const j = grabbedJelly;
-        j.lastTapTime = performance.now();
-        j.pokeCount++;
-        j.pokeResetTimer = 3.5;
-        j.playerTouchedTimer = 2.6;
-
-        // Case A: Untouched jelly -> Awakens, shifts color boldly, glows with halo & orbiting stars, grows to Tier 2, AND calls a new friend!
-        if (j.awakened === 0) {
-          j.awakenWithZone(zoneKey, sc);
-          this.awakenTotal++;
-          j.vy -= 115;
-          j.vx += (Math.random() - 0.5) * 60;
-          j.anchorHere(this.width, this.height);
-          j.impulseSquash(2.8, 0.25);
-          j.setEmotion('surprised', 0.65);
-          setTimeout(() => {
-            if (this.jellies.indexOf(j) >= 0 && j.emotion === 'surprised') {
-              j.setEmotion('happy', 2.6);
-            }
-          }, 480);
-
-          this.audio.playMerge(j.tier, 'gentle');
-          this.fluid.addRipple(j.x, j.y, j.color, j.radius * 3.0);
-          this.fluid.addDyePlume(j.x, j.y, j.color, j.radius * 1.1, 0, 5);
-          this.spawnSparkleBurst(j.x, j.y, j.color, 12);
-          for (let k = 0; k < 5; k++) {
-            const a = (k / 5) * Math.PI * 2;
-            this.spawnDroplet(j.x, j.y, Math.cos(a) * 65, Math.sin(a) * 50 - 25, j.color, 5 + Math.random() * 2.5);
-            this.spawnBubble(j.x + (Math.random() - 0.5) * j.radius, j.y, 4.5 + Math.random() * 5, j.color);
-          }
-          // Call a brand-new glowing baby jelly friend right nearby (+1 count!)
-          this._callCompanionNear(j, zoneKey);
-          this.nourishGarden(j.x, j.y, j.color, 2.0);
-          return;
-        }
-
-        // Case B: Already awakened Tier 2+ jelly -> SINGLE TAP splits cleanly into 2 glowing jellies (+1 count, dizzy eyes, blended colors)!
-        if (j.tier >= 2 && this.jellies.length < 18) {
-          if (this.splitJelly(j, zoneKey)) return;
-        }
-
-        // Case C: Awakened Tier 1 jelly -> Shifts color vibrantly, grows to Tier 2, gains new ornament! (And pouts adorably if poked 3x)
-        j.awakenWithZone(zoneKey, sc);
-        this.awakenTotal++;
-        j.vx += (j.x - x) * 1.6 + (Math.random() - 0.5) * 55;
-        j.vy -= 130;
-        j.anchorHere(this.width, this.height);
-        j.impulseSquash(2.6, 0.24);
-        this.audio.playJellyBoing(j.tier, 0.92);
-        this.fluid.addRipple(j.x, j.y, j.color, j.radius * 2.6);
-        this.fluid.addDyePlume(j.x, j.y, j.color, j.radius * 0.95, 0, 5);
-
-        if (j.pokeCount >= 3) {
-          j.setEmotion('pouty', 2.4);
-          j.pokeCount = 0;
-          this.audio.playEmotion('pouty');
-          this.spawnBubble(j.x + j.radius * 0.4, j.y - j.radius * 0.4, 9.5, j.color);
-        } else {
-          j.setEmotion('happy', 2.2);
-          this.audio.playEmotion('happy');
-        }
-        this.spawnSparkleBurst(j.x, j.y, j.color, 9);
-        for (let k = 0; k < 4; k++) {
-          const a = Math.random() * Math.PI * 2;
-          this.spawnDroplet(j.x, j.y, Math.cos(a) * 60, Math.sin(a) * 50 - 20, j.color, 4.5 + Math.random() * 2.5);
-        }
-        this.nourishGarden(j.x, j.y, j.color, 1.5);
+        this._activateJelly(grabbedJelly, x, y, isLongPress);
         return;
       }
 
-      // 2. Tapped a Sea-Bunny or Sea-Sprite!
+      // Check once more at release point in case finger landed right on a jelly
+      const hitAtRelease = this._hitTestJelly(x, y);
+      if (hitAtRelease) {
+        this._activateJelly(hitAtRelease, x, y, isLongPress);
+        return;
+      }
+
+      this._recordZoneAction(zoneKey, x, y);
+
+      // 2. Tapped a Sea-Bunny!
       for (let i = 0; i < this.bunnies.length; i++) {
         const b = this.bunnies[i];
         if (Math.hypot(x - b.x, y - b.y) < 38) {
           b.emotion = Math.random() < 0.35 ? 'shy' : 'happy';
           b.emotionTimer = 2.4;
           b.hop = 1;
-          b.earColor = mixColors(b.earColor, prof.color, 0.4);
+          b.earColor = mixColors(b.earColor, prof.color, 0.45);
           this.audio.playEmotion(b.emotion);
           this.spawnSparkleBurst(b.x, b.y - 12, prof.color, 8);
           this.spawnBubble(b.x, b.y - 16, 6.5, prof.color);
@@ -853,13 +758,13 @@
         }
       }
 
-      // 3. Tapped a Ribbon Fish -> shy peek + spawns shimmering bubbles
+      // 3. Tapped a Ribbon Fish!
       for (let i = 0; i < this.fish.length; i++) {
         const f = this.fish[i];
         if (Math.hypot(x - f.x, y - f.y) < 30) {
           f.mood = 'shy';
           f.moodTimer = 2.6;
-          f.color = mixColors(f.color, prof.color, 0.35);
+          f.color = mixColors(f.color, prof.color, 0.4);
           let nearFl = this.flora[0];
           let bestD = Infinity;
           for (let k = 0; k < this.flora.length; k++) {
@@ -875,21 +780,18 @@
         }
       }
 
-      // 4. Tapped Flora (Seaweed / Coral) -> blooms & spawns a colorful baby jelly pearl!
+      // 4. Tapped Flora (Seaweed / Coral) -> blooms & pops out a colorful baby jelly!
       for (let i = 0; i < this.flora.length; i++) {
         const fl = this.flora[i];
         const fx = fl.nx * this.width;
         const fy = fl.ny * this.height;
         const fh = fl.baseHeight * this.height * fl.growth;
-        if (Math.abs(x - fx) < 46 && y <= fy + 18 && y >= fy - fh - 22) {
+        if (Math.abs(x - fx) < 48 && y <= fy + 18 && y >= fy - fh - 22) {
           fl.poke((x < fx ? 1 : -1) * 2.8, this);
-          const col = mixColors({ h: fl.hue, s: fl.sat + 18, l: fl.light + 4 }, prof.color, 0.4);
+          const col = mixColors({ h: fl.hue, s: fl.sat + 24, l: 72 }, prof.color, 0.5);
           this.spawnSparkleBurst(x, y, col, 8);
-          for (let k = 0; k < 4; k++) {
-            this.spawnBubble(x + (Math.random() - 0.5) * 24, y - k * 8, 4.5 + Math.random() * 5, col);
-          }
           this.spawnDroplet(x, y, (Math.random() - 0.5) * 45, -60, col, 5.5);
-          if (this.jellies.length < 16) {
+          if (this.jellies.length < MAX_JELLIES) {
             const baby = new JellyCreature({
               x: fx,
               y: Math.max(this.height * 0.22, fy - fh * 0.8),
@@ -898,6 +800,7 @@
               tier: 1,
               scale: sc,
               awakened: 1,
+              tapCount: 1,
               color: col,
               ornament: prof.ornament,
               pattern: prof.pattern,
@@ -907,39 +810,18 @@
             });
             baby.anchorHere(this.width, this.height);
             this.jellies.push(baby);
+            this.splitTotal++;
           }
           return;
         }
       }
 
-      // 5. Tapped the Giant Right-Side Elder Jelly Reef Mound -> pulses, tints & buds a new glowing jelly!
-      const reefX = this.width * 0.72;
-      const reefY = this.height * 0.48;
-      if (Math.hypot((x - reefX) / 1.15, y - reefY) < Math.min(this.width, this.height) * 0.21) {
-        this.reef.tapPulse(3.4);
-        this.audio.playJellyBoing(5, 0.92);
-        this.fluid.addRadialPulse(x, y, 135, 220);
-        this.fluid.addRipple(x, y, prof.color, 145);
-        for (let k = 0; k < 6; k++) {
-          const a = (k / 6) * Math.PI * 2;
-          this.spawnDroplet(x, y, Math.cos(a) * 65, Math.sin(a) * 45 - 30, prof.color, 5.5);
-          this.spawnBubble(x + Math.cos(a) * 24, y + Math.sin(a) * 18, 5 + Math.random() * 6, this.reef.tintLeft);
-        }
-        this.spawnSparkleBurst(x, y, prof.color, 12);
-        if (this.jellies.length < 16) {
-          this._spawnBabyFromCanopy(prof.color, prof.ornament, 1);
-        }
-        this.nourishGarden(x, y, prof.color, 2.0);
-        return;
-      }
-
-      // 6. Tapped Open Water -> Buoyant bubble burst, glowing watercolor plume, AND summons a tiny glowing jelly when room!
+      // 5. Tapped Open Water -> Buoyant bubble burst, glowing dye stain, AND summons a radiant baby jelly!
       this.audio.playBubble(0.95 + Math.random() * 0.3);
       this.fluid.addRipple(x, y, prof.color, 96);
       this.fluid.addRadialPulse(x, y, 80, 140);
-      this.fluid.addDyePlume(x, y, prof.color, 34, 0, 4);
-      const count = 5 + Math.floor(Math.random() * 3);
-      for (let i = 0; i < count; i++) {
+      this.fluid.addDyePlume(x, y, prof.color, 36, 0, 4);
+      for (let i = 0; i < 5; i++) {
         this.spawnBubble(x + (Math.random() - 0.5) * 30, y + (Math.random() - 0.5) * 18, 4.5 + Math.random() * 7.5, prof.color);
       }
       for (let i = 0; i < 3; i++) {
@@ -947,30 +829,16 @@
       }
       this.spawnSparkleBurst(x, y, prof.color, 7);
 
-      // Awaken any nearby untouched jelly gently OR birth a tiny radiant jelly right in the tapped zone!
-      let wokeNearby = false;
-      for (let i = 0; i < this.jellies.length; i++) {
-        const jl = this.jellies[i];
-        if (Math.hypot(jl.x - x, jl.y - y) < jl.radius + 78) {
-          jl.awakenWithZone(zoneKey, sc);
-          jl.playerTouchedTimer = 2.4;
-          jl.vx += (jl.x - x) * 1.1;
-          jl.vy -= 65;
-          jl.anchorHere(this.width, this.height);
-          jl.setEmotion('happy', 2.2);
-          wokeNearby = true;
-          this.awakenTotal++;
-        }
-      }
-      if (!wokeNearby && this.jellies.length < 16) {
+      if (this.jellies.length < MAX_JELLIES) {
         const newborn = new JellyCreature({
-          x: x,
+          x: Math.max(46, Math.min(this.width - 46, x)),
           y: Math.max(this.height * 0.18, Math.min(this.height * 0.78, y)),
           vx: (Math.random() - 0.5) * 30,
-          vy: -48,
+          vy: -42,
           tier: 1,
           scale: sc,
           awakened: 1,
+          tapCount: 1,
           color: prof.color,
           ornament: prof.ornament,
           pattern: prof.pattern,
@@ -1004,9 +872,11 @@
         }
         const pos = getPos(e);
         const hitJelly = this._hitTestJelly(pos.x, pos.y);
-        if (hitJelly && !hitJelly.draggedBy) {
+        if (hitJelly && hitJelly.draggedBy === null) {
           hitJelly.draggedBy = e.pointerId;
-          hitJelly.impulseSquash(1.2, 0.12);
+          hitJelly.dragTargetX = pos.x;
+          hitJelly.dragTargetY = pos.y;
+          hitJelly.impulseSquash(1.4, 0.14);
         }
         this.pointers.set(e.pointerId, {
           id: e.pointerId,
@@ -1015,8 +885,6 @@
           startZone: this.getZoneAt(pos.x, pos.y),
           x: pos.x,
           y: pos.y,
-          prevX: pos.x,
-          prevY: pos.y,
           vx: 0,
           vy: 0,
           movedDist: 0,
@@ -1024,6 +892,7 @@
           angleAccum: 0,
           prevAngle: null,
           grabbedJelly: hitJelly && hitJelly.draggedBy === e.pointerId ? hitJelly : null,
+          longPressFired: false,
           startTime: performance.now()
         });
       }, { passive: false });
@@ -1038,8 +907,6 @@
         const step = Math.hypot(dx, dy);
         if (step < 1) return;
 
-        ptr.prevX = ptr.x;
-        ptr.prevY = ptr.y;
         ptr.x = pos.x;
         ptr.y = pos.y;
         ptr.vx = dx * 28;
@@ -1061,32 +928,27 @@
 
         if (ptr.grabbedJelly && this.jellies.indexOf(ptr.grabbedJelly) >= 0) {
           const j = ptr.grabbedJelly;
-          if (ptr.movedDist > 12) {
+          if (ptr.movedDist > 14) {
+            j.chargeProgress = 0;
+            // Directly carry the jelly smoothly right under the cursor so overlapping another jelly works EVERY TIME!
+            j.dragTargetX = pos.x;
+            j.dragTargetY = pos.y;
+            j.playerTouchedTimer = 3.2;
             if (j.awakened === 0) {
-              j.awakenWithZone(curZone, sc);
+              j.transformOnTap(curZone, sc);
               this.awakenTotal++;
             }
-            const tx = pos.x - j.x;
-            const ty = pos.y - j.y;
-            j.vx += tx * 0.55;
-            j.vy += ty * 0.55;
-            j.stretchX = Math.max(-45, Math.min(45, tx * 0.55));
-            j.stretchY = Math.max(-45, Math.min(45, ty * 0.55));
-            j.lookX = Math.max(-1, Math.min(1, tx / 40));
-            j.lookY = Math.max(-1, Math.min(1, ty / 40));
-            j.playerTouchedTimer = 3.0;
-            j.anchorHere(this.width, this.height);
-            if (Math.hypot(tx, ty) > 26 && j.emotion !== 'surprised') {
+            if (j.emotion !== 'surprised') {
               j.setEmotion('surprised', 0.8);
             }
-            this.fluid.addForce(j.x, j.y, dx * 5.5, dy * 5.5, j.radius * 2.5);
+            this.fluid.addForce(j.x, j.y, dx * 6, dy * 6, j.radius * 2.5);
             this.fluid.addWaveRibbonPoint(e.pointerId, pos.x, pos.y, dx * 8, dy * 8, j.color);
             if (Math.random() < 0.35) {
-              this.spawnDroplet(j.x, j.y, -dx * 1.8, -dy * 1.8, j.color, 4.2);
+              this.spawnDroplet(j.x, j.y, -dx * 1.6, -dy * 1.6, j.color, 4.4);
             }
           }
         } else if (ptr.movedDist > 6) {
-          // Open-water sweeping drag -> strong visible wave, sweeps & awakens jellies along path, tints sea & seabed!
+          // Open-water sweeping drag -> strong wave, sweeps & permanently color-shifts/awakens jellies along path!
           const fx = Math.max(-340, Math.min(340, dx * 14));
           const fy = Math.max(-340, Math.min(340, dy * 14));
           this.fluid.addForce(pos.x, pos.y, fx, fy, Math.min(this.width, this.height) * 0.20);
@@ -1096,33 +958,38 @@
           this.fluid.addWaveRibbonPoint(e.pointerId, pos.x, pos.y, fx, fy, prof.color);
           this.dragFlowEnergy = Math.min(1, this.dragFlowEnergy + step * 0.014);
 
-          // Directly sweep, relocate, and permanently awaken every jelly near the drag path!
           const sweepRadius = Math.min(this.width, this.height) * 0.14;
           for (let i = 0; i < this.jellies.length; i++) {
             const j = this.jellies[i];
             const dist = Math.hypot(j.x - pos.x, j.y - pos.y);
             if (dist < j.radius + sweepRadius) {
               const pull = 1 - dist / (j.radius + sweepRadius);
-              // Strongly carry jelly along the drag stroke + gently pull toward the stroke line so swept jellies meet & merge!
-              j.vx += dx * (6.2 * pull) + (pos.x - j.x) * 0.45 * pull;
-              j.vy += dy * (6.2 * pull) + (pos.y - j.y) * 0.45 * pull;
+              if (!j.isElder) {
+                j.vx += dx * (6.2 * pull) + (pos.x - j.x) * 0.45 * pull;
+                j.vy += dy * (6.2 * pull) + (pos.y - j.y) * 0.45 * pull;
+                j.anchorHere(this.width, this.height);
+              }
               j.playerTouchedTimer = 3.6;
-              j.anchorHere(this.width, this.height);
 
               if (!ptr.sweptIds.has(j.id)) {
                 ptr.sweptIds.add(j.id);
-                j.awakenWithZone(curZone, sc, prof.color);
+                j.transformOnTap(curZone, sc);
                 this.awakenTotal++;
-                j.impulseSquash(2.0, 0.22);
-                j.setEmotion('surprised', 1.2);
-                this.audio.playJellyBoing(j.tier, 0.65);
-                this.spawnSparkleBurst(j.x, j.y, j.color, 7);
+                j.impulseSquash(2.2, 0.22);
+                j.setEmotion('surprised', 0.9);
+                setTimeout(() => {
+                  if (this.jellies.indexOf(j) >= 0 && j.emotion === 'surprised') {
+                    j.setEmotion('happy', 2.2);
+                  }
+                }, 480);
+                this.audio.playJellyBoing(j.tier, 0.7);
+                this.spawnSparkleBurst(j.x, j.y, j.color, 8);
                 this.spawnDroplet(j.x, j.y, dx * 2, dy * 2, j.color, 5);
               }
             }
           }
 
-          if (Math.random() < 0.34) {
+          if (Math.random() < 0.32) {
             this.spawnBubble(pos.x + (Math.random() - 0.5) * 18, pos.y + (Math.random() - 0.5) * 18, 3 + Math.random() * 4.5, prof.color);
           }
           if (Math.random() < 0.28) {
@@ -1140,20 +1007,23 @@
         const j = ptr.grabbedJelly;
         if (j) {
           j.draggedBy = null;
+          j.chargeProgress = 0;
         }
         this.fluid.closeWaveRibbon(e.pointerId);
 
         const elapsed = performance.now() - ptr.startTime;
-        if (ptr.movedDist < 16 && elapsed < 440) {
-          this._onTap(ptr.x, ptr.y, j);
+        // NO arbitrary 440ms cutoff! Short tap OR stationary long-press ALWAYS activates cleanly!
+        if (ptr.movedDist < 22) {
+          if (!ptr.longPressFired) {
+            this._onTap(ptr.x, ptr.y, j, elapsed >= 450);
+          }
         } else {
-          // Meaningful sweeping drag completed! Record startZone -> endZone order branch for lasting sea & cast changes!
+          // Completed a genuine drag!
           const endZone = this.getZoneAt(ptr.x, ptr.y);
           const endProf = ZONE_PROFILES[endZone];
-          this._recordZoneAction(ptr.startZone, ptr.startX, ptr.startY, 'dragStart');
-          this._recordZoneAction(endZone, ptr.x, ptr.y, 'dragEnd');
+          this._recordZoneAction(ptr.startZone, ptr.startX, ptr.startY);
+          this._recordZoneAction(endZone, ptr.x, ptr.y);
 
-          // Leave a lasting watercolor bloom + droplets at the drag destination!
           this.fluid.addDyePlume(ptr.x, ptr.y, endProf.color, 44, ptr.vx * 0.1, ptr.vy * 0.1);
           this.fluid.addRipple(ptr.x, ptr.y, endProf.color, 115);
           this.spawnSparkleBurst(ptr.x, ptr.y, endProf.color, 10);
@@ -1164,29 +1034,31 @@
           this.nourishGarden(ptr.x, ptr.y, endProf.color, 2.2);
 
           if (j && this.jellies.indexOf(j) >= 0) {
-            j.vx = Math.max(-300, Math.min(300, j.vx + ptr.vx * 0.5));
-            j.vy = Math.max(-300, Math.min(300, j.vy + ptr.vy * 0.5));
+            if (!j.isElder) {
+              j.vx = Math.max(-260, Math.min(260, ptr.vx * 0.35));
+              j.vy = Math.max(-260, Math.min(260, ptr.vy * 0.35));
+              j.anchorHere(this.width, this.height);
+            }
             j.playerTouchedTimer = 3.4;
-            j.anchorHere(this.width, this.height);
             j.impulseSquash(-2.0, 0.22);
-            j.setEmotion('happy', 2.0);
+            j.setEmotion('happy', 2.2);
             this.audio.playJellyBoing(j.tier, 0.8);
           } else if (ptr.movedDist > 120) {
-            // Long sweeping open-water drag across screen: summons a radiant jelly or triggers whale in upper ocean!
             if (ptr.y < this.height * 0.35 && !this.whale.active) {
               this.whale.trigger(this.width, this.height);
               this.audio.playWhaleSong();
             }
-            if (this.jellies.length < 17) {
-              const mixCol = mixColors(ZONE_PROFILES[ptr.startZone].color, endProf.color, 0.45);
+            if (this.jellies.length < MAX_JELLIES) {
+              const mixCol = mixColors(ZONE_PROFILES[ptr.startZone].color, endProf.color, 0.5);
               const waveJelly = new JellyCreature({
                 x: Math.max(54, Math.min(this.width - 54, ptr.x)),
                 y: Math.max(this.height * 0.20, Math.min(this.height * 0.76, ptr.y)),
-                vx: Math.max(-120, Math.min(120, ptr.vx * 0.25)),
+                vx: Math.max(-100, Math.min(100, ptr.vx * 0.2)),
                 vy: -35,
                 tier: 1,
                 scale: this._scaleFactor(),
                 awakened: 1,
+                tapCount: 1,
                 color: mixCol,
                 colorHistory: [mixCol, ZONE_PROFILES[ptr.startZone].color, endProf.color],
                 ornament: endProf.ornament,
@@ -1225,11 +1097,26 @@
       this.time += dt;
       this.frameCount++;
 
+      // Handle stationary long-press live charge & pop!
+      const now = performance.now();
+      this.pointers.forEach((ptr) => {
+        if (!ptr.longPressFired && ptr.movedDist < 22 && ptr.grabbedJelly && this.jellies.indexOf(ptr.grabbedJelly) >= 0) {
+          const heldMs = now - ptr.startTime;
+          if (heldMs > 180) {
+            ptr.grabbedJelly.chargeProgress = Math.min(1, (heldMs - 180) / 420);
+            ptr.grabbedJelly.setEmotion('surprised', 0.4);
+          }
+          if (heldMs >= 600) {
+            ptr.longPressFired = true;
+            this._activateJelly(ptr.grabbedJelly, ptr.x, ptr.y, true);
+          }
+        }
+      });
+
       this.dragFlowEnergy = Math.max(0, this.dragFlowEnergy - dt * 1.4);
       this.audio.setWaterFlow(this.dragFlowEnergy);
 
       this.fluid.step(dt);
-      this.reef.update(dt);
       this.whale.update(dt, this.fluid, this);
 
       for (let i = 0; i < this.flora.length; i++) {
@@ -1266,7 +1153,7 @@
         if (b.r > 6) {
           for (let j = 0; j < this.jellies.length; j++) {
             const jl = this.jellies[j];
-            if (Math.hypot(jl.x - b.x, jl.y - b.y) < jl.radius + b.r) {
+            if (!jl.isElder && Math.hypot(jl.x - b.x, jl.y - b.y) < jl.radius + b.r) {
               jl.vy -= 18 * dt;
             }
           }
@@ -1340,8 +1227,10 @@
                 x: Math.round(j.x),
                 y: Math.round(j.y),
                 tier: j.tier,
+                isElder: j.isElder,
                 radius: Math.round(j.radius),
                 awakened: j.awakened,
+                tapCount: j.tapCount,
                 orbitStars: j.orbitStars,
                 hue: Math.round(j.color.h),
                 historyLen: j.colorHistory.length,
@@ -1360,7 +1249,6 @@
             floraCount: self.flora.length,
             gardenEnergy: Number(self.gardenEnergy.toFixed(2)),
             gardenStage: self.gardenStage,
-            reefGrowth: Number(self.reef.growth.toFixed(3)),
             seaTint: {
               hue: Math.round(self.seaTint.hue),
               strength: Number(self.seaTint.strength.toFixed(2)),
