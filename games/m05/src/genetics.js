@@ -227,43 +227,34 @@
     const rng = U.createRng(egg.seed * 31 + Math.floor(egg.tapCount * 17 + egg.rubTotal * 100));
     const h = egg.history;
 
-    // 1. Determine base dragon palette from egg + environmental influence
-    let palKey = egg.spec.palette.dragonBase || 'butter';
-    if (h.breezeExposure > 0.45 && rng() < 0.65) {
-      palKey = rng() < 0.5 ? 'sky' : 'mint';
-    } else if (h.sunPollenExposure > 0.45 && rng() < 0.6) {
-      palKey = rng() < 0.5 ? 'apricot' : 'butter';
-    } else if (h.tuckedFeather === 'blue' && rng() < 0.55) {
-      palKey = 'sky';
-    } else if (h.tuckedFeather === 'blush' && rng() < 0.55) {
-      palKey = rng() < 0.5 ? 'peach' : 'rose';
-    } else if (h.tuckedFeather === 'gold' && rng() < 0.55) {
-      palKey = 'butter';
-    }
-
+    // 1. Preserve each egg's signature hue so different eggs ALWAYS hatch distinctly colored babies!
+    const palKey = egg.spec.palette.dragonBase || 'butter';
     const basePal = DRAGON_PALETTES[palKey] || DRAGON_PALETTES.butter;
-    // Blend subtle tint from egg palette and feather so no two dragons share exact color!
-    const tintTarget =
-      h.tuckedFeather === 'blue' ? '#b8d7f0' :
-      h.tuckedFeather === 'blush' ? '#f5c2cf' :
-      h.tuckedFeather === 'gold' ? '#f7dfa4' :
-      egg.spec.palette.mid;
-    const blendAmt = 0.14 + rng() * 0.16;
+
+    // Feather / breeze / sun infuses contrasting wing, crest, and highlight accents!
+    const accentTint =
+      h.tuckedFeather === 'blue' ? '#8ec3ec' :
+      h.tuckedFeather === 'blush' ? '#f5a9c0' :
+      h.tuckedFeather === 'gold' ? '#f7d586' :
+      h.breezeExposure > 0.35 ? '#a2daf0' :
+      h.sunPollenExposure > 0.35 ? '#f9d792' :
+      egg.spec.palette.speckles[0];
+    const blendAmt = 0.08 + rng() * 0.1;
     const palette = {
-      body: U.mixHex(basePal.body, tintTarget, blendAmt),
-      bodyLight: U.mixHex(basePal.bodyLight, '#fffaf2', 0.1 + rng() * 0.12),
-      bodyShade: U.mixHex(basePal.bodyShade, tintTarget, blendAmt * 0.5),
+      body: U.mixHex(basePal.body, egg.spec.palette.mid, blendAmt),
+      bodyLight: U.mixHex(basePal.bodyLight, '#fffaf2', 0.08 + rng() * 0.1),
+      bodyShade: U.mixHex(basePal.bodyShade, egg.spec.palette.shadow, blendAmt * 0.6),
       belly: basePal.belly,
-      wing: U.mixHex(basePal.wing, tintTarget, blendAmt * 0.8),
-      wingShade: U.mixHex(basePal.wingShade, tintTarget, blendAmt * 0.5),
-      crest: U.mixHex(basePal.crest, egg.spec.palette.speckles[0], 0.25),
+      wing: U.mixHex(basePal.wing, accentTint, 0.24 + rng() * 0.14),
+      wingShade: U.mixHex(basePal.wingShade, accentTint, 0.2),
+      crest: U.mixHex(basePal.crest, accentTint, 0.32),
       cheek: basePal.cheek,
       ink: basePal.ink,
       eye: basePal.eye,
       sparkle: basePal.sparkle,
     };
 
-    // 2. Rubbing zone distribution drives horns / wings / tail!
+    // 2. Rubbing zone distribution + egg palette bias drives unmistakable horns / wings / tail!
     const topR = h.rubTop;
     const midR = h.rubMid;
     const botR = h.rubBottom;
@@ -272,45 +263,76 @@
     const midFrac = midR / totalR;
     const botFrac = botR / totalR;
 
+    const paletteHornDefault = {
+      lavender: 'curved',
+      mint: 'antler',
+      peach: 'crown',
+      butter: 'ridge',
+      sky: 'starTuft',
+      apricot: 'antler',
+      lilacRose: 'crown',
+      prism: 'starTuft',
+    };
+    const paletteWingDefault = {
+      lavender: 'fairy',
+      mint: 'butterfly',
+      peach: 'feathered',
+      butter: 'scalloped',
+      sky: 'scalloped',
+      apricot: 'leaf',
+      lilacRose: 'butterfly',
+      prism: 'fairy',
+    };
+    const palettePatternDefault = {
+      lavender: 'stars',
+      mint: 'polka',
+      peach: 'hearts',
+      butter: 'stripes',
+      sky: 'stars',
+      apricot: 'petals',
+      lilacRose: 'hearts',
+      prism: 'stars',
+    };
+
     let hornStyle;
-    if (topFrac > 0.44) {
+    if (topFrac > 0.48 && egg.rubTotal > 0.4) {
       hornStyle = rng() < 0.5 ? 'crown' : 'antler';
     } else if (h.breezeExposure > 0.35) {
       hornStyle = 'starTuft';
-    } else if (h.tapCount >= 5) {
+    } else if (h.tapCount >= 5 && egg.rubTotal < 0.3) {
       hornStyle = 'curved';
     } else {
-      hornStyle = U.pick(HORN_STYLES, rng);
+      hornStyle = paletteHornDefault[egg.spec.paletteId] || U.pick(HORN_STYLES, rng);
     }
 
     let wingStyle;
     if (h.tuckedFeather && h.tuckedFeather !== 'none') {
-      wingStyle = rng() < 0.65 ? 'feathered' : 'butterfly';
-    } else if (midFrac > 0.42) {
+      wingStyle = h.tuckedFeather === 'blue' ? 'fairy' : 'feathered';
+    } else if (midFrac > 0.48 && egg.rubTotal > 0.4) {
       wingStyle = rng() < 0.5 ? 'butterfly' : 'fairy';
-    } else if (h.sunPollenExposure > 0.3) {
+    } else if (h.sunPollenExposure > 0.35) {
       wingStyle = 'leaf';
     } else {
-      wingStyle = U.pick(WING_STYLES, rng);
+      wingStyle = paletteWingDefault[egg.spec.paletteId] || U.pick(WING_STYLES, rng);
     }
 
     let tailStyle;
-    if (botFrac > 0.42) {
+    if (botFrac > 0.46 && egg.rubTotal > 0.4) {
       tailStyle = rng() < 0.5 ? 'plume' : 'star';
     } else {
       tailStyle = U.pick(TAIL_STYLES, rng);
     }
 
-    // 3. Pattern driven by tap vs rub ratio + exposure
+    // 3. Pattern driven by egg heritage + tap vs rub style + weather!
     let pattern;
-    if (h.sunPollenExposure > 0.35) {
+    if (h.sunPollenExposure > 0.4) {
       pattern = rng() < 0.6 ? 'petals' : 'hearts';
     } else if (h.breezeExposure > 0.35) {
       pattern = 'stars';
-    } else if (h.tapCount >= 4 && h.tapCount > h.rubStrokes * 0.4) {
-      pattern = rng() < 0.5 ? 'polka' : 'stripes';
+    } else if (h.tapCount >= 5 && egg.rubTotal < 0.25) {
+      pattern = egg.spec.paletteId === 'mint' ? 'polka' : 'stripes';
     } else {
-      pattern = U.pick(DRAGON_PATTERNS, rng);
+      pattern = palettePatternDefault[egg.spec.paletteId] || U.pick(DRAGON_PATTERNS, rng);
     }
 
     // 4. Non-fire breath element driven by environment + care style
