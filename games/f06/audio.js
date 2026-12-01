@@ -373,6 +373,41 @@
         this._tone({ freq: f, type: 'triangle', dur: 0.42, vol: 0.18, delay: i * 0.05 });
       });
     }
+
+    playChargeOrb(step, maxSteps = 5) {
+      const idx = Math.max(0, Math.min(PENTA.length - 1, step));
+      const f = PENTA[idx];
+      this._tone({ freq: f, type: 'triangle', dur: 0.28, vol: 0.22, attack: 0.008 });
+      this._tone({ freq: f * 2, type: 'sine', dur: 0.22, vol: 0.1, delay: 0.03 });
+      if (step >= maxSteps) {
+        this._tone({ freq: f * 1.5, type: 'sine', dur: 0.42, vol: 0.16, delay: 0.07 });
+      }
+    }
+
+    playHoleReadyPulse() {
+      [659.25, 783.99, 1046.5].forEach((f, i) => {
+        this._tone({ freq: f, type: 'triangle', dur: 0.34, vol: 0.2, delay: i * 0.065 });
+      });
+    }
+
+    playWorldFlip(targetDim) {
+      // Joyful expanding rubbery whoosh + radiant storybook fanfare!
+      this._tone({ freq: 210, freqEnd: 880, type: 'sine', dur: 0.55, vol: 0.28, attack: 0.02 });
+      this._puff(0.22, 0.42, 950, 0.05);
+
+      const fanfares = {
+        ocean: [523.25, 587.33, 659.25, 783.99, 1046.5, 1318.51],
+        star: [587.33, 783.99, 880.0, 1174.66, 1318.51, 1567.98],
+        cloud: [523.25, 659.25, 783.99, 880.0, 1046.5, 1174.66],
+        music: [523.25, 659.25, 783.99, 1046.5, 880.0, 1318.51],
+        room: [659.25, 587.33, 523.25, 659.25, 783.99, 1046.5]
+      };
+      const seq = fanfares[targetDim] || fanfares.ocean;
+      seq.forEach((f, i) => {
+        this._tone({ freq: f, type: 'triangle', dur: 0.62, vol: 0.22, delay: 0.18 + i * 0.075 });
+        this._tone({ freq: f * 2, type: 'sine', dur: 0.38, vol: 0.08, delay: 0.2 + i * 0.075 });
+      });
+    }
   }
 
   window.Pokkari = window.Pokkari || {};
