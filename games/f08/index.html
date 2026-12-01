@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>じかんの しゃぼんまど</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="stage-wrap">
+    <canvas id="game-canvas" aria-label="Interactive Time Lens Storybook"></canvas>
+
+    <!-- Wordless Welcome Bubble Overlay (unlocks iPad Web Audio on first tap) -->
+    <div id="welcome-overlay" role="button" tabindex="0" aria-label="Play">
+      <div class="welcome-bubble">
+        <div class="welcome-shine"></div>
+        <div class="welcome-rings">
+          <span class="mini-ring r-past"></span>
+          <span class="mini-ring r-future"></span>
+          <span class="mini-ring r-silly"></span>
+        </div>
+        <svg class="welcome-play-icon" viewBox="0 0 100 100" aria-hidden="true">
+          <path d="M36 26 C36 21, 42 18, 46 21 L76 44 C80 47, 80 53, 76 56 L46 79 C42 82, 36 79, 36 74 Z"
+                fill="#fffdf7" stroke="#e9a45c" stroke-width="5" stroke-linejoin="round"/>
+        </svg>
+      </div>
+    </div>
+
+    <!-- Top-Right Mute Button -->
+    <button id="btn-sound" class="hud-btn hud-small top-right" type="button" aria-label="Sound toggle">
+      <svg class="icon-sound-on" viewBox="0 0 48 48" aria-hidden="true">
+        <path d="M10 19 H17 L27 11 V37 L17 29 H10 Z" fill="#6b5246" stroke="#6b5246" stroke-width="3" stroke-linejoin="round"/>
+        <path d="M32 17 C36 21, 36 27, 32 31" fill="none" stroke="#e8944a" stroke-width="4" stroke-linecap="round"/>
+        <path d="M36 12 C42 18, 42 30, 36 36" fill="none" stroke="#6bb8d9" stroke-width="4" stroke-linecap="round"/>
+      </svg>
+      <svg class="icon-sound-off" viewBox="0 0 48 48" aria-hidden="true">
+        <path d="M10 19 H17 L27 11 V37 L17 29 H10 Z" fill="#9a8880" stroke="#9a8880" stroke-width="3" stroke-linejoin="round"/>
+        <path d="M32 18 L41 30 M41 18 L32 30" fill="none" stroke="#d9726b" stroke-width="4" stroke-linecap="round"/>
+      </svg>
+    </button>
+
+    <!-- Bottom-Left Toy Controls (Bubble Blower + Lens Size Toggle) -->
+    <div class="hud-dock bottom-left" id="hud-left">
+      <button id="btn-bubbles" class="hud-btn hud-toy" type="button" aria-label="Blow time bubbles">
+        <svg viewBox="0 0 64 64" aria-hidden="true">
+          <!-- Wand stick -->
+          <line x1="14" y1="52" x2="32" y2="34" stroke="#d68b5a" stroke-width="6" stroke-linecap="round"/>
+          <!-- Wand hoop -->
+          <circle cx="38" cy="28" r="11" fill="rgba(166,227,255,0.45)" stroke="#72b6e6" stroke-width="4.5"/>
+          <path d="M33 23 A6 6 0 0 1 40 20" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round"/>
+          <!-- Floating bubbles -->
+          <circle cx="51" cy="14" r="6" fill="rgba(255,215,128,0.65)" stroke="#f0a848" stroke-width="2.2"/>
+          <circle cx="22" cy="17" r="4.5" fill="rgba(190,174,255,0.7)" stroke="#8b7be0" stroke-width="2"/>
+          <circle cx="53" cy="31" r="4" fill="rgba(255,168,214,0.7)" stroke="#e879b3" stroke-width="2"/>
+        </svg>
+      </button>
+
+      <button id="btn-size" class="hud-btn hud-toy" type="button" aria-label="Toggle lens size">
+        <svg viewBox="0 0 64 64" aria-hidden="true">
+          <circle class="size-outer" cx="32" cy="32" r="21" fill="rgba(255,235,190,0.35)" stroke="#e49b52" stroke-width="3.5" stroke-dasharray="6 4"/>
+          <circle class="size-inner" cx="32" cy="32" r="11" fill="rgba(165,214,255,0.55)" stroke="#5b9bd5" stroke-width="3.5"/>
+          <path d="M27 27 L21 21 M37 27 L43 21 M27 37 L21 43 M37 37 L43 43" stroke="#6b5246" stroke-width="3" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </div>
+
+    <!-- Bottom-Right World Switcher (3 Illustrated Medallions, Zero Text) -->
+    <div class="hud-dock bottom-right" id="hud-worlds">
+      <button class="hud-btn hud-world active" data-world="garden" type="button" aria-label="Garden world">
+        <svg viewBox="0 0 64 64" aria-hidden="true">
+          <circle cx="32" cy="32" r="26" fill="#d9f2cc"/>
+          <path d="M8 44 Q32 34 56 44 A26 26 0 0 1 8 44 Z" fill="#8fd175"/>
+          <!-- Cute flower -->
+          <line x1="32" y1="34" x2="32" y2="50" stroke="#4f9446" stroke-width="4" stroke-linecap="round"/>
+          <circle cx="32" cy="21" r="6" fill="#ff9eb5"/>
+          <circle cx="40" cy="27" r="6" fill="#ff9eb5"/>
+          <circle cx="37" cy="36" r="6" fill="#ff9eb5"/>
+          <circle cx="27" cy="36" r="6" fill="#ff9eb5"/>
+          <circle cx="24" cy="27" r="6" fill="#ff9eb5"/>
+          <circle cx="32" cy="29" r="6.5" fill="#ffd95a"/>
+        </svg>
+      </button>
+
+      <button class="hud-btn hud-world" data-world="room" type="button" aria-label="Toybox room world">
+        <svg viewBox="0 0 64 64" aria-hidden="true">
+          <circle cx="32" cy="32" r="26" fill="#fbe7d3"/>
+          <!-- Cute teddy face -->
+          <circle cx="20" cy="22" r="7" fill="#c98c5b"/>
+          <circle cx="44" cy="22" r="7" fill="#c98c5b"/>
+          <circle cx="20" cy="22" r="3.5" fill="#f0c4a0"/>
+          <circle cx="44" cy="22" r="3.5" fill="#f0c4a0"/>
+          <circle cx="32" cy="34" r="15" fill="#d49766"/>
+          <ellipse cx="32" cy="38" rx="7" ry="5.5" fill="#f6dec5"/>
+          <circle cx="26.5" cy="31" r="2.2" fill="#4a3428"/>
+          <circle cx="37.5" cy="31" r="2.2" fill="#4a3428"/>
+          <ellipse cx="32" cy="36.5" rx="2.6" ry="1.8" fill="#593c2c"/>
+          <path d="M29 40 Q32 42.5 35 40" fill="none" stroke="#593c2c" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+      </button>
+
+      <button class="hud-btn hud-world" data-world="beach" type="button" aria-label="Beach world">
+        <svg viewBox="0 0 64 64" aria-hidden="true">
+          <circle cx="32" cy="32" r="26" fill="#c9f0ff"/>
+          <path d="M8 42 Q20 37 32 42 T56 42 A26 26 0 0 1 8 42 Z" fill="#63c8eb"/>
+          <!-- Cute pink shell -->
+          <path d="M32 46 L16 32 C16 20, 48 20, 48 32 Z" fill="#ffa3bf" stroke="#e37295" stroke-width="2.5" stroke-linejoin="round"/>
+          <line x1="32" y1="45" x2="23" y2="25" stroke="#ffd2e0" stroke-width="2" stroke-linecap="round"/>
+          <line x1="32" y1="45" x2="32" y2="23" stroke="#ffd2e0" stroke-width="2" stroke-linecap="round"/>
+          <line x1="32" y1="45" x2="41" y2="25" stroke="#ffd2e0" stroke-width="2" stroke-linecap="round"/>
+          <circle cx="32" cy="34" r="4.5" fill="#fffdf0" stroke="#f0d990" stroke-width="1.5"/>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <script src="js/audio.js"></script>
+  <script src="js/art.js"></script>
+  <script src="js/world_garden.js"></script>
+  <script src="js/world_room.js"></script>
+  <script src="js/world_beach.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
