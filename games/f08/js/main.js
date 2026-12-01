@@ -728,16 +728,21 @@
       }
     }
 
-    // Guaranteed <60s trigger: 5 touches (~10-20s) OR auto-assist every 5.8s (~31s max)!
+    // Guaranteed fast 1st event (<30s even with zero clicks, ~10-18s with touches)!
+    // 2nd+ events stay at the relaxed natural pace (5.8s / bead).
     if (started && bigEvent.phase === 'idle') {
+      const isFirst = bigEvent.count === 0;
+      const readyWait = isFirst ? 1.2 : 2.2;
+      const autoStep = isFirst ? 3.8 : 5.8;
+
       if (dial.ready) {
         dial.readyTimer += dt;
-        if (dial.readyTimer >= 2.2) {
+        if (dial.readyTimer >= readyWait) {
           startBigEvent();
         }
       } else {
         dial.autoTimer += dt;
-        if (dial.autoTimer >= 5.8) {
+        if (dial.autoTimer >= autoStep) {
           dial.autoTimer = 0;
           const world = Worlds[currentWorldId];
           const ent = world.entities[Math.floor(Math.random() * world.entities.length)];
