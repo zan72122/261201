@@ -695,6 +695,103 @@
       osc.start(now);
       osc.stop(now + 0.11);
     }
+
+    // Warm playful giant-hill giggle / rumble when Awakening Buds 1 & 2 bloom!
+    playHillGiggle(stage = 1) {
+      if (!this.init()) return;
+      const now = this.ctx.currentTime;
+      const notes = stage === 1
+        ? [196.0, 261.63, 329.63, 392.0]
+        : [261.63, 329.63, 392.0, 523.25, 659.25];
+      notes.forEach((f, i) => {
+        const t = now + i * 0.075;
+        const osc = this.ctx.createOscillator();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(f * 0.92, t);
+        osc.frequency.exponentialRampToValueAtTime(f * 1.06, t + 0.08);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(0.28, t + 0.018);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.34);
+        osc.connect(g);
+        this._connectOut(g, 0.35);
+        osc.start(t);
+        osc.stop(t + 0.38);
+      });
+    }
+
+    // Grand storybook liftoff fanfare when the entire Hill spreads its rainbow wings & flies into the Sound Cosmos!
+    playHillLiftoff() {
+      if (!this.init()) return;
+      const now = this.ctx.currentTime;
+
+      // Lush rising sub-warmth + rainbow harp sweep
+      const sweep = [196.0, 261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33, 659.25, 783.99, 1046.5];
+      sweep.forEach((f, i) => {
+        const t = now + i * 0.072;
+        const osc = this.ctx.createOscillator();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(f, t);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(0.26, t + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + (i >= sweep.length - 2 ? 1.3 : 0.48));
+        osc.connect(g);
+        this._connectOut(g, 0.55);
+        osc.start(t);
+        osc.stop(t + 1.35);
+      });
+
+      // Warm radiant cosmic chord pad underneath
+      [130.81, 196.0, 261.63, 329.63].forEach((f) => {
+        const osc = this.ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f, now + 0.18);
+        osc.frequency.exponentialRampToValueAtTime(f * 1.006, now + 1.7);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.0001, now + 0.18);
+        g.gain.linearRampToValueAtTime(0.16, now + 0.55);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 1.9);
+        osc.connect(g);
+        this._connectOut(g, 0.45);
+        osc.start(now + 0.18);
+        osc.stop(now + 1.95);
+      });
+    }
+
+    // Colossal multi-octave choral voice when the Giant Cosmic Hill-Titan sings!
+    playTitanVoice(recipe) {
+      if (!this.init()) return;
+      const voices = recipe.voices && recipe.voices.length ? recipe.voices : ['harp'];
+      const wobble = !!recipe.wobble;
+      const baseSize = recipe.size || 'normal';
+      const pitchMult = baseSize === 'big' ? 0.52 : baseSize === 'tiny' ? 1.35 : 0.72;
+      const durMult = baseSize === 'tiny' ? 0.95 : 1.32;
+
+      // Play rich harmonized giant chord (root + warm fifth + sparkling octave)
+      voices.forEach((vid, idx) => {
+        const offset = idx * 0.06;
+        this._playSingleVoice(vid, 261.63 * pitchMult, durMult, wobble, 0.75, offset, baseSize);
+        this._playSingleVoice(vid, 392.00 * pitchMult, durMult * 0.95, wobble, 0.55, offset + 0.07, baseSize);
+      });
+
+      // Cosmic shimmer halo chord
+      const now = this.ctx.currentTime;
+      [523.25, 659.25, 783.99].forEach((f, i) => {
+        const t = now + 0.05 + i * 0.05;
+        const osc = this.ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(f, t);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(0.11, t + 0.03);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.85);
+        osc.connect(g);
+        this._connectOut(g, 0.55);
+        osc.start(t);
+        osc.stop(t + 0.9);
+      });
+    }
   }
 
   window.SoundEngine = SoundEngine;
