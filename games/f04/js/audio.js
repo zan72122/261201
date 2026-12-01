@@ -34,6 +34,7 @@
       this.loopTimer = null;
       this.activeDreamsCount = 0;
       this.festActive = false;
+      this.skyMode = false;
       this.noiseBuffer = null;
     }
 
@@ -77,9 +78,10 @@
       }
     }
 
-    setMood(swappedCount, festActive) {
+    setMood(swappedCount, festActive, skyMode) {
       this.activeDreamsCount = swappedCount;
       this.festActive = festActive;
+      this.skyMode = !!skyMode;
     }
 
     _createNoiseBuffer() {
@@ -128,10 +130,16 @@
         this._tone(sparkle, now + 0.09, 0.55, 'triangle', 0.028, 0.02);
       }
 
-      // Festive gentle pluck arpeggio during Dream-Fest
-      if (this.festActive && idx % 2 === 1) {
+      // Festive gentle pluck arpeggio during Dream-Fest or Big Dream Sky
+      if ((this.festActive || this.skyMode) && idx % 2 === 1) {
         const f = SCALE[5 + ((idx * 2) % 7)];
-        this._tone(f, now + 0.06, 0.4, 'sine', 0.04, 0.01);
+        this._tone(f, now + 0.06, 0.48, 'sine', this.skyMode ? 0.045 : 0.04, 0.015);
+      }
+
+      // Airy high celestial shimmer in Big Dream Sky
+      if (this.skyMode && idx % 4 === 2) {
+        const hi = SCALE[9 + (idx % 4)];
+        this._bell(hi, now + 0.14, 0.95, 0.032);
       }
 
       this.step++;
@@ -346,6 +354,58 @@
       const now = this.ctx.currentTime;
       this._softPuff(now, 0.28, 950, 0.05);
       this._bell(SCALE[8 + Math.floor(Math.random() * 4)], now + 0.04, 0.45, 0.06);
+    }
+
+    playOrbCharge(level) {
+      this.unlock();
+      if (!this.ctx || this.muted) return;
+      const now = this.ctx.currentTime;
+      const idx = Math.min(11, 5 + Math.floor(level * 2));
+      this._bell(SCALE[idx], now, 0.65, 0.13);
+      this._bell(SCALE[Math.min(12, idx + 2)], now + 0.09, 0.75, 0.11);
+    }
+
+    playBigDreamAwaken() {
+      this.unlock();
+      if (!this.ctx || this.muted) return;
+      const now = this.ctx.currentTime;
+      // Soft cloud-curtain swell
+      this._softPuff(now, 0.65, 720, 0.09);
+      // Warm deep bass chord bloom
+      this._tone(130.81, now + 0.05, 1.8, 'sine', 0.12, 0.18);
+      this._tone(196.00, now + 0.12, 1.7, 'sine', 0.09, 0.18);
+      // Sparkling ascending celesta harp sweep across 2 octaves!
+      [0, 2, 3, 4, 5, 7, 8, 10, 12].forEach((sIdx, i) => {
+        this._bell(SCALE[sIdx], now + 0.08 + i * 0.075, 1.15, 0.12);
+      });
+      // Friendly giant whale hello hum!
+      this._slide(165, 248, now + 0.52, 0.55, 'sine', 0.14);
+      this._slide(248, 220, now + 1.02, 0.35, 'triangle', 0.08);
+    }
+
+    playWhaleSong(dreamType, isTransform) {
+      this.unlock();
+      if (!this.ctx || this.muted) return;
+      const now = this.ctx.currentTime;
+      // Warm, cozy friendly whale hum (deep melodic sine glide)
+      this._slide(175, 294, now, 0.36, 'sine', 0.16);
+      this._slide(294, 246, now + 0.32, 0.32, 'sine', 0.11);
+      // Playful blowhole fountain splash
+      this._softPuff(now + 0.08, 0.32, 1400, 0.07);
+      const notes = isTransform ? [5, 7, 8, 10, 12] : [6, 8, 10];
+      notes.forEach((sIdx, i) => {
+        this._bell(SCALE[sIdx], now + 0.12 + i * 0.075, 0.75, 0.12);
+      });
+      if (isTransform && dreamType) {
+        // Add a hint of the dream's signature motif
+        if (dreamType === 'dance') {
+          this._tone(523.25, now + 0.45, 0.15, 'triangle', 0.16, 0.005);
+          this._tone(659.25, now + 0.56, 0.22, 'triangle', 0.16, 0.005);
+        } else if (dreamType === 'ocean') {
+          this._slide(440, 920, now + 0.42, 0.12, 'sine', 0.14);
+          this._slide(560, 1120, now + 0.54, 0.14, 'sine', 0.12);
+        }
+      }
     }
   }
 
