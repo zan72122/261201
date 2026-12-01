@@ -221,6 +221,51 @@
         const f = PENTA[5 + Math.floor(Math.random() * 5)];
         tone(f, { dur: 0.32, vol: 0.1, type: 'sine' });
       }
+    },
+
+    playOrbCharge(step) {
+      // Rising pentatonic star chime as each of the 5 orb petals lights up
+      const idx = Math.min(PENTA.length - 1, 5 + Math.max(0, (step || 1) - 1));
+      const f = PENTA[idx];
+      tone(f, { dur: 0.42, vol: 0.15, type: 'triangle', filterFreq: 3200 });
+      tone(f * 2, { delay: 0.03, dur: 0.25, vol: 0.06, type: 'sine' });
+    },
+
+    playBigEventGather() {
+      // Magical swirling ascent as the 3 lenses fly together
+      const seq = [392.0, 440.0, 523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
+      seq.forEach((f, i) => {
+        tone(f, { delay: i * 0.095, dur: 0.38, vol: 0.12, type: 'triangle', filterFreq: 2800 });
+      });
+    },
+
+    playBigEventBurst() {
+      // Big joyful rainbow burst fanfare + cheerful 6-second toy-orchestra party melody!
+      const chord = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98];
+      chord.forEach((f, i) => {
+        tone(f, { delay: i * 0.035, dur: 0.85, vol: 0.14, type: 'triangle', filterFreq: 4000 });
+      });
+
+      // Bubbly, gentle 5-year-old-friendly pentatonic parade tune (~5.6s)
+      const melody = [
+        [0.45, 523.25, 0.24], [0.70, 659.25, 0.24], [0.95, 783.99, 0.26], [1.22, 1046.5, 0.40],
+        [1.65, 880.00, 0.24], [1.90, 783.99, 0.24], [2.15, 659.25, 0.36],
+        [2.60, 587.33, 0.24], [2.85, 659.25, 0.24], [3.10, 783.99, 0.26], [3.38, 880.00, 0.38],
+        [3.82, 1046.5, 0.24], [4.08, 1174.66, 0.24], [4.35, 1318.51, 0.50],
+        [4.92, 1046.5, 0.26], [5.22, 783.99, 0.26], [5.52, 1046.5, 0.65]
+      ];
+      melody.forEach(([d, f, dur]) => {
+        tone(f, { delay: d, dur: dur + 0.14, vol: 0.12, type: 'triangle', filterFreq: 2800 });
+        tone(f * 0.5, { delay: d, dur: dur + 0.1, vol: 0.06, type: 'sine' });
+      });
+    },
+
+    playWorldFlip() {
+      // Shimmering transformation chord as the entire base world flips into a new time!
+      const notes = [1046.5, 880.0, 783.99, 659.25, 523.25, 1046.5];
+      notes.forEach((f, i) => {
+        tone(f, { delay: i * 0.065, dur: 0.58, vol: 0.13, type: 'sine' });
+      });
     }
   };
 
