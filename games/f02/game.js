@@ -1,59 +1,66 @@
-// Main game engine: 180-degree world flip, pull-tassel pendulum, touch drag/tap & celebrations
+// Grounded real-physics engine: 180-degree gravity flip, rigid/buoyant/wind physics & <60s real-causality climaxes
 (function (global) {
   'use strict';
 
-  const U = global.DrawUtils;
+  const M = global.Materials;
   const PI = Math.PI;
   const LOGICAL_W = 1200;
   const LOGICAL_H = 760;
-  const RAINBOW = ['#FF6B8B', '#FFA94D', '#FFD43B', '#69DB7C', '#4DABF7', '#B197FC'];
 
-  // Elastic spring ease with gentle storybook overshoot
   function easeFlip(t) {
     if (t <= 0) return 0;
     if (t >= 1) return 1;
-    const c1 = 1.45;
-    const c3 = c1 + 1;
-    return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+    // Smooth mechanical ease-in-out with gentle physical settle
+    return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
   }
 
-  class SakasamaGame {
+  class RealSakasamaGame {
     constructor() {
       this.canvas = document.getElementById('game-canvas');
       this.ctx = this.canvas.getContext('2d');
-      this.audio = new global.ToyAudio();
-      this.paperPattern = U.createPaperPattern(this.ctx);
+      this.audio = new global.FoleyAudio();
 
-      this.worlds = global.Worlds.createAll();
-      this.worldIndex = 0;
-      this.currentWorld = this.worlds[0];
-      this.celebratedWorlds = [false, false, false];
+      this.patterns = {
+        oakWood: M.createWoodPattern(this.ctx, '#C89B6E', '#9C6E42'),
+        subwayTile: M.createSubwayTilePattern(this.ctx),
+        bathTile: M.createBathTilePattern(this.ctx),
+        grain: M.createFilmGrain(this.ctx)
+      };
 
-      // Orientation & flip state
-      this.side = 0; // 0 = Side A (0 rad), 1 = Side B (PI rad)
+      this.stages = global.Stages.createAll(this.patterns);
+      this.stageIndex = 0;
+      this.currentStage = this.stages[0];
+
+      // Orientation & 180-degree flip state
+      this.side = 0; // 0 = normal upright, 1 = 180° upside down
       this.worldAngle = 0;
-      this.flipBlend = 0;
-      this.morph = 0;
       this.isFlipping = false;
       this.flipFrom = 0;
       this.flipTo = 0;
       this.flipProgress = 0;
-      this.flipDuration = 0.88;
+      this.flipDuration = 0.82;
       this.flipMidTriggered = false;
       this.hasEverFlipped = false;
 
-      // Dangling Pull-Tassel (screen space, top-right)
-      this.tassel = {
+      // Real-world buildup -> guaranteed <60s Big Physical Climax!
+      this.startRealTime = performance.now();
+      this.buildup = 0; // 0..100
+      this.readyRealAt = null;
+      this.climaxTriggered = [false, false, false];
+      this.everTriggeredClimax = false;
+      this.activeClimaxFlash = 0;
+
+      // Realistic Pull-Cord (metal lamp chain / braided park rope)
+      this.cord = {
         baseX: 0,
         baseY: 0,
         restLen: 112,
         pull: 0,
         pullVel: 0,
-        swing: 0.14,
+        swing: 0.08,
         swingVel: 0,
         dragging: false,
-        dragStartY: 0,
-        lastTickStep: 0
+        dragStartY: 0
       };
 
       // Viewport metrics
@@ -64,57 +71,34 @@
       this.cy = this.height / 2;
       this.viewScale = 1;
 
-      // Input state
+      // Pointer & swipe-wind/plow physics
       this.activePointerId = null;
       this.dragActor = null;
       this.dragOffsetX = 0;
       this.dragOffsetY = 0;
       this.pointerDownX = 0;
       this.pointerDownY = 0;
+      this.lastWorldX = 0;
+      this.lastWorldY = 0;
       this.pointerMoved = false;
-      this.lastInteractTime = 0;
+      this.swipingAir = false;
+      this.swipeFx = [];
 
-      // FX
+      // Time & transitions
       this.time = 0;
-      this.particles = [];
-      this.screenParticles = [];
-      this.flyingStars = [];
-      this.starPopTimers = [0, 0, 0, 0, 0];
-      this.celebrationTimer = 0;
-      this.celebrationTimeout = null;
-      this.worldFade = 0;
-      this.emptyTapIdx = 0;
-
-      // Under-60s Plot Twist: Zero-G Rainbow Wonderland!
-      this.startRealTime = performance.now();
-      this.magicCharge = 0; // 0..100
-      this.chargeReadySince = null;
-      this.chargeReadyRealAt = null;
-      this.wonderUnlocked = false;
-      this.wonderMode = false;
-      this.wonderBlend = 0;
-      this.wonderLaunching = false;
-      this.wonderLaunchT = 0;
-      this.wonderLaunchFrom = 0;
-      this.wonderLaunchTo = 0;
-      this.wonderBurstDone = false;
-      this.chargeSparks = [];
-      this.ribbon = [];
-      this.ribbonNoteAccum = 0;
-      this.ribbonNoteIdx = 0;
-      this.paintingRibbon = false;
-      this.sunMoon = { angle: 0, spinVel: 0, pop: 0, giggleTimer: 0 };
+      this.stageFade = 0;
+      this.popDroplets = [];
 
       this.bindUI();
       this.bindPointer();
       this.resize();
-      this.updateWorldButtons();
+      this.updateButtons();
       this.updateChargeRing();
 
       window.addEventListener('resize', () => this.resize());
       window.addEventListener('orientationchange', () => setTimeout(() => this.resize(), 120));
 
-      // Expose gentle test hook on window for automated verification
+      // Verification hook
       global.__sakasamaGame = this;
 
       this.lastFrame = performance.now();
@@ -130,20 +114,31 @@
       this.cx = this.width / 2;
       this.cy = this.height / 2;
 
-      // Fit logical playfield generously inside landscape or portrait screens
       const scaleX = this.width / LOGICAL_W;
       const scaleY = this.height / LOGICAL_H;
       this.viewScale = Math.min(scaleX, scaleY) * 1.02;
 
-      this.tassel.baseX = Math.max(this.width - 78, this.width * 0.88);
-      this.tassel.baseY = 0;
-      this.tassel.restLen = U.clamp(this.height * 0.16, 86, 126);
+      this.cord.baseX = Math.max(this.width - 78, this.width * 0.88);
+      this.cord.baseY = 0;
+      this.cord.restLen = M.clamp(this.height * 0.16, 86, 126);
+    }
+
+    getCordTilt() {
+      return (this.cord.pull / 95) * 0.14;
+    }
+
+    getCordTip() {
+      const len = this.cord.restLen + this.cord.pull;
+      return {
+        x: this.cord.baseX + Math.sin(this.cord.swing) * len,
+        y: this.cord.baseY + Math.cos(this.cord.swing) * len
+      };
     }
 
     screenToWorld(sx, sy) {
       const dx = (sx - this.cx) / this.viewScale;
       const dy = (sy - this.cy) / this.viewScale;
-      const a = -(this.worldAngle + this.getTasselTilt());
+      const a = -(this.worldAngle + this.getCordTilt());
       const cos = Math.cos(a);
       const sin = Math.sin(a);
       return {
@@ -153,68 +148,42 @@
     }
 
     worldToScreen(wx, wy) {
-      const a = this.worldAngle + this.getTasselTilt();
+      const a = this.worldAngle + this.getCordTilt();
       const cos = Math.cos(a);
       const sin = Math.sin(a);
-      const rx = wx * cos - wy * sin;
-      const ry = wx * sin + wy * cos;
       return {
-        x: this.cx + rx * this.viewScale,
-        y: this.cy + ry * this.viewScale
-      };
-    }
-
-    getTasselTilt() {
-      return (this.tassel.pull / 95) * 0.18;
-    }
-
-    getTasselTip() {
-      const len = this.tassel.restLen + this.tassel.pull;
-      return {
-        x: this.tassel.baseX + Math.sin(this.tassel.swing) * len,
-        y: this.tassel.baseY + Math.cos(this.tassel.swing) * len
+        x: this.cx + (wx * cos - wy * sin) * this.viewScale,
+        y: this.cy + (wx * sin + wy * cos) * this.viewScale
       };
     }
 
     bindUI() {
-      // World switcher buttons
       document.querySelectorAll('.world-btn').forEach(btn => {
         btn.addEventListener('pointerdown', e => {
           e.stopPropagation();
           this.audio.ensure();
-          const idx = parseInt(btn.dataset.world, 10);
-          this.switchWorld(idx);
+          this.switchStage(parseInt(btn.dataset.world, 10));
         });
       });
 
-      // Flip medallion button
       const flipBtn = document.getElementById('btn-flip');
       flipBtn.addEventListener('pointerdown', e => {
         e.stopPropagation();
         this.audio.ensure();
-        if (this.wonderMode) {
-          this.triggerWonderPinwheel();
-        } else if (this.magicCharge >= 100) {
-          this.enterWonderMode();
+        if (this.buildup >= 100 && !this.climaxTriggered[this.stageIndex]) {
+          this.launchClimax();
         } else {
           this.triggerFlip();
         }
       });
 
-      // Unlockable Zero-G Rainbow Wonderland toggle button
-      const wonderBtn = document.getElementById('btn-wonder');
-      wonderBtn.addEventListener('pointerdown', e => {
+      const climaxBtn = document.getElementById('btn-climax');
+      climaxBtn.addEventListener('pointerdown', e => {
         e.stopPropagation();
         this.audio.ensure();
-        if (this.wonderLaunching) return;
-        if (this.wonderMode) {
-          this.exitWonderMode();
-        } else {
-          this.enterWonderMode();
-        }
+        this.launchClimax();
       });
 
-      // Sound toggle button
       const soundBtn = document.getElementById('btn-sound');
       soundBtn.addEventListener('pointerdown', e => {
         e.stopPropagation();
@@ -223,15 +192,14 @@
         this.audio.setMuted(nextMuted);
         soundBtn.querySelector('.sound-on').style.display = nextMuted ? 'none' : '';
         soundBtn.querySelector('.sound-off').style.display = nextMuted ? '' : 'none';
-        if (!nextMuted) this.audio.tap(3);
+        if (!nextMuted) this.audio.woodClack(0.5);
       });
 
-      // Gentle Reset button (replays current world cleanly)
       const resetBtn = document.getElementById('btn-reset');
       resetBtn.addEventListener('pointerdown', e => {
         e.stopPropagation();
         this.audio.ensure();
-        this.resetCurrentWorld();
+        this.resetCurrentStage();
       });
     }
 
@@ -249,50 +217,45 @@
         this.pointerDownX = sx;
         this.pointerDownY = sy;
         this.pointerMoved = false;
-        this.lastInteractTime = this.time;
 
-        // 1. Check Pull-Tassel first (generous 58px radius around star-bell!)
-        const tip = this.getTasselTip();
-        if (Math.hypot(sx - tip.x, sy - tip.y) < 58 || (Math.abs(sx - this.tassel.baseX) < 34 && sy < tip.y + 30)) {
-          this.tassel.dragging = true;
-          this.tassel.dragStartY = sy;
-          this.tassel.lastTickStep = 0;
-          this.audio.tasselTick(0.2);
+        // 1. Real Pull-Cord check (top-right lamp chain / park rope)
+        const tip = this.getCordTip();
+        if (Math.hypot(sx - tip.x, sy - tip.y) < 56 || (Math.abs(sx - this.cord.baseX) < 32 && sy < tip.y + 28)) {
+          this.cord.dragging = true;
+          this.cord.dragStartY = sy;
+          this.audio.pullChain();
           return;
         }
 
-        // 2. Check world actors (front to back)
         const wpt = this.screenToWorld(sx, sy);
+        this.lastWorldX = wpt.x;
+        this.lastWorldY = wpt.y;
+
+        // 2. Check Stage Giant Hero interaction first (Giant Cake / Giant Bubble / Giant Sunflower!)
+        if (this.currentStage.onHeroTap && this.currentStage.onHeroTap(wpt.x, wpt.y, this)) {
+          return;
+        }
+
+        // 2.5 Check popping small soap bubbles directly
+        if (this.tryPopBubbleAt(wpt.x, wpt.y)) {
+          this.swipingAir = true;
+          return;
+        }
+
+        // 3. Check real objects (actors)
         const hit = this.hitTestActor(wpt.x, wpt.y);
         if (hit) {
           this.dragActor = hit;
           this.dragOffsetX = hit.x - wpt.x;
           this.dragOffsetY = hit.y - wpt.y;
-          hit.squashVel += 3.2;
+          hit.squashVel += 2.2;
           return;
         }
 
-        // 2.5 In Zero-G Wonder Mode, check Giant Center Sun-Moon & start Rainbow Ribbon painting!
-        if (this.wonderMode && this.wonderBlend > 0.5) {
-          if (Math.hypot(wpt.x, wpt.y + 8) < 96) {
-            this.tapSunMoon();
-            return;
-          }
-          this.paintingRibbon = true;
-          this.addRibbonPoint(wpt.x, wpt.y);
-          return;
-        }
-
-        // 3. Check world interactive extras (like Star-Clovers in Meadow Side B!)
-        if (this.currentWorld.onWorldTap && this.currentWorld.onWorldTap(wpt.x, wpt.y, this)) {
-          this.addMagicCharge(18, wpt.x, wpt.y);
-          return;
-        }
-
-        // 4. Empty tap -> joyful gentle musical sparkle so no tap ever feels dead!
-        this.audio.tap(this.emptyTapIdx++);
-        this.spawnBurst(wpt.x, wpt.y, ['#FFF3B0', '#FF9EBB', '#72EFDD', '#FFFFFF'], 7, 'sparkle');
-        this.addMagicCharge(10, wpt.x, wpt.y);
+        // 4. Gentle swipe/tap on empty space
+        this.swipingAir = true;
+        this.disturbItemsAt(wpt.x, wpt.y, 0, -120, 100);
+        this.addBuildup(10);
       }, { passive: false });
 
       c.addEventListener('pointermove', e => {
@@ -300,29 +263,21 @@
         e.preventDefault();
         const sx = e.clientX;
         const sy = e.clientY;
-        const dist = Math.hypot(sx - this.pointerDownX, sy - this.pointerDownY);
-        if (dist > 14) {
+        if (Math.hypot(sx - this.pointerDownX, sy - this.pointerDownY) > 12) {
           this.pointerMoved = true;
         }
 
-        if (this.tassel.dragging) {
-          const pull = U.clamp(sy - this.tassel.dragStartY, 0, 115);
-          this.tassel.pull = pull;
-          this.tassel.swing = U.clamp((sx - this.tassel.baseX) * 0.004, -0.35, 0.35);
-          const step = Math.floor(pull / 24);
-          if (step > this.tassel.lastTickStep) {
-            this.tassel.lastTickStep = step;
-            this.audio.tasselTick(pull / 95);
-          }
-          if (pull >= 78 && !this.isFlipping && !this.wonderLaunching) {
-            this.tassel.dragging = false;
-            this.tassel.pullVel = -480;
-            this.tassel.swingVel = 4.2;
-            this.audio.tasselBell();
-            if (this.wonderMode) {
-              this.triggerWonderPinwheel();
-            } else if (this.magicCharge >= 100) {
-              this.enterWonderMode();
+        if (this.cord.dragging) {
+          const pull = M.clamp(sy - this.cord.dragStartY, 0, 110);
+          this.cord.pull = pull;
+          this.cord.swing = M.clamp((sx - this.cord.baseX) * 0.004, -0.32, 0.32);
+          if (pull >= 74 && !this.isFlipping) {
+            this.cord.dragging = false;
+            this.cord.pullVel = -450;
+            this.cord.swingVel = 3.8;
+            this.audio.pullChain();
+            if (this.buildup >= 100 && !this.climaxTriggered[this.stageIndex]) {
+              this.launchClimax();
             } else {
               this.triggerFlip();
             }
@@ -330,40 +285,34 @@
           return;
         }
 
-        if (this.paintingRibbon && this.wonderMode) {
-          const wpt = this.screenToWorld(sx, sy);
-          this.addRibbonPoint(wpt.x, wpt.y);
+        const wpt = this.screenToWorld(sx, sy);
+        const vx = M.clamp((wpt.x - this.lastWorldX) * 26, -720, 720);
+        const vy = M.clamp((wpt.y - this.lastWorldY) * 26, -720, 720);
+        this.lastWorldX = wpt.x;
+        this.lastWorldY = wpt.y;
+
+        if (this.dragActor && this.dragActor.draggable && this.pointerMoved) {
+          const a = this.dragActor;
+          const tx = M.clamp(wpt.x + this.dragOffsetX, -510, 510);
+          const ty = M.clamp(wpt.y + this.dragOffsetY, this.currentStage.ceilY + a.floorOffset, this.currentStage.floorY - a.floorOffset);
+          a.vx = (tx - a.x) * 14;
+          a.vy = (ty - a.y) * 14;
+          a.x = M.lerp(a.x, tx, 0.5);
+          a.y = M.lerp(a.y, ty, 0.5);
+          if (a.onDrag) a.onDrag(a, this.currentStage, this);
+          // Dragged object physically pushes nearby loose items (marbles, popcorn, leaves, bubbles!)
+          this.disturbItemsAt(a.x, a.y, a.vx * 0.45, a.vy * 0.45, a.radius + 36);
           return;
         }
 
-        if (this.dragActor && (this.dragActor.draggable || this.wonderMode) && this.pointerMoved) {
-          // If dragging a rider out of a vehicle, unmount smoothly!
-          if (this.dragActor.ridingId) {
-            const v = this.currentWorld.getActor(this.dragActor.ridingId);
-            if (v && v.riderId === this.dragActor.id) v.riderId = null;
-            this.dragActor.ridingId = null;
-          }
-          const wpt = this.screenToWorld(sx, sy);
-          const targetX = U.clamp(wpt.x + this.dragOffsetX, -510, 510);
-          const targetY = U.clamp(wpt.y + this.dragOffsetY, -275, 275);
-          this.dragActor.x = U.lerp(this.dragActor.x, targetX, 0.45);
-          this.dragActor.y = U.lerp(this.dragActor.y, targetY, 0.45);
-          this.dragActor.vx = 0;
-          this.dragActor.vy = 0;
-          if (this.wonderMode && Math.random() < 0.45) {
-            this.spawnParticle({
-              x: this.dragActor.x + (Math.random() - 0.5) * 34,
-              y: this.dragActor.y + (Math.random() - 0.5) * 34,
-              vx: (Math.random() - 0.5) * 40,
-              vy: (Math.random() - 0.5) * 40,
-              size: 7 + Math.random() * 5,
-              color: RAINBOW[Math.floor(Math.random() * RAINBOW.length)],
-              kind: 'star',
-              life: 0.7
-            });
-          }
-          if (this.dragActor.onDrag) {
-            this.dragActor.onDrag(this.dragActor, this.currentWorld, this);
+        if (this.swipingAir) {
+          this.tryPopBubbleAt(wpt.x, wpt.y);
+          const speed = Math.hypot(vx, vy);
+          if (speed > 40) {
+            if (this.currentStage.onHeroSwipe) {
+              this.currentStage.onHeroSwipe(wpt.x, wpt.y, vx, vy);
+            }
+            this.disturbItemsAt(wpt.x, wpt.y, vx * 0.65, vy * 0.65, 120);
           }
         }
       }, { passive: false });
@@ -371,20 +320,17 @@
       const endPointer = e => {
         if (e.pointerId !== this.activePointerId) return;
         this.activePointerId = null;
-        this.lastInteractTime = this.time;
 
-        if (this.tassel.dragging) {
-          const pulledEnough = this.tassel.pull >= 30 || !this.pointerMoved;
-          this.tassel.dragging = false;
-          if (pulledEnough) {
-            this.tassel.pull = Math.max(this.tassel.pull, 42);
-            this.tassel.pullVel = -420;
-            this.tassel.swingVel = 4.5;
-            this.audio.tasselBell();
-            if (this.wonderMode) {
-              this.triggerWonderPinwheel();
-            } else if (this.magicCharge >= 100) {
-              this.enterWonderMode();
+        if (this.cord.dragging) {
+          const trigger = this.cord.pull >= 28 || !this.pointerMoved;
+          this.cord.dragging = false;
+          if (trigger) {
+            this.cord.pull = Math.max(this.cord.pull, 40);
+            this.cord.pullVel = -420;
+            this.cord.swingVel = 4.0;
+            this.audio.pullChain();
+            if (this.buildup >= 100 && !this.climaxTriggered[this.stageIndex]) {
+              this.launchClimax();
             } else {
               this.triggerFlip();
             }
@@ -392,42 +338,15 @@
           return;
         }
 
-        if (this.paintingRibbon) {
-          this.paintingRibbon = false;
-          return;
-        }
+        this.swipingAir = false;
 
         if (this.dragActor) {
           const actor = this.dragActor;
           this.dragActor = null;
           if (!this.pointerMoved) {
-            if (this.wonderMode) {
-              // In Zero-G Wonderland, tapping any floating friend does a joyful 360° somersault!
-              actor.somersaultVel = (actor.somersaultVel || 0) + 12.5;
-              actor.squashVel += 4.2;
-              actor.mood = 'giggle';
-              actor.moodTimer = 2.0;
-              actor.vx += (Math.random() - 0.5) * 140;
-              actor.vy += (Math.random() - 0.5) * 140;
-              this.audio.somersault();
-              this.spawnBurst(actor.x, actor.y, RAINBOW, 16, 'star');
-            }
-            if (actor.onTap) actor.onTap(actor, this.currentWorld, this);
-            this.addMagicCharge(16, actor.x, actor.y);
+            if (actor.onTap) actor.onTap(actor, this.currentStage, this);
           } else {
-            // Check generous drop targets!
-            let combined = false;
-            for (const other of this.currentWorld.actors) {
-              if (other === actor) continue;
-              const d = Math.hypot(actor.x - other.x, actor.y - other.y);
-              if (d < actor.radius + other.radius + 26) {
-                if (actor.onDropOn && actor.onDropOn(actor, other, this.currentWorld, this)) {
-                  combined = true;
-                  break;
-                }
-              }
-            }
-            this.addMagicCharge(combined ? 22 : 12, actor.x, actor.y);
+            this.addBuildup(12);
           }
         }
       };
@@ -436,15 +355,61 @@
       c.addEventListener('pointercancel', endPointer);
     }
 
+    tryPopBubbleAt(wx, wy) {
+      const items = this.currentStage.items;
+      for (let i = items.length - 1; i >= 0; i--) {
+        const it = items[i];
+        if (it.kind === 'bubble' && Math.hypot(wx - it.x, wy - it.y) <= it.size + 18) {
+          items.splice(i, 1);
+          this.audio.bubblePop(it.size);
+          // Tiny real water-mist ring when a soap bubble bursts!
+          for (let k = 0; k < 6; k++) {
+            const a = (k / 6) * PI * 2;
+            this.popDroplets.push({
+              x: it.x + Math.cos(a) * it.size * 0.6,
+              y: it.y + Math.sin(a) * it.size * 0.6,
+              vx: Math.cos(a) * 95,
+              vy: Math.sin(a) * 95,
+              size: 2.8,
+              life: 0.35,
+              maxLife: 0.35
+            });
+          }
+          this.addBuildup(6);
+          return true;
+        }
+      }
+      return false;
+    }
+
+    disturbItemsAt(wx, wy, impX, impY, radius) {
+      let touched = 0;
+      for (const it of this.currentStage.items) {
+        const dx = it.x - wx;
+        const dy = it.y - wy;
+        const d = Math.hypot(dx, dy);
+        if (d < radius) {
+          const f = 1 - d / radius;
+          const push = it.kind === 'bubble' || it.kind === 'leaf' || it.kind === 'dandelion' ? 0.95 : 0.72;
+          it.vx += (impX * 0.8 + (dx / (d + 1)) * 120) * f * push;
+          it.vy += (impY * 0.8 + (dy / (d + 1)) * 120) * f * push;
+          if (it.vrot !== undefined) it.vrot += (Math.random() - 0.5) * 8 * f;
+          touched++;
+        }
+      }
+      if (touched > 0 && this.currentStage.id === 'kitchen') {
+        this.audio.woodClack(0.35);
+      }
+    }
+
     hitTestActor(wx, wy) {
-      // Check in reverse draw order so riders on top get priority if tapped directly
-      const list = this.currentWorld.actors;
+      const list = this.currentStage.actors;
       let best = null;
       let bestDist = Infinity;
       for (let i = list.length - 1; i >= 0; i--) {
         const a = list[i];
         const d = Math.hypot(wx - a.x, wy - a.y);
-        if (d <= a.radius + 14 && d < bestDist) {
+        if (d <= a.radius + 10 && d < bestDist) {
           best = a;
           bestDist = d;
         }
@@ -452,8 +417,41 @@
       return best;
     }
 
+    addBuildup(amount, silent = false) {
+      const prev = this.buildup;
+      this.buildup = M.clamp(this.buildup + amount, 0, 100);
+      this.updateChargeRing();
+      if (prev < 100 && this.buildup >= 100) {
+        this.readyRealAt = performance.now();
+        if (!silent) this.audio.readyAlert();
+        document.getElementById('btn-flip').classList.add('super-ready');
+        this.cord.swingVel += 3.2;
+      }
+    }
+
+    updateChargeRing() {
+      const arc = document.getElementById('charge-arc');
+      if (!arc) return;
+      const circ = 320.44;
+      const ratio = M.clamp(this.buildup / 100, 0, 1);
+      arc.setAttribute('stroke-dashoffset', (circ * (1 - ratio)).toFixed(2));
+    }
+
+    launchClimax() {
+      this.climaxTriggered[this.stageIndex] = true;
+      this.everTriggeredClimax = true;
+      this.buildup = 0;
+      this.readyRealAt = null;
+      this.activeClimaxFlash = 2.8;
+      document.getElementById('btn-flip').classList.remove('super-ready', 'hint-pulse');
+      this.updateChargeRing();
+
+      this.currentStage.triggerClimax(this);
+      this.updateButtons();
+    }
+
     triggerFlip() {
-      if (this.isFlipping || this.wonderLaunching) return;
+      if (this.isFlipping) return;
       this.hasEverFlipped = true;
       this.isFlipping = true;
       this.flipMidTriggered = false;
@@ -461,394 +459,88 @@
       this.flipFrom = this.side === 0 ? 0 : PI;
       this.flipTo = this.side === 0 ? PI : PI * 2;
       this.side = this.side === 0 ? 1 : 0;
-      this.lastInteractTime = this.time;
 
-      // Update bottom-right Flip button spin
       const flipBtn = document.getElementById('btn-flip');
       flipBtn.classList.remove('hint-pulse');
       flipBtn.classList.toggle('flipped', this.side === 1);
 
-      this.audio.flip(this.side === 1);
-      this.addMagicCharge(34, 0, 0);
-      // Celebration sparkles along edges during flip
-      for (let i = 0; i < 16; i++) {
-        this.screenParticles.push({
-          x: Math.random() * this.width,
-          y: Math.random() * this.height,
-          vx: (Math.random() - 0.5) * 110,
-          vy: (Math.random() - 0.5) * 110,
-          size: 7 + Math.random() * 8,
-          color: RAINBOW[i % RAINBOW.length],
-          kind: 'sparkle',
-          life: 0.9,
-          maxLife: 0.9
-        });
-      }
+      this.audio.flipWhoosh();
+      this.addBuildup(30, true);
     }
 
-    // =========================================================================
-    // ZERO-G RAINBOW WONDERLAND (Guaranteed Under-60s Big Plot Twist!)
-    // =========================================================================
-    addMagicCharge(amount, wx = 0, wy = 0, silent = false) {
-      if (this.wonderMode || this.wonderLaunching) return;
-      const prev = this.magicCharge;
-      this.magicCharge = U.clamp(this.magicCharge + amount, 0, 100);
-      this.updateChargeRing();
-
-      if (!silent) {
-        const from = this.worldToScreen(wx, wy);
-        const flipBtn = document.getElementById('btn-flip');
-        const rect = flipBtn.getBoundingClientRect();
-        const tx = rect.left + rect.width / 2;
-        const ty = rect.top + rect.height / 2;
-        const sparkCount = amount >= 20 ? 3 : 2;
-        for (let i = 0; i < sparkCount; i++) {
-          this.chargeSparks.push({
-            sx: from.x + (Math.random() - 0.5) * 28,
-            sy: from.y + (Math.random() - 0.5) * 28,
-            tx,
-            ty,
-            t: -i * 0.08,
-            color: RAINBOW[Math.floor(Math.random() * RAINBOW.length)]
-          });
-        }
-        if (this.magicCharge < 100) {
-          this.audio.chargeSpark(this.magicCharge / 100);
-        }
-      }
-
-      if (prev < 100 && this.magicCharge >= 100) {
-        this.chargeReadySince = this.time;
-        this.chargeReadyRealAt = performance.now();
-        this.audio.chargeReady();
-        const flipBtn = document.getElementById('btn-flip');
-        flipBtn.classList.add('super-ready');
-        this.tassel.swingVel += 3.5;
-      }
-    }
-
-    updateChargeRing() {
-      const arc = document.getElementById('charge-arc');
-      if (!arc) return;
-      const circumference = 320.44;
-      const ratio = this.wonderMode ? 1 : U.clamp(this.magicCharge / 100, 0, 1);
-      arc.setAttribute('stroke-dashoffset', (circumference * (1 - ratio)).toFixed(2));
-    }
-
-    enterWonderMode() {
-      if (this.wonderLaunching) return;
-      this.hasEverFlipped = true;
-      this.isFlipping = false;
-      this.wonderMode = true;
-      this.wonderUnlocked = true;
-      this.wonderLaunching = true;
-      this.wonderLaunchT = 0;
-      this.wonderLaunchFrom = this.worldAngle;
-      this.wonderLaunchTo = this.worldAngle + PI * 4; // 2 joyful full pinwheel turns!
-      this.wonderBurstDone = false;
-      this.magicCharge = 100;
-      this.chargeReadySince = null;
-      this.lastInteractTime = this.time;
-      this.ribbon = [];
-      this.sunMoon.spinVel = 8;
-      this.sunMoon.pop = 1;
-      this.sunMoon.giggleTimer = 2.6;
-
-      // Update UI buttons
-      const flipBtn = document.getElementById('btn-flip');
-      flipBtn.classList.remove('hint-pulse', 'super-ready');
-      const wonderBtn = document.getElementById('btn-wonder');
-      wonderBtn.classList.add('unlocked', 'active-wonder');
-      this.updateChargeRing();
-
-      // Unmount riders so EVERY friend floats freely!
-      for (const a of this.currentWorld.actors) {
-        a.riderId = null;
-        a.ridingId = null;
-        a.mood = 'giggle';
-        a.moodTimer = 3.2;
-        a.somersaultAngle = 0;
-        a.somersaultVel = (Math.random() > 0.5 ? 1 : -1) * (8 + Math.random() * 4);
-      }
-
-      this.audio.wonderLaunch();
-    }
-
-    exitWonderMode() {
-      if (!this.wonderMode || this.wonderLaunching) return;
-      this.wonderMode = false;
-      this.magicCharge = 0;
-      this.chargeReadySince = null;
-      this.ribbon = [];
-      this.paintingRibbon = false;
-      this.worldAngle = this.side === 0 ? 0 : PI;
-      this.lastInteractTime = this.time;
-
-      for (const a of this.currentWorld.actors) {
-        a.somersaultAngle = 0;
-        a.somersaultVel = 0;
-      }
-
-      document.getElementById('btn-wonder').classList.remove('active-wonder');
-      document.getElementById('btn-flip').classList.remove('super-ready');
-      this.updateChargeRing();
-      this.audio.wonderExit();
-    }
-
-    triggerWonderPinwheel() {
-      if (this.wonderLaunching) return;
-      this.wonderLaunching = true;
-      this.wonderLaunchT = 0;
-      this.wonderLaunchFrom = this.worldAngle;
-      this.side = this.side === 0 ? 1 : 0;
-      this.wonderLaunchTo = this.worldAngle + PI * 3; // 1.5 joyful turns -> flips everyone mid-air!
-      this.wonderBurstDone = false;
-      document.getElementById('btn-flip').classList.toggle('flipped', this.side === 1);
-      this.sunMoon.spinVel += 10;
-      this.sunMoon.pop = 1;
-      this.sunMoon.giggleTimer = 2.2;
-      for (const a of this.currentWorld.actors) {
-        a.somersaultVel = (a.somersaultVel || 0) + 11;
-        a.squashVel += 4;
-        a.mood = 'giggle';
-        a.moodTimer = 2.0;
-      }
-      this.audio.sunMoonBoom();
-    }
-
-    tapSunMoon() {
-      this.sunMoon.spinVel += 11;
-      this.sunMoon.pop = 1;
-      this.sunMoon.giggleTimer = 2.2;
-      this.audio.sunMoonBoom();
-      this.spawnBurst(0, -8, RAINBOW, 28, 'star');
-      this.spawnBurst(0, -8, ['#FF9EBB', '#FFD166', '#72EFDD', '#D5B8FF'], 14, 'heart');
-      for (const a of this.currentWorld.actors) {
-        a.somersaultVel = (a.somersaultVel || 0) + 10;
-        a.squashVel += 3.8;
-        a.mood = 'giggle';
-        a.moodTimer = 2.0;
-        const ang = Math.atan2(a.y, a.x);
-        a.vx += Math.cos(ang) * 120;
-        a.vy += Math.sin(ang) * 120;
-      }
-    }
-
-    addRibbonPoint(wx, wy) {
-      const last = this.ribbon[this.ribbon.length - 1];
-      if (last) {
-        const d = Math.hypot(wx - last.x, wy - last.y);
-        if (d < 8) return;
-        this.ribbonNoteAccum += d;
-        if (this.ribbonNoteAccum > 58) {
-          this.ribbonNoteAccum = 0;
-          this.audio.ribbonNote(this.ribbonNoteIdx++);
-        }
-      } else {
-        this.audio.ribbonNote(this.ribbonNoteIdx++);
-      }
-      this.ribbon.push({ x: wx, y: wy, life: 1.25, maxLife: 1.25 });
-      if (this.ribbon.length > 52) this.ribbon.shift();
-
-      if (Math.random() < 0.6) {
-        this.spawnParticle({
-          x: wx + (Math.random() - 0.5) * 18,
-          y: wy + (Math.random() - 0.5) * 18,
-          vx: (Math.random() - 0.5) * 55,
-          vy: (Math.random() - 0.5) * 55,
-          size: 6 + Math.random() * 6,
-          color: RAINBOW[Math.floor(Math.random() * RAINBOW.length)],
-          kind: Math.random() < 0.5 ? 'sparkle' : 'star',
-          life: 0.75
-        });
-      }
-    }
-
-    switchWorld(idx) {
-      if (idx === this.worldIndex || idx < 0 || idx >= this.worlds.length) return;
-      this.worldIndex = idx;
-      this.currentWorld = this.worlds[idx];
+    switchStage(idx) {
+      if (idx === this.stageIndex || idx < 0 || idx >= this.stages.length) return;
+      this.stageIndex = idx;
+      this.currentStage = this.stages[idx];
       this.dragActor = null;
-      this.particles = [];
-      this.screenParticles = [];
-      this.flyingStars = [];
-      if (this.celebrationTimeout) {
-        clearTimeout(this.celebrationTimeout);
-        this.celebrationTimeout = null;
-      }
-      this.worldFade = 1;
-      this.lastInteractTime = this.time;
-      this.audio.worldSwitch();
-
-      // Gently reset orientation to Side A on new world entry for a fresh surprise!
+      this.swipingAir = false;
+      this.swipeFx = [];
+      this.popDroplets = [];
       this.side = 0;
       this.worldAngle = 0;
-      this.flipBlend = 0;
-      this.morph = 0;
       this.isFlipping = false;
-      this.ribbon = [];
-      this.paintingRibbon = false;
-      if (this.wonderMode) {
-        // Place actors nicely around the Giant Sun-Moon in Zero-G!
-        const list = this.currentWorld.actors;
-        list.forEach((a, i) => {
-          const ang = (i / list.length) * PI * 2 - PI / 2;
-          a.x = Math.cos(ang) * 310;
-          a.y = Math.sin(ang) * 175;
-          a.somersaultAngle = 0;
-          a.somersaultVel = 6;
-        });
-      }
-      document.getElementById('btn-flip').classList.remove('flipped');
-      this.updateWorldButtons();
-    }
-
-    resetCurrentWorld() {
-      this.worlds[this.worldIndex] = global.Worlds.createByIndex(this.worldIndex);
-      this.currentWorld = this.worlds[this.worldIndex];
-      this.celebratedWorlds[this.worldIndex] = false;
-      this.dragActor = null;
-      this.particles = [];
-      this.screenParticles = [];
-      this.flyingStars = [];
-      if (this.celebrationTimeout) {
-        clearTimeout(this.celebrationTimeout);
-        this.celebrationTimeout = null;
-      }
-      this.side = 0;
-      this.worldAngle = 0;
-      this.flipBlend = 0;
-      this.morph = 0;
-      this.isFlipping = false;
-      this.wonderMode = false;
-      this.wonderBlend = 0;
-      this.wonderLaunching = false;
-      this.ribbon = [];
-      this.paintingRibbon = false;
-      this.magicCharge = 0;
-      this.chargeReadySince = null;
-      this.worldFade = 0.85;
+      this.stageFade = 0.85;
+      this.buildup = this.climaxTriggered[idx] ? 0 : 25;
+      this.readyRealAt = null;
       document.getElementById('btn-flip').classList.remove('flipped', 'super-ready');
-      document.getElementById('btn-wonder').classList.remove('active-wonder');
+      this.audio.stageSwitch();
       this.updateChargeRing();
-      this.audio.worldSwitch();
-      this.updateWorldButtons();
+      this.updateButtons();
     }
 
-    unlockMiracle(idx, wx, wy) {
-      if (this.currentWorld.miracles[idx]) return;
-      this.currentWorld.miracles[idx] = true;
-      this.audio.miracle();
-      this.spawnBurst(wx, wy, RAINBOW, 22, 'star');
-      this.addMagicCharge(25, wx, wy, true);
-
-      const from = this.worldToScreen(wx, wy);
-      const target = this.getStarSlotPos(idx);
-      this.flyingStars.push({
-        idx,
-        sx: from.x,
-        sy: from.y,
-        tx: target.x,
-        ty: target.y,
-        t: 0
-      });
-
-      this.updateWorldButtons();
-
-      // Check if all 5 miracles in this world are now complete!
-      if (this.currentWorld.miracles.every(Boolean) && !this.celebratedWorlds[this.worldIndex]) {
-        this.celebratedWorlds[this.worldIndex] = true;
-        const targetWorld = this.worldIndex;
-        this.celebrationTimeout = setTimeout(() => {
-          this.celebrationTimeout = null;
-          if (this.worldIndex === targetWorld) this.startCelebration();
-        }, 550);
-      }
+    resetCurrentStage() {
+      this.stages[this.stageIndex] = global.Stages.createByIndex(this.stageIndex, this.patterns);
+      this.currentStage = this.stages[this.stageIndex];
+      this.climaxTriggered[this.stageIndex] = false;
+      this.dragActor = null;
+      this.swipingAir = false;
+      this.swipeFx = [];
+      this.popDroplets = [];
+      this.side = 0;
+      this.worldAngle = 0;
+      this.isFlipping = false;
+      this.buildup = 0;
+      this.readyRealAt = null;
+      this.startRealTime = performance.now();
+      this.stageFade = 0.85;
+      document.getElementById('btn-flip').classList.remove('flipped', 'super-ready');
+      this.audio.stageSwitch();
+      this.updateChargeRing();
+      this.updateButtons();
     }
 
-    startCelebration() {
-      this.celebrationTimer = 4.2;
-      this.audio.celebration();
-      this.currentWorld.actors.forEach(a => {
-        a.squashVel += 5;
-        a.mood = 'giggle';
-        a.moodTimer = 3.6;
-      });
-      for (let i = 0; i < 65; i++) {
-        this.screenParticles.push({
-          x: this.width * (0.1 + Math.random() * 0.8),
-          y: -20 - Math.random() * 140,
-          vx: (Math.random() - 0.5) * 180,
-          vy: 140 + Math.random() * 210,
-          size: 9 + Math.random() * 10,
-          color: RAINBOW[i % RAINBOW.length],
-          kind: i % 3 === 0 ? 'heart' : (i % 3 === 1 ? 'note' : 'star'),
-          life: 3.4 + Math.random() * 1.2,
-          maxLife: 4.2
-        });
-      }
-      this.updateWorldButtons();
-    }
-
-    getStarSlotPos(idx) {
-      const gap = 42;
-      const startX = this.width / 2 - gap * 2;
-      return { x: startX + idx * gap, y: 38 };
-    }
-
-    updateWorldButtons() {
-      const allDoneInCurrent = this.currentWorld.miracles.every(Boolean);
-      const nextUnfinished = this.worlds.findIndex((w, i) => i !== this.worldIndex && !w.miracles.every(Boolean));
+    updateButtons() {
+      const stageDone = this.climaxTriggered[this.stageIndex];
+      const nextUnseen = this.stages.findIndex((_, i) => i !== this.stageIndex && !this.climaxTriggered[i]);
 
       document.querySelectorAll('.world-btn').forEach(btn => {
         const idx = parseInt(btn.dataset.world, 10);
-        btn.classList.toggle('active', idx === this.worldIndex);
-        btn.classList.toggle('celebrate-nudge', allDoneInCurrent && idx === nextUnfinished);
+        btn.classList.toggle('active', idx === this.stageIndex);
+        btn.classList.toggle('celebrate-nudge', stageDone && idx === nextUnseen);
         const dotsEl = btn.querySelector('.world-dots');
         if (dotsEl) {
-          const w = this.worlds[idx];
-          if (dotsEl.children.length !== 5) {
+          const st = this.stages[idx];
+          if (dotsEl.children.length !== 3) {
             dotsEl.innerHTML = '';
-            for (let k = 0; k < 5; k++) {
+            for (let k = 0; k < 3; k++) {
               const sp = document.createElement('span');
               sp.className = 'world-dot';
               dotsEl.appendChild(sp);
             }
           }
-          for (let k = 0; k < 5; k++) {
-            dotsEl.children[k].classList.toggle('lit', !!w.miracles[k]);
+          for (let k = 0; k < 3; k++) {
+            dotsEl.children[k].classList.toggle('lit', !!st.discoveries[k]);
           }
         }
       });
-    }
 
-    spawnParticle(p) {
-      this.particles.push(Object.assign({
-        vx: 0,
-        vy: 0,
-        size: 8,
-        color: '#FFD166',
-        kind: 'sparkle',
-        life: 1.0,
-        maxLife: p.life || 1.0
-      }, p));
-    }
-
-    spawnBurst(x, y, colors, count = 12, kind = 'sparkle') {
-      for (let i = 0; i < count; i++) {
-        const a = (i / count) * PI * 2 + Math.random() * 0.4;
-        const sp = 60 + Math.random() * 140;
-        this.spawnParticle({
-          x,
-          y,
-          vx: Math.cos(a) * sp,
-          vy: Math.sin(a) * sp,
-          size: 7 + Math.random() * 7,
-          color: colors[i % colors.length],
-          kind,
-          life: 0.75 + Math.random() * 0.45
-        });
-      }
+      // Update unlockable Encore Burst button icon for current stage!
+      const climaxBtn = document.getElementById('btn-climax');
+      climaxBtn.classList.toggle('unlocked', this.everTriggeredClimax);
+      climaxBtn.classList.toggle('active-burst', this.activeClimaxFlash > 0);
+      climaxBtn.querySelectorAll('.climax-icon').forEach(g => {
+        g.style.display = parseInt(g.dataset.stage, 10) === this.stageIndex ? '' : 'none';
+      });
     }
 
     loop(now) {
@@ -861,94 +553,28 @@
 
     update(dt) {
       this.time += dt;
-      this.worldFade = Math.max(0, this.worldFade - dt * 2.8);
-      if (this.celebrationTimer > 0) this.celebrationTimer -= dt;
+      this.stageFade = Math.max(0, this.stageFade - dt * 2.8);
+      if (this.activeClimaxFlash > 0) {
+        this.activeClimaxFlash = Math.max(0, this.activeClimaxFlash - dt);
+        if (this.activeClimaxFlash === 0) this.updateButtons();
+      }
 
-      // Gentle pulse on Flip button if player hasn't flipped yet after 3.5s
-      if (!this.hasEverFlipped && this.time > 3.5) {
+      if (!this.hasEverFlipped && this.time > 4.0) {
         document.getElementById('btn-flip').classList.add('hint-pulse');
       }
 
-      // Real wall-clock passive charge & auto-trigger BEFORE first Wonder unlock -> 100% guaranteed < 60s!
-      if (!this.wonderUnlocked && !this.wonderMode && !this.wonderLaunching) {
+      // Real wall-clock passive buildup -> 100% guaranteed <60s real-causality Big Climax!
+      if (!this.everTriggeredClimax && !this.climaxTriggered[this.stageIndex]) {
         const nowMs = performance.now();
         const realElapsed = (nowMs - this.startRealTime) / 1000;
-        const passiveFloor = U.clamp((realElapsed / 34) * 100, 0, 100);
-        if (this.magicCharge < passiveFloor) {
-          this.addMagicCharge(passiveFloor - this.magicCharge, 0, 0, true);
+        const passiveFloor = M.clamp((realElapsed / 34) * 100, 0, 100);
+        if (this.buildup < passiveFloor) {
+          this.addBuildup(passiveFloor - this.buildup, true);
         }
-        const readyWaitSec = this.chargeReadyRealAt ? (nowMs - this.chargeReadyRealAt) / 1000 : 0;
-        if ((this.magicCharge >= 100 && readyWaitSec >= 4.0 && !this.isFlipping) || (realElapsed >= 40 && !this.isFlipping)) {
-          // Playful auto-tug on the Star-Bell Tassel so even a shy observer experiences the big twist!
-          this.tassel.pull = 54;
-          this.tassel.pullVel = -420;
-          this.tassel.swingVel = 5;
-          this.audio.tasselBell();
-          this.enterWonderMode();
+        const readyWait = this.readyRealAt ? (nowMs - this.readyRealAt) / 1000 : 0;
+        if ((this.buildup >= 100 && readyWait >= 4.0 && !this.isFlipping) || (realElapsed >= 40 && !this.isFlipping)) {
+          this.launchClimax();
         }
-      }
-
-      // Smooth Wonder Mode visual blend
-      const targetWonder = this.wonderMode ? 1 : 0;
-      this.wonderBlend = U.lerp(this.wonderBlend, targetWonder, Math.min(1, dt * 3.4));
-
-      // Update Wonder Launch Pinwheel Spin
-      if (this.wonderLaunching) {
-        const dur = (this.wonderLaunchTo - this.wonderLaunchFrom) > PI * 2.5 ? 1.35 : 0.88;
-        this.wonderLaunchT += dt / dur;
-        if (this.wonderLaunchT >= 0.44 && !this.wonderBurstDone) {
-          this.wonderBurstDone = true;
-          // Giant joyful rainbow eruption!
-          for (let i = 0; i < 48; i++) {
-            const ang = (i / 48) * PI * 2;
-            const sp = 160 + Math.random() * 280;
-            this.screenParticles.push({
-              x: this.cx,
-              y: this.cy,
-              vx: Math.cos(ang) * sp,
-              vy: Math.sin(ang) * sp,
-              size: 10 + Math.random() * 11,
-              color: RAINBOW[i % RAINBOW.length],
-              kind: i % 4 === 0 ? 'heart' : (i % 4 === 1 ? 'note' : (i % 4 === 2 ? 'bubble' : 'star')),
-              life: 1.8 + Math.random() * 0.9,
-              maxLife: 2.7
-            });
-          }
-          // Arrange floating characters nicely around the Giant Sun-Moon!
-          const list = this.currentWorld.actors;
-          list.forEach((a, i) => {
-            const ang = (i / list.length) * PI * 2 - PI / 2;
-            a.vx = Math.cos(ang) * 190;
-            a.vy = Math.sin(ang) * 140;
-          });
-        }
-        if (this.wonderLaunchT >= 1) {
-          this.wonderLaunchT = 1;
-          this.wonderLaunching = false;
-          this.worldAngle = this.side === 0 ? 0 : PI;
-        } else {
-          const e = easeFlip(this.wonderLaunchT);
-          this.worldAngle = U.lerp(this.wonderLaunchFrom, this.wonderLaunchTo, e);
-        }
-      }
-
-      // Giant Center Sun-Moon animation
-      this.sunMoon.angle += dt * (0.35 + this.sunMoon.spinVel);
-      this.sunMoon.spinVel *= Math.pow(0.18, dt);
-      this.sunMoon.pop = Math.max(0, this.sunMoon.pop - dt * 2.6);
-      this.sunMoon.giggleTimer = Math.max(0, this.sunMoon.giggleTimer - dt);
-
-      // Update Charge Sparks flying to the Flip Medallion
-      for (let i = this.chargeSparks.length - 1; i >= 0; i--) {
-        const sp = this.chargeSparks[i];
-        sp.t += dt * 1.9;
-        if (sp.t >= 1) this.chargeSparks.splice(i, 1);
-      }
-
-      // Update Rainbow Gravity Ribbon points
-      for (let i = this.ribbon.length - 1; i >= 0; i--) {
-        this.ribbon[i].life -= dt;
-        if (this.ribbon[i].life <= 0) this.ribbon.splice(i, 1);
       }
 
       // 1. Update 180-degree world flip animation
@@ -956,206 +582,248 @@
         this.flipProgress += dt / this.flipDuration;
         if (this.flipProgress >= 0.45 && !this.flipMidTriggered) {
           this.flipMidTriggered = true;
-          // Give actors a gentle playful tumble nudge toward their new home!
-          this.currentWorld.actors.forEach(a => {
-            a.squashVel += 3.8;
-            a.wobbleVel += (Math.random() > 0.5 ? 1 : -1) * 5;
-          });
+          this.currentStage.onFlip(this.side, this);
+          // Give loose items and non-fixed actors a real tumbling release!
+          for (const a of this.currentStage.actors) {
+            if (!a.fixed) {
+              a.vx += (Math.random() - 0.5) * 90;
+              a.vrot += (Math.random() - 0.5) * 5;
+            }
+          }
+          for (const it of this.currentStage.items) {
+            it.vx += (Math.random() - 0.5) * 80;
+          }
         }
         if (this.flipProgress >= 1) {
           this.flipProgress = 1;
           this.isFlipping = false;
           this.worldAngle = this.side === 0 ? 0 : PI;
-          this.currentWorld.onFlipComplete(this.side, this);
         } else {
-          const e = easeFlip(this.flipProgress);
-          this.worldAngle = U.lerp(this.flipFrom, this.flipTo, e);
+          this.worldAngle = M.lerp(this.flipFrom, this.flipTo, easeFlip(this.flipProgress));
         }
       }
 
-      this.flipBlend = (1 - Math.cos(this.worldAngle)) * 0.5;
-      this.morph = U.smoothstep(0.16, 0.84, this.flipBlend);
-
-      // 2. Update dangling Pull-Tassel pendulum + elastic spring
-      if (!this.tassel.dragging) {
-        const springF = -160 * this.tassel.pull - 14 * this.tassel.pullVel;
-        this.tassel.pullVel += springF * dt;
-        this.tassel.pull += this.tassel.pullVel * dt;
-        if (this.tassel.pull < -14) {
-          this.tassel.pull = -14;
-          this.tassel.pullVel *= -0.3;
+      // 2. Update realistic Pull-Cord spring pendulum
+      if (!this.cord.dragging) {
+        const springF = -165 * this.cord.pull - 15 * this.cord.pullVel;
+        this.cord.pullVel += springF * dt;
+        this.cord.pull += this.cord.pullVel * dt;
+        if (this.cord.pull < -10) {
+          this.cord.pull = -10;
+          this.cord.pullVel *= -0.3;
         }
-        const idleTarget = Math.sin(this.time * 1.9) * (this.hasEverFlipped ? 0.05 : 0.14);
-        const swingF = -24 * (this.tassel.swing - idleTarget) - 3.6 * this.tassel.swingVel;
-        this.tassel.swingVel += swingF * dt;
-        this.tassel.swing += this.tassel.swingVel * dt;
+        const idle = Math.sin(this.time * 1.7) * 0.04;
+        const swingF = -26 * (this.cord.swing - idle) - 4.0 * this.cord.swingVel;
+        this.cord.swingVel += swingF * dt;
+        this.cord.swing += this.cord.swingVel * dt;
       }
 
-      // 3. Update world custom logic & actor spring physics
-      this.currentWorld.update(dt, this);
+      // 3. Stage-specific real-world behaviors
+      const st = this.currentStage;
+      st.update(dt, this);
 
-      const actors = this.currentWorld.actors;
-      const latestRibbon = this.ribbon.length ? this.ribbon[this.ribbon.length - 1] : null;
+      // Gravity direction in world space (+y down in Side 0, -y down in Side 1!)
+      const gravDir = this.side === 0 ? 1 : -1;
+      const GRAV = 780 * gravDir;
 
-      for (let idx = 0; idx < actors.length; idx++) {
-        const a = actors[idx];
-        if (a.moodTimer > 0) a.moodTimer -= dt;
+      // 4. Honest rigid-body & buoyancy physics for actors
+      for (const a of st.actors) {
+        const sqDiff = 1 - a.squash;
+        a.squashVel += (sqDiff * 165 - a.squashVel * 12) * dt;
+        a.squash = M.clamp(a.squash + a.squashVel * dt, 0.78, 1.24);
 
-        // Somersault rotation decay in Wonder Mode
-        if (a.somersaultVel) {
-          a.somersaultAngle = (a.somersaultAngle || 0) + a.somersaultVel * dt;
-          a.somersaultVel *= Math.pow(0.14, dt);
-          if (Math.abs(a.somersaultVel) < 0.12) {
-            a.somersaultVel = 0;
+        if (a.fixed || this.dragActor === a) continue;
+        if (a.state && a.state.perchedOnFlower && this.side === 0) continue;
+
+        // Bathroom real buoyancy when upright
+        if (st.id === 'bathroom' && a.buoyant && this.side === 0 && a.y > st.waterLineY - 22) {
+          const depth = a.y - (st.waterLineY - 8);
+          a.vy += (-depth * 26 - a.vy * 4.5) * dt;
+          a.vx *= Math.pow(0.25, dt);
+          a.rot = M.lerp(a.rot, Math.sin(this.time * 2.4 + a.x * 0.02) * 0.08, Math.min(1, dt * 6));
+        } else {
+          a.vy += GRAV * dt;
+          // Park wind gently rolls the red playground ball
+          if (st.id === 'park' && a.id === 'redBall' && st.windForce > 50) {
+            a.vx += st.windForce * 0.65 * dt;
           }
         }
-        if (!a.somersaultVel && a.somersaultAngle) {
-          // Smoothly unwind to nearest upright 2*PI multiple!
-          const nearest = Math.round(a.somersaultAngle / (PI * 2)) * (PI * 2);
-          a.somersaultAngle = U.lerp(a.somersaultAngle, nearest, Math.min(1, dt * 6));
-          if (Math.abs(a.somersaultAngle - nearest) < 0.01) a.somersaultAngle = 0;
+
+        a.x += a.vx * dt;
+        a.y += a.vy * dt;
+        a.rot += a.vrot * dt;
+        a.vrot *= Math.pow(0.25, dt);
+
+        // Floor & ceiling collisions
+        const maxY = st.floorY - a.floorOffset;
+        const minY = st.ceilY + a.floorOffset;
+        if (a.y > maxY) {
+          if (Math.abs(a.vy) > 95) {
+            this.playActorImpact(a, Math.abs(a.vy) / 550);
+            a.squashVel -= 2.2;
+          }
+          a.y = maxY;
+          a.vy = -a.vy * a.restitution;
+          if (Math.abs(a.vy) < 28) a.vy = 0;
+          a.vx *= Math.pow(0.18, dt);
+        } else if (a.y < minY) {
+          if (Math.abs(a.vy) > 95) {
+            this.playActorImpact(a, Math.abs(a.vy) / 550);
+            a.squashVel -= 2.2;
+          }
+          a.y = minY;
+          a.vy = -a.vy * a.restitution;
+          if (Math.abs(a.vy) < 28) a.vy = 0;
+          a.vx *= Math.pow(0.18, dt);
         }
 
-        // Harmonic squash-and-stretch spring
-        const sqDiff = 1 - a.scaleY;
-        a.squashVel += (sqDiff * 170 - a.squashVel * 11) * dt;
-        a.scaleY = U.clamp(a.scaleY + a.squashVel * dt, 0.72, 1.32);
-        a.scaleX = 2 - a.scaleY;
+        // Walls
+        if (a.x < -515) { a.x = -515; a.vx = Math.abs(a.vx) * 0.65; }
+        if (a.x > 515) { a.x = 515; a.vx = -Math.abs(a.vx) * 0.65; }
 
-        // Gentle wobble spring
-        a.wobbleVel += (-a.wobble * 90 - a.wobbleVel * 8) * dt;
-        a.wobble = U.clamp(a.wobble + a.wobbleVel * dt, -0.35, 0.35);
-
-        // ZERO-GRAVITY FLOATING PHYSICS IN WONDER MODE!
-        if (this.wonderMode && this.dragActor !== a) {
-          // Gentle orbital breeze around the Giant Center Sun-Moon
-          const orbitAng = (idx / actors.length) * PI * 2 + this.time * 0.38;
-          const targetX = latestRibbon ? latestRibbon.x + Math.cos(orbitAng) * 145 : Math.cos(orbitAng) * 335;
-          const targetY = latestRibbon ? latestRibbon.y + Math.sin(orbitAng) * 125 : Math.sin(orbitAng) * 185;
-          a.vx += (targetX - a.x) * (latestRibbon ? 3.2 : 1.45) * dt;
-          a.vy += (targetY - a.y) * (latestRibbon ? 3.2 : 1.45) * dt;
-
-          // Keep a clean bubble cushion around the Giant Center Sun-Moon so its smiling face is always clear!
-          const dCenter = Math.hypot(a.x, a.y + 8);
-          if (dCenter < 215 && dCenter > 0.1) {
-            const push = (215 - dCenter) * 7.5;
-            a.vx += (a.x / dCenter) * push * dt;
-            a.vy += ((a.y + 8) / dCenter) * push * dt;
-          }
-
-          // Plush balloon soft bounce between floating friends
-          for (let j = idx + 1; j < actors.length; j++) {
-            const b = actors[j];
-            const dx = a.x - b.x;
-            const dy = a.y - b.y;
-            const dist = Math.hypot(dx, dy);
-            if (dist < 142 && dist > 0.1) {
-              const rep = (142 - dist) * 3.8 * dt;
-              const nx = dx / dist;
-              const ny = dy / dist;
-              a.vx += nx * rep;
-              a.vy += ny * rep;
-              b.vx -= nx * rep;
-              b.vy -= ny * rep;
-            }
-          }
-
-          a.x += a.vx * dt;
-          a.y += a.vy * dt;
-          a.vx *= Math.pow(0.22, dt);
-          a.vy *= Math.pow(0.22, dt);
-          a.x = U.clamp(a.x, -485, 485);
-          a.y = U.clamp(a.y, -245, 245);
-          continue;
-        }
-
-        // Position settling toward Side A or Side B resting homes (unless dragged or riding!)
-        if (this.dragActor !== a && !a.ridingId) {
-          const home = this.side === 0 ? a.homeA : a.homeB;
-          const isFloat = this.side === 0 ? a.floatingA : a.floatingB;
-          const bob = isFloat ? Math.sin(this.time * 2.3 + a.bobPhase) * 11 : 0;
-
-          if (this.isFlipping) {
-            // Smooth dreamy transition to new home during flip
-            a.x = U.lerp(a.x, home.x, Math.min(1, dt * 4.5));
-            a.y = U.lerp(a.y, home.y + bob, Math.min(1, dt * 4.5));
-            a.vx *= 0.85;
-            a.vy *= 0.85;
-          } else {
-            // Apply light velocity impulses (like sheep hopping or boat sliding!)
-            const gravDir = this.side === 0 ? 1 : -1;
-            if (!isFloat) {
-              a.vy += gravDir * 680 * dt;
-            }
-            a.x += a.vx * dt;
-            a.y += a.vy * dt;
-            a.vx *= Math.pow(0.08, dt);
-
-            if (isFloat) {
-              a.vy *= Math.pow(0.1, dt);
-              // Floating actors stay where placed horizontally, bob gently around target height
-              a.y = U.lerp(a.y, home.y + bob, Math.min(1, dt * 3.5));
-            } else {
-              // Grounded actors rest smoothly on current ground plane!
-              const floorY = home.y;
-              if (this.side === 0 && a.y > floorY) {
-                if (a.vy > 80) a.squashVel -= 3.2;
-                a.y = floorY;
-                a.vy = 0;
-              } else if (this.side === 1 && a.y < floorY) {
-                if (a.vy < -80) a.squashVel -= 3.2;
-                a.y = floorY;
-                a.vy = 0;
-              }
-            }
-            a.x = U.clamp(a.x, -490, 490);
-            a.y = U.clamp(a.y, -260, 260);
-          }
+        // Upright settle for non-rolling things (cups, pitcher, cat, duck, soap, bucket, sparrow)
+        if (a.id !== 'redBall' && a.id !== 'redApple') {
+          const targetRot = this.side === 1 && (a.id === 'pitcher' || a.id === 'waterCup' || a.id === 'soapPump' || a.id === 'acornBucket') ? 0 : 0;
+          a.rot = M.lerp(a.rot, targetRot, Math.min(1, dt * 5));
+        } else {
+          a.rot += a.vx * dt * 0.02;
         }
       }
 
-      // 4. Update world particles
-      for (let i = this.particles.length - 1; i >= 0; i--) {
-        const p = this.particles[i];
+      // 5. Honest physics for loose real items (popcorn, glass marbles, bubbles, water, leaves, dandelion seeds, acorns!)
+      const items = st.items;
+      for (let i = items.length - 1; i >= 0; i--) {
+        const it = items[i];
+        it.age = (it.age || 0) + dt;
+        if (it.life !== undefined) {
+          it.life -= dt;
+          if (it.life <= 0) {
+            items.splice(i, 1);
+            continue;
+          }
+        }
+
+        if (it.kind === 'bubble') {
+          // Real buoyant soap bubble rises gently AGAINST gravity & drifts in warm air!
+          it.vy += -gravDir * 52 * dt;
+          it.vx += Math.sin(this.time * 1.9 + it.seed) * 28 * dt;
+          it.vx *= Math.pow(0.45, dt);
+          it.vy *= Math.pow(0.5, dt);
+        } else if (it.kind === 'dandelion') {
+          // Delicate tanpopo seed floats lightly on park wind!
+          it.flutterPhase = (it.flutterPhase || 0) + dt * 3.2;
+          it.vy += gravDir * 22 * dt + Math.sin(it.flutterPhase) * 18 * dt;
+          it.vx += ((st.windForce || 20) * 0.7 - it.vx) * dt * 1.6;
+          it.vx *= Math.pow(0.6, dt);
+          it.vy *= Math.pow(0.42, dt);
+        } else if (it.kind === 'leaf') {
+          // Realistic aerodynamic leaf flutter!
+          it.flutterPhase = (it.flutterPhase || 0) + dt * 4.8;
+          it.vy += gravDir * 95 * dt;
+          it.vx += ((st.windForce || 18) * 0.85 + Math.cos(it.flutterPhase) * 110 - it.vx) * dt * 1.5;
+          it.vy *= Math.pow(0.32, dt);
+          it.rot += (it.vrot || 1) * dt;
+        } else if (it.kind === 'water') {
+          it.vy += GRAV * 1.05 * dt;
+        } else {
+          // Solid items: popcorn, glass marbles, acorns!
+          it.vy += GRAV * dt;
+          it.rot = (it.rot || 0) + (it.vrot || 0) * dt;
+          it.vrot = (it.vrot || 0) * Math.pow(0.35, dt);
+        }
+
+        it.x += it.vx * dt;
+        it.y += it.vy * dt;
+
+        // Boundaries
+        const topLim = st.ceilY + it.size;
+        const botLim = st.floorY - it.size;
+
+        if (it.kind === 'bubble') {
+          if (it.y < topLim) { it.y = topLim; it.vy = Math.abs(it.vy) * 0.4; }
+          if (it.y > botLim) { it.y = botLim; it.vy = -Math.abs(it.vy) * 0.4; }
+          if (it.x < -550) { it.x = -550; it.vx = Math.abs(it.vx) * 0.6; }
+          if (it.x > 550) { it.x = 550; it.vx = -Math.abs(it.vx) * 0.6; }
+        } else if (it.kind === 'leaf' || it.kind === 'dandelion') {
+          if (it.y > botLim) { it.y = botLim; it.vy = 0; it.vx *= 0.8; }
+          if (it.y < topLim) { it.y = topLim; it.vy = 0; it.vx *= 0.8; }
+          // Wrap around softly horizontally during big park gusts so the breeze feels continuous!
+          if (it.x > 590) { it.x = -580; it.y = -210 + Math.random() * 340; }
+          if (it.x < -590) { it.x = 580; it.y = -210 + Math.random() * 340; }
+        } else if (it.kind === 'water') {
+          if (it.y > botLim || it.y < topLim) {
+            items.splice(i, 1);
+            continue;
+          }
+        } else {
+          // Solid popcorn / marble / acorn floor & wall bounce!
+          const rest = it.restitution || 0.5;
+          if (it.y > botLim) {
+            if (it.kind === 'marble' && Math.abs(it.vy) > 130) this.audio.glassClink(0.45);
+            it.y = botLim;
+            it.vy = -it.vy * rest;
+            if (Math.abs(it.vy) < 24) it.vy = 0;
+            it.vx *= Math.pow(0.15, dt);
+          } else if (it.y < topLim) {
+            if (it.kind === 'marble' && Math.abs(it.vy) > 130) this.audio.glassClink(0.45);
+            it.y = topLim;
+            it.vy = -it.vy * rest;
+            if (Math.abs(it.vy) < 24) it.vy = 0;
+            it.vx *= Math.pow(0.15, dt);
+          }
+          if (it.x < -545) { it.x = -545; it.vx = Math.abs(it.vx) * 0.6; }
+          if (it.x > 545) { it.x = 545; it.vx = -Math.abs(it.vx) * 0.6; }
+        }
+      }
+
+      // Soft physical piling between solid items (so popcorn & marbles form real mounds!)
+      for (let i = 0; i < items.length; i++) {
+        const a = items[i];
+        if (a.kind !== 'popcorn' && a.kind !== 'marble' && a.kind !== 'acorn') continue;
+        for (let j = i + 1; j < Math.min(items.length, i + 28); j++) {
+          const b = items[j];
+          if (b.kind !== 'popcorn' && b.kind !== 'marble' && b.kind !== 'acorn') continue;
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          const minD = (a.size + b.size) * 0.78;
+          const d2 = dx * dx + dy * dy;
+          if (d2 > 0.01 && d2 < minD * minD) {
+            const d = Math.sqrt(d2);
+            const overlap = (minD - d) * 0.42;
+            const nx = dx / d;
+            const ny = dy / d;
+            a.x -= nx * overlap;
+            a.y -= ny * overlap;
+            b.x += nx * overlap;
+            b.y += ny * overlap;
+          }
+        }
+      }
+
+      // Update tiny pop mist droplets & subtle air-swipe streaks
+      for (let i = this.popDroplets.length - 1; i >= 0; i--) {
+        const p = this.popDroplets[i];
         p.life -= dt;
-        if (p.life <= 0) {
-          this.particles.splice(i, 1);
-          continue;
-        }
+        if (p.life <= 0) { this.popDroplets.splice(i, 1); continue; }
         p.x += p.vx * dt;
         p.y += p.vy * dt;
-        if (p.kind === 'bubble') {
-          p.x += Math.sin(this.time * 5 + i) * 18 * dt;
-        } else if (p.kind !== 'drop') {
-          p.vx *= Math.pow(0.25, dt);
-          p.vy *= Math.pow(0.25, dt);
-        }
+      }
+      for (let i = this.swipeFx.length - 1; i >= 0; i--) {
+        const s = this.swipeFx[i];
+        s.life -= dt;
+        if (s.life <= 0) { this.swipeFx.splice(i, 1); continue; }
+        s.x += s.vx * dt;
+        s.y += s.vy * dt;
       }
 
-      // 5. Update screen particles & flying golden stars
-      for (let i = this.screenParticles.length - 1; i >= 0; i--) {
-        const p = this.screenParticles[i];
-        p.life -= dt;
-        if (p.life <= 0) {
-          this.screenParticles.splice(i, 1);
-          continue;
-        }
-        p.x += p.vx * dt;
-        p.y += p.vy * dt;
-      }
+      this.updateButtons();
+    }
 
-      for (let i = this.flyingStars.length - 1; i >= 0; i--) {
-        const s = this.flyingStars[i];
-        s.t += dt * 1.45;
-        if (s.t >= 1) {
-          this.starPopTimers[s.idx] = 1.0;
-          this.audio.tasselBell();
-          this.flyingStars.splice(i, 1);
-        }
-      }
-      for (let i = 0; i < 5; i++) {
-        this.starPopTimers[i] = Math.max(0, this.starPopTimers[i] - dt * 2.2);
-      }
+    playActorImpact(a, strength) {
+      if (a.id === 'redBall') this.audio.rubberBounce(strength);
+      else if (a.id === 'waterCup' || a.id === 'pitcher') this.audio.glassClink(strength);
+      else if (a.id === 'rubberDuck' || a.id === 'bathBasin') this.audio.waterSplash(strength * 0.8);
+      else this.audio.woodClack(strength);
     }
 
     render() {
@@ -1163,555 +831,210 @@
       ctx.save();
       ctx.scale(this.dpr, this.dpr);
 
-      // 1. Background sky/atmosphere (fills 100% of screen edge-to-edge!)
+      // 1. Background real environment (fills 100% edge-to-edge)
       ctx.save();
       ctx.translate(this.cx, this.cy);
-      this.currentWorld.drawBackground(ctx, this.width, this.height, this);
-      if (this.wonderBlend > 0.01) {
-        this.drawWonderAurora(ctx, this.width, this.height);
-      }
+      this.currentStage.drawEnvironment(ctx, this.width, this.height, this);
       ctx.restore();
 
-      // 2. Rotated World Layer (hills, ground, actors, particles)
+      // 2. Rotated Real Stage Layer
       ctx.save();
       ctx.translate(this.cx, this.cy);
       ctx.scale(this.viewScale, this.viewScale);
-      ctx.rotate(this.worldAngle + this.getTasselTilt());
+      ctx.rotate(this.worldAngle + this.getCordTilt());
 
-      // In Zero-G Wonderland, soften normal ground so the entire screen becomes weightless dream-space!
-      ctx.save();
-      ctx.globalAlpha = 1 - this.wonderBlend * 0.68;
-      this.currentWorld.drawWorldDecor(ctx, this);
-      ctx.restore();
+      this.currentStage.drawRoomFixtures(ctx, this);
 
-      // Giant Smiling Sun-Moon right in the center during Zero-G Wonderland!
-      if (this.wonderBlend > 0.02) {
-        this.drawGiantSunMoon(ctx);
-      }
-
-      // Finger-paint glowing Rainbow Gravity Ribbon!
-      if (this.ribbon.length > 1) {
-        this.drawRainbowRibbon(ctx);
-      }
-
-      // Magnetic drop-target glow rings while dragging!
-      if (this.dragActor && !this.wonderMode) {
-        this.drawCompatibleTargets(ctx, this.dragActor);
-      }
-
-      // Draw actors (draw vehicles first so riders render cleanly on top!)
-      const sorted = [...this.currentWorld.actors].sort((a, b) => {
-        if (a === this.dragActor) return 1;
-        if (b === this.dragActor) return -1;
-        if (a.ridingId && !b.ridingId) return 1;
-        if (!a.ridingId && b.ridingId) return -1;
-        return 0;
-      });
-
-      for (const a of sorted) {
-        if (this.wonderBlend < 0.4) {
-          this.drawActorShadow(ctx, a);
-        }
-        ctx.save();
-        ctx.translate(a.x, a.y);
-        const wFloatTilt = this.wonderBlend * Math.sin(this.time * 2.2 + a.bobPhase) * 0.16;
-        ctx.rotate(a.wobble + (a.somersaultAngle || 0) + wFloatTilt);
-        const wScale = 1 + this.wonderBlend * 0.1;
-        ctx.scale(a.scaleX * wScale, a.scaleY * wScale);
-
-        // Luminous pastel Zero-G bubble halo around every floating character!
-        if (this.wonderBlend > 0.08) {
-          ctx.save();
-          ctx.globalAlpha = this.wonderBlend * 0.46;
-          const haloG = ctx.createRadialGradient(0, 0, 26, 0, 0, 92);
-          haloG.addColorStop(0, 'rgba(255, 250, 220, 0.85)');
-          haloG.addColorStop(0.65, 'rgba(255, 175, 215, 0.35)');
-          haloG.addColorStop(1, 'rgba(255, 255, 255, 0)');
-          ctx.fillStyle = haloG;
-          ctx.beginPath();
-          ctx.arc(0, 0, 92, 0, PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.arc(0, 0, 76, 0, PI * 2);
-          ctx.stroke();
-          ctx.restore();
-        }
-
-        a.draw(ctx, a, this.currentWorld, this);
-        ctx.restore();
-      }
-
-      // World particles
-      this.drawParticles(ctx, this.particles);
-
-      // Gentle wordless thought-bubble hint (drawn upright in screen orientation!)
-      if (!this.wonderMode) {
-        this.drawActiveHint(ctx);
-      }
-
-      ctx.restore();
-
-      // 3. Subtle storybook paper texture overlay
-      if (this.paperPattern) {
-        ctx.save();
-        ctx.fillStyle = this.paperPattern;
-        ctx.fillRect(0, 0, this.width, this.height);
-        ctx.restore();
-      }
-
-      // 4. Screen-space UI elements (Top-center 5 Stars + Dangling Pull-Tassel + Celebration)
-      this.drawStarMedallions(ctx);
-      this.drawPullTassel(ctx);
-      this.drawChargeSparks(ctx);
-      this.drawParticles(ctx, this.screenParticles);
-      this.drawFlyingStars(ctx);
-
-      // Soft warm veil on world switch
-      if (this.worldFade > 0.01) {
-        ctx.fillStyle = `rgba(255, 250, 240, ${this.worldFade * 0.65})`;
-        ctx.fillRect(0, 0, this.width, this.height);
-      }
-
-      ctx.restore();
-    }
-
-    drawActorShadow(ctx, a) {
-      const isFloat = this.side === 0 ? a.floatingA : a.floatingB;
-      if (isFloat || a.ridingId || this.isFlipping) return;
-      const floorY = this.side === 0 ? a.homeA.y + 44 : a.homeB.y - 44;
-      const hDist = Math.abs(a.y - (this.side === 0 ? a.homeA.y : a.homeB.y));
-      const factor = U.clamp(1 - hDist / 260, 0.2, 1);
-      ctx.save();
-      ctx.fillStyle = 'rgba(45, 32, 68, 0.14)';
-      ctx.beginPath();
-      ctx.ellipse(a.x, floorY, 52 * factor, 12 * factor, 0, 0, PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-
-    drawCompatibleTargets(ctx, actor) {
-      const world = this.currentWorld;
-      const targets = [];
-      if (world.id === 'meadow') {
-        if (this.side === 0 && actor.id === 'cloudSheep') {
-          targets.push(world.getActor('tulipDancer'));
-        }
-        if (this.side === 1 && (actor.id === 'cloudSheep' || actor.id === 'iceCreamGnome')) {
-          targets.push(world.getActor('moonCradle'));
-        }
-      } else if (world.id === 'teatime') {
-        if (this.side === 0 && actor.id === 'teapotElephant') {
-          targets.push(world.getActor('teacupTurtle'));
-        }
-        if (this.side === 1 && (actor.id === 'teacupTurtle' || actor.id === 'teapotElephant')) {
-          targets.push(world.getActor('parasolBoat'));
-        }
-      } else if (world.id === 'circus') {
-        if (this.side === 1 && (actor.id === 'popcornPuppy' || (actor.id === 'drumHat' && actor.state.bunnyOut))) {
-          targets.push(world.getActor('rainbowSlide'));
-        }
-      }
-      for (const t of targets) {
-        if (t) U.drawGlowRing(ctx, t.x, t.y, t.radius + 14, this.time, '#FFD166');
-      }
-    }
-
-    drawActiveHint(ctx) {
-      if (this.isFlipping || this.dragActor) return;
-      const idle = this.time - this.lastInteractTime;
-      if (idle < 3.4) return;
-
-      // Pick one actor that currently has a relevant picture hint
-      const candidates = [];
-      for (const a of this.currentWorld.actors) {
-        if (a.getHint) {
-          const h = a.getHint(a, this.currentWorld, this);
-          if (h) candidates.push({ actor: a, hint: h });
-        }
-      }
-      if (!candidates.length) return;
-      const pick = candidates[Math.floor((idle - 3.4) / 6.5) % candidates.length];
-      const alpha = U.clamp((idle - 3.4) * 1.4, 0, 0.95);
-
-      ctx.save();
-      ctx.translate(pick.actor.x, pick.actor.y + pick.hint.offsetY);
-      // Counter-rotate so thought-bubble is ALWAYS upright on screen!
-      ctx.rotate(-(this.worldAngle + this.getTasselTilt()));
-      U.drawThoughtBubble(ctx, 0, 0, alpha, pick.hint.icon, this.time);
-      ctx.restore();
-    }
-
-    drawStarMedallions(ctx) {
-      const pillW = 236;
-      const pillH = 48;
-      const px = this.width / 2 - pillW / 2;
-      const py = 14;
-
-      ctx.save();
-      ctx.fillStyle = 'rgba(255, 252, 245, 0.78)';
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.roundRect(px, py, pillW, pillH, 999);
-      ctx.fill();
-      ctx.stroke();
-
-      for (let i = 0; i < 5; i++) {
-        const pos = this.getStarSlotPos(i);
-        const lit = this.currentWorld.miracles[i];
-        const pop = 1 + Math.sin(this.starPopTimers[i] * PI) * 0.42;
-
-        ctx.save();
-        ctx.translate(pos.x, pos.y);
-        ctx.scale(pop, pop);
-        if (lit) {
-          ctx.fillStyle = '#FFD166';
-          ctx.strokeStyle = '#E09F3E';
-          ctx.lineWidth = 2.4;
-          U.drawStar(ctx, 0, 0, 15, 7, 5);
-          ctx.fill();
-          ctx.stroke();
-          U.drawSparkle(ctx, -4, -4, 4, '#FFFFFF');
-        } else {
-          ctx.fillStyle = 'rgba(175, 160, 200, 0.25)';
-          ctx.strokeStyle = 'rgba(130, 115, 165, 0.45)';
-          ctx.lineWidth = 2;
-          U.drawStar(ctx, 0, 0, 13, 6, 5);
-          ctx.fill();
-          ctx.stroke();
-        }
-        ctx.restore();
-      }
-      ctx.restore();
-    }
-
-    drawPullTassel(ctx) {
-      const bx = this.tassel.baseX;
-      const by = this.tassel.baseY;
-      const tip = this.getTasselTip();
-
-      ctx.save();
-      // Top brass ring mount
-      ctx.fillStyle = '#FFE082';
-      ctx.strokeStyle = '#C98A26';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(bx, by + 4, 12, 0, PI);
-      ctx.fill();
-      ctx.stroke();
-
-      // Braided golden cord
-      ctx.strokeStyle = '#F4C97A';
-      ctx.lineWidth = 6.5;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(bx, by + 6);
-      ctx.quadraticCurveTo((bx + tip.x) * 0.5, (by + tip.y) * 0.55, tip.x, tip.y - 24);
-      ctx.stroke();
-
-      ctx.strokeStyle = '#FFF3B0';
-      ctx.lineWidth = 2.5;
-      ctx.setLineDash([7, 7]);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      // Chunky Glowing Star-Bell Tassel Handle!
-      ctx.save();
-      ctx.translate(tip.x, tip.y);
-      ctx.rotate(-this.tassel.swing * 0.7);
-
-      // Gentle welcoming sparkle ring before first flip, OR vibrant rainbow halo when Super-Ready!
-      const isSuper = this.magicCharge >= 100 || this.wonderMode;
-      if (!this.hasEverFlipped || isSuper) {
-        const p = 1 + Math.sin(this.time * (isSuper ? 6.5 : 4.2)) * 0.18;
-        ctx.strokeStyle = isSuper ? RAINBOW[Math.floor(this.time * 6) % RAINBOW.length] : 'rgba(255, 209, 102, 0.72)';
-        ctx.lineWidth = isSuper ? 5 : 3.5;
-        ctx.beginPath();
-        ctx.arc(0, 0, (isSuper ? 37 : 34) * p, 0, PI * 2);
-        ctx.stroke();
-        if (isSuper) {
-          for (let i = 0; i < 4; i++) {
-            const ang = this.time * 2.8 + (i * PI) / 2;
-            U.drawSparkle(ctx, Math.cos(ang) * 40, Math.sin(ang) * 40, 7, RAINBOW[i], 0.95);
+      // Cast shadows underneath grounded actors (consistent upper-left sunlight -> lower-right shadow!)
+      const st = this.currentStage;
+      for (const a of st.actors) {
+        if (this.side === 0 && !this.isFlipping) {
+          const hAbove = Math.max(0, (st.floorY - a.floorOffset) - a.y);
+          if (a.id !== 'faucet') {
+            M.drawCastShadow(ctx, a.x, st.floorY + 2, a.radius * 0.92, 13, hAbove, 0.24);
           }
         }
       }
 
-      // Soft tassel fringes below bell
-      ctx.strokeStyle = this.side === 0 ? '#FF8FAB' : '#72EFDD';
-      ctx.lineWidth = 4;
-      [-9, -3, 3, 9].forEach(fx => {
-        ctx.beginPath();
-        ctx.moveTo(fx * 0.6, 18);
-        ctx.lineTo(fx, 34);
-        ctx.stroke();
-      });
-
-      // Star-Bell medallion body
-      ctx.fillStyle = this.side === 0 ? '#FFD166' : '#B197FC';
-      ctx.strokeStyle = '#FFFDF7';
-      ctx.lineWidth = 3.5;
-      U.drawStar(ctx, 0, 0, 28, 17, 5);
-      ctx.fill();
-      ctx.stroke();
-
-      // Cute smiling face on the star-bell!
-      U.drawCuteFace(ctx, {
-        x: 0,
-        y: 1,
-        scale: 0.45,
-        mood: this.tassel.dragging ? 'giggle' : 'happy',
-        eyeColor: '#5B3D2E'
-      });
-
-      ctx.restore();
-      ctx.restore();
-    }
-
-    drawParticles(ctx, list) {
-      for (const p of list) {
-        const a = U.clamp(p.life / p.maxLife, 0, 1);
+      // Draw real actors
+      const sorted = [...st.actors].sort((a, b) => (a === this.dragActor ? 1 : (b === this.dragActor ? -1 : 0)));
+      for (const a of sorted) {
         ctx.save();
-        ctx.globalAlpha *= a;
-        if (p.kind === 'drop') {
-          ctx.fillStyle = p.color;
+        ctx.translate(a.x, a.y);
+        ctx.rotate(a.rot);
+        ctx.scale(2 - a.squash, a.squash);
+        a.draw(ctx, a, st, this);
+        ctx.restore();
+      }
+
+      // Draw loose physical items (water drops, small soap bubbles, sunflower seeds)
+      for (const it of st.items) {
+        if (it.kind === 'bubble') M.drawRealBubble(ctx, it);
+        else if (it.kind === 'water') M.drawWaterDrop(ctx, it);
+        else if (it.kind === 'seed') {
+          ctx.save();
+          ctx.translate(it.x, it.y);
+          ctx.rotate(it.rot || 0);
+          ctx.fillStyle = '#3B342E';
           ctx.beginPath();
-          ctx.moveTo(p.x, p.y - p.size * 1.4);
-          ctx.quadraticCurveTo(p.x + p.size, p.y, p.x, p.y + p.size);
-          ctx.quadraticCurveTo(p.x - p.size, p.y, p.x, p.y - p.size * 1.4);
+          ctx.ellipse(0, 0, 4.5, 8.5, 0, 0, PI * 2);
           ctx.fill();
-        } else if (p.kind === 'bubble') {
-          ctx.strokeStyle = p.color;
-          ctx.fillStyle = 'rgba(255,255,255,0.28)';
-          ctx.lineWidth = 2.5;
+          ctx.strokeStyle = '#E5DFD3';
+          ctx.lineWidth = 1.6;
           ctx.beginPath();
-          ctx.arc(p.x, p.y, p.size, 0, PI * 2);
-          ctx.fill();
+          ctx.moveTo(0, -6.5);
+          ctx.lineTo(0, 6.5);
           ctx.stroke();
-          ctx.fillStyle = 'rgba(255,255,255,0.8)';
+          ctx.restore();
+        }
+      }
+
+      // Stage Giant Hero Overlay (detached Giant Castella Cake / ONE Colossal Soap Bubble)
+      if (st.drawHeroOverlay) {
+        st.drawHeroOverlay(ctx, this);
+      }
+
+      // Tiny real water-mist burst when popping a soap bubble
+      for (const p of this.popDroplets) {
+        ctx.save();
+        ctx.globalAlpha = M.clamp(p.life / p.maxLife, 0, 1);
+        ctx.fillStyle = 'rgba(220, 248, 255, 0.9)';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Subtle airy wind-wisp feedback when swiping through leaves/bubbles/popcorn
+      if (this.swipeFx.length > 1) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 252, 245, 0.35)';
+        ctx.lineCap = 'round';
+        for (let i = 1; i < this.swipeFx.length; i++) {
+          const p0 = this.swipeFx[i - 1];
+          const p1 = this.swipeFx[i];
+          if (Math.hypot(p1.x - p0.x, p1.y - p0.y) > 90) continue;
+          const a = M.clamp(p1.life / p1.maxLife, 0, 1);
+          ctx.globalAlpha = a * 0.45;
+          ctx.lineWidth = 4 * a;
           ctx.beginPath();
-          ctx.arc(p.x - p.size * 0.3, p.y - p.size * 0.3, p.size * 0.25, 0, PI * 2);
-          ctx.fill();
-        } else if (p.kind === 'star') {
-          ctx.fillStyle = p.color;
-          U.drawStar(ctx, p.x, p.y, p.size, p.size * 0.48, 5);
-          ctx.fill();
-        } else if (p.kind === 'heart') {
-          U.drawHeart(ctx, p.x, p.y, p.size, p.color);
-        } else if (p.kind === 'note') {
-          U.drawMusicalNote(ctx, p.x, p.y, p.size * 1.3, p.color);
-        } else {
-          U.drawSparkle(ctx, p.x, p.y, p.size, p.color, 1);
+          ctx.moveTo(p0.x, p0.y);
+          ctx.lineTo(p1.x, p1.y);
+          ctx.stroke();
         }
         ctx.restore();
       }
-    }
 
-    drawWonderAurora(ctx, w, h) {
-      const wb = this.wonderBlend;
-      ctx.save();
-      ctx.globalAlpha = wb * 0.94;
-      // Luminous pastel aurora twilight base (Day + Night fused!)
-      const bg = ctx.createRadialGradient(0, 0, 40, 0, 0, Math.max(w, h) * 0.72);
-      bg.addColorStop(0, '#FFF0C9');
-      bg.addColorStop(0.35, '#FFB8D9');
-      bg.addColorStop(0.7, '#7B66C2');
-      bg.addColorStop(1, '#362E75');
-      ctx.fillStyle = bg;
-      ctx.fillRect(-w / 2, -h / 2, w, h);
-
-      // Slow-turning pastel rainbow kaleidoscope pinwheel rays!
-      ctx.save();
-      ctx.rotate(this.time * 0.22);
-      const rayCount = 12;
-      const rad = Math.hypot(w, h) * 0.65;
-      for (let i = 0; i < rayCount; i++) {
-        ctx.fillStyle = RAINBOW[i % RAINBOW.length];
-        ctx.globalAlpha = wb * 0.16;
-        ctx.beginPath();
-        ctx.moveTo(0, 0);
-        const a0 = (i / rayCount) * PI * 2;
-        const a1 = ((i + 0.52) / rayCount) * PI * 2;
-        ctx.arc(0, 0, rad, a0, a1);
-        ctx.closePath();
-        ctx.fill();
-      }
       ctx.restore();
 
-      // Floating dreamy rainbow bokeh orbs & twinkling stars
-      ctx.globalAlpha = wb * 0.5;
-      for (let i = 0; i < 24; i++) {
-        const bx = Math.sin(i * 5.7 + this.time * 0.28) * (w * 0.46);
-        const by = Math.cos(i * 4.3 + this.time * 0.22) * (h * 0.44);
-        const br = 12 + (i % 4) * 9;
-        ctx.fillStyle = RAINBOW[i % RAINBOW.length];
-        ctx.globalAlpha = wb * 0.22;
-        ctx.beginPath();
-        ctx.arc(bx, by, br, 0, PI * 2);
-        ctx.fill();
-        U.drawSparkle(ctx, bx * 0.9, by * 0.9, 5 + (i % 3) * 2.5, '#FFFDF5', wb * 0.85);
-      }
-      ctx.restore();
-    }
-
-    drawGiantSunMoon(ctx) {
-      const wb = this.wonderBlend;
-      const popScale = wb * (1 + Math.sin(this.sunMoon.pop * PI) * 0.24);
-      ctx.save();
-      ctx.translate(0, -8);
-      // Counter-rotate gently so face stays friendly & legible while rays spin!
-      ctx.rotate(-(this.worldAngle + this.getTasselTilt()));
-      ctx.scale(popScale, popScale);
-
-      // Rotating outer rainbow sun-rays ring
-      ctx.save();
-      ctx.rotate(this.sunMoon.angle);
-      for (let i = 0; i < 16; i++) {
+      // 3. Subtle natural film warmth
+      if (this.patterns.grain) {
         ctx.save();
-        ctx.rotate((i * PI * 2) / 16);
-        ctx.fillStyle = i % 2 === 0 ? '#FFD166' : RAINBOW[i % RAINBOW.length];
-        ctx.globalAlpha = 0.85;
-        ctx.beginPath();
-        ctx.moveTo(-11, -74);
-        ctx.lineTo(0, -108 - Math.sin(this.time * 5 + i) * 5);
-        ctx.lineTo(11, -74);
-        ctx.closePath();
-        ctx.fill();
+        ctx.fillStyle = this.patterns.grain;
+        ctx.fillRect(0, 0, this.width, this.height);
         ctx.restore();
       }
+
+      // 4. Real Ceiling Pull-Chain / Park Rope (screen-space top-right)
+      this.drawPullCord(ctx);
+
+      if (this.stageFade > 0.01) {
+        ctx.fillStyle = `rgba(248, 244, 236, ${this.stageFade * 0.6})`;
+        ctx.fillRect(0, 0, this.width, this.height);
+      }
+
       ctx.restore();
+    }
 
-      // Soft warm outer glow
-      const glow = ctx.createRadialGradient(0, 0, 50, 0, 0, 128);
-      glow.addColorStop(0, 'rgba(255, 240, 165, 0.72)');
-      glow.addColorStop(1, 'rgba(255, 255, 255, 0)');
-      ctx.fillStyle = glow;
-      ctx.beginPath();
-      ctx.arc(0, 0, 128, 0, PI * 2);
-      ctx.fill();
+    drawPullCord(ctx) {
+      const bx = this.cord.baseX;
+      const by = this.cord.baseY;
+      const tip = this.getCordTip();
+      const isRope = this.currentStage.pullCordStyle === 'rope';
+      const isReady = this.buildup >= 100 && !this.climaxTriggered[this.stageIndex];
 
-      // Left half: Golden Sun; Right half: Dreamy Starry Moon
       ctx.save();
+      // Ceiling fixture mount
+      ctx.fillStyle = isRope ? '#7A5430' : '#B8A682';
+      ctx.strokeStyle = isRope ? '#4D3219' : '#78694E';
+      ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.arc(0, 0, 74, 0, PI * 2);
-      ctx.clip();
-      ctx.fillStyle = '#FFE066';
-      ctx.fillRect(-80, -80, 80, 160);
-      ctx.fillStyle = '#5F529E';
-      ctx.fillRect(0, -80, 80, 160);
-      // Little crescent & stars on moon half
-      ctx.fillStyle = '#FFF3B0';
-      U.drawSparkle(ctx, 42, -26, 9, '#FFF3B0');
-      U.drawSparkle(ctx, 48, 22, 7, '#FF9EBB');
-      U.drawSparkle(ctx, 26, -44, 6, '#72EFDD');
-      ctx.restore();
-
-      // Crisp cream storybook rim
-      ctx.strokeStyle = '#FFFDF7';
-      ctx.lineWidth = 6;
-      ctx.beginPath();
-      ctx.arc(0, 0, 74, 0, PI * 2);
+      ctx.arc(bx, by + 4, 11, 0, PI);
+      ctx.fill();
       ctx.stroke();
 
-      // Cute golden 3-point Party Crown on top!
+      if (isRope) {
+        // Real braided hemp park rope
+        ctx.strokeStyle = '#B89768';
+        ctx.lineWidth = 7;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(bx, by + 6);
+        ctx.quadraticCurveTo((bx + tip.x) * 0.5, (by + tip.y) * 0.55, tip.x, tip.y - 14);
+        ctx.stroke();
+        ctx.strokeStyle = '#8F6E42';
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash([6, 6]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      } else {
+        // Real metallic beaded ceiling-lamp pull-chain!
+        const steps = 11;
+        for (let i = 1; i <= steps; i++) {
+          const t = i / (steps + 1);
+          const px = M.lerp(bx, tip.x, t);
+          const py = M.lerp(by + 8, tip.y - 16, t);
+          ctx.fillStyle = '#D9C8A0';
+          ctx.strokeStyle = '#857452';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.arc(px, py, 3.6, 0, PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+
+      // Smooth turned wooden / brass pull weight handle at the tip
       ctx.save();
-      ctx.translate(0, -76);
-      ctx.fillStyle = '#FFD166';
-      ctx.strokeStyle = '#E09F3E';
-      ctx.lineWidth = 3.5;
-      ctx.lineJoin = 'round';
+      ctx.translate(tip.x, tip.y);
+      ctx.rotate(-this.cord.swing * 0.7);
+
+      if (isReady || !this.hasEverFlipped) {
+        const p = 1 + Math.sin(this.time * (isReady ? 6 : 3.5)) * 0.14;
+        ctx.strokeStyle = isReady ? 'rgba(224, 142, 54, 0.85)' : 'rgba(210, 175, 115, 0.55)';
+        ctx.lineWidth = isReady ? 4 : 2.8;
+        ctx.beginPath();
+        ctx.arc(0, 4, 24 * p, 0, PI * 2);
+        ctx.stroke();
+      }
+
+      const hGrad = ctx.createLinearGradient(-14, -14, 14, 18);
+      hGrad.addColorStop(0, '#E3B983');
+      hGrad.addColorStop(0.55, '#BA834B');
+      hGrad.addColorStop(1, '#7D5128');
+      ctx.fillStyle = hGrad;
+      ctx.strokeStyle = '#5C3A1B';
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.moveTo(-28, 8);
-      ctx.lineTo(-34, -20);
-      ctx.lineTo(-12, -4);
-      ctx.lineTo(0, -28);
-      ctx.lineTo(12, -4);
-      ctx.lineTo(34, -20);
-      ctx.lineTo(28, 8);
+      ctx.moveTo(0, -16);
+      ctx.bezierCurveTo(14, -8, 16, 12, 0, 22);
+      ctx.bezierCurveTo(-16, 12, -14, -8, 0, -16);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      [-28, 0, 28].forEach((gx, i) => {
-        ctx.fillStyle = RAINBOW[i * 2];
-        ctx.beginPath();
-        ctx.arc(gx === 0 ? 0 : (gx < 0 ? -34 : 34), gx === 0 ? -28 : -20, 5.5, 0, PI * 2);
-        ctx.fill();
-      });
+
+      // Subtle glossy wood highlight on upper-left of handle
+      ctx.fillStyle = 'rgba(255, 244, 224, 0.55)';
+      ctx.beginPath();
+      ctx.ellipse(-5, 0, 3.5, 8, 0.15, 0, PI * 2);
+      ctx.fill();
       ctx.restore();
 
-      // Big joyful smiling face right in the center!
-      U.drawCuteFace(ctx, {
-        x: 0,
-        y: 6,
-        scale: 1.5,
-        mood: this.sunMoon.giggleTimer > 0 ? 'giggle' : 'happy',
-        eyeColor: '#3D2C56',
-        cheekColor: 'rgba(255, 130, 170, 0.72)'
-      });
-
       ctx.restore();
-    }
-
-    drawRainbowRibbon(ctx) {
-      const pts = this.ribbon;
-      if (pts.length < 2) return;
-      ctx.save();
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      for (let b = 0; b < RAINBOW.length; b++) {
-        const offset = (b - 2.5) * 6;
-        for (let i = 1; i < pts.length; i++) {
-          const p0 = pts[i - 1];
-          const p1 = pts[i];
-          const a = U.clamp(p1.life / p1.maxLife, 0, 1);
-          ctx.strokeStyle = RAINBOW[b];
-          ctx.globalAlpha = a * 0.85;
-          ctx.lineWidth = 7.5 * a + 2;
-          ctx.beginPath();
-          ctx.moveTo(p0.x, p0.y + offset);
-          ctx.lineTo(p1.x, p1.y + offset);
-          ctx.stroke();
-        }
-      }
-      ctx.restore();
-    }
-
-    drawChargeSparks(ctx) {
-      for (const sp of this.chargeSparks) {
-        if (sp.t < 0) continue;
-        const t = U.smoothstep(0, 1, sp.t);
-        const arc = Math.sin(t * PI) * -70;
-        const x = U.lerp(sp.sx, sp.tx, t);
-        const y = U.lerp(sp.sy, sp.ty, t) + arc;
-        U.drawSparkle(ctx, x, y, 10 - t * 3, sp.color, 1 - t * 0.2);
-      }
-    }
-
-    drawFlyingStars(ctx) {
-      for (const s of this.flyingStars) {
-        const t = U.smoothstep(0, 1, s.t);
-        const arc = Math.sin(t * PI) * -90;
-        const x = U.lerp(s.sx, s.tx, t);
-        const y = U.lerp(s.sy, s.ty, t) + arc;
-        ctx.save();
-        ctx.translate(x, y);
-        ctx.rotate(t * PI * 3);
-        const sc = 1.5 - t * 0.5;
-        ctx.scale(sc, sc);
-        ctx.fillStyle = '#FFD166';
-        ctx.strokeStyle = '#FFFDF7';
-        ctx.lineWidth = 2.5;
-        U.drawStar(ctx, 0, 0, 18, 8.5, 5);
-        ctx.fill();
-        ctx.stroke();
-        ctx.restore();
-      }
     }
   }
 
   window.addEventListener('DOMContentLoaded', () => {
-    new SakasamaGame();
+    new RealSakasamaGame();
   });
 })(window);
