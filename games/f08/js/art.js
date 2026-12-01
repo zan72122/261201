@@ -368,6 +368,21 @@
         const dist = r * (0.4 + (i % 3) * 0.18);
         drawSparkle(ctx, x + Math.cos(ang) * dist, y + Math.sin(ang * 0.9) * dist, 4.5, 'rgba(215,245,255,0.85)', t);
       }
+    } else if (kind === 'present') {
+      // Crisp sunny sky-blue & petal glow when peeking back into Daytime Present!
+      const grad = ctx.createRadialGradient(x, y, r * 0.45, x, y, r * 1.02);
+      grad.addColorStop(0, 'rgba(255, 255, 255, 0.02)');
+      grad.addColorStop(1, 'rgba(115, 215, 255, 0.22)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(x - r - 10, y - r - 10, (r + 10) * 2, (r + 10) * 2);
+      for (let i = 0; i < 6; i++) {
+        const ang = t * 0.55 + i * 1.05;
+        const dist = r * (0.4 + (i % 3) * 0.18);
+        ctx.fillStyle = i % 2 === 0 ? 'rgba(255, 232, 118, 0.85)' : 'rgba(255, 255, 255, 0.85)';
+        ctx.beginPath();
+        ctx.arc(x + Math.cos(ang) * dist, y + Math.sin(ang) * dist, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
     } else if (kind === 'silly') {
       // Rainbow iridescent inner sheen
       const grad = ctx.createRadialGradient(x, y, r * 0.45, x, y, r * 1.02);
@@ -428,6 +443,11 @@
       rimGrad.addColorStop(0, '#9cf0ff');
       rimGrad.addColorStop(0.5, '#7c8cff');
       rimGrad.addColorStop(1, '#6353cc');
+    } else if (kind === 'present') {
+      rimGrad = ctx.createLinearGradient(x - r, y - r, x + r, y + r);
+      rimGrad.addColorStop(0, '#ffe875');
+      rimGrad.addColorStop(0.5, '#7cd8ff');
+      rimGrad.addColorStop(1, '#78d97c');
     } else {
       rimGrad = ctx.createLinearGradient(x - r, y - r, x + r, y + r);
       rimGrad.addColorStop(0, '#ff88c8');
@@ -496,6 +516,18 @@
       ctx.quadraticCurveTo(-5, 0, 5, -7);
       ctx.fill();
       drawStar(ctx, 7, -5, 5.5, 2.5, 5, '#7de7ff', t);
+    } else if (kind === 'present') {
+      // Cute sunny sun badge
+      ctx.fillStyle = '#ffd54f';
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2 + t * 0.6;
+        ctx.beginPath();
+        ctx.arc(Math.cos(a) * 11, Math.sin(a) * 11, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.beginPath();
+      ctx.arc(0, 0, 7.5, 0, Math.PI * 2);
+      ctx.fill();
     } else {
       // Cute curly spiral
       ctx.strokeStyle = '#e868b0';
@@ -524,6 +556,7 @@
     const tint =
       b.kind === 'past' ? 'rgba(255, 214, 130, 0.14)' :
       b.kind === 'future' ? 'rgba(130, 165, 255, 0.16)' :
+      b.kind === 'present' ? 'rgba(135, 224, 255, 0.15)' :
       'rgba(255, 148, 220, 0.16)';
     ctx.fillStyle = tint;
     ctx.fill();
@@ -531,6 +564,7 @@
     const col =
       b.kind === 'past' ? 'rgba(242, 169, 80, 0.92)' :
       b.kind === 'future' ? 'rgba(124, 140, 255, 0.92)' :
+      b.kind === 'present' ? 'rgba(105, 206, 245, 0.92)' :
       'rgba(255, 136, 200, 0.94)';
     ctx.lineWidth = 4.5;
     ctx.strokeStyle = col;
@@ -544,6 +578,154 @@
     ctx.beginPath();
     ctx.ellipse(b.x - b.r * 0.36, b.y - b.r * 0.34, b.r * 0.18, b.r * 0.1, -0.6, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
+  }
+
+  /**
+   * Draws the glowing 5-star Time-Orb at top-center that charges up with every touch
+   * and bursts into a full-screen Cosmic Party & World-Time Flip!
+   */
+  function drawTimeOrb(ctx, x, y, charge, maxCharge, t, bounce, isReady, nextKind) {
+    ctx.save();
+    ctx.translate(x, y);
+    const scale = 1 + bounce * 0.24 + (isReady ? Math.sin(t * 9) * 0.09 : 0);
+    ctx.scale(scale, scale);
+
+    // Outer rainbow halo as it charges
+    if (charge > 0 || isReady) {
+      const glowR = 38 + charge * 4 + (isReady ? 14 : 0);
+      const halo = ctx.createRadialGradient(0, 0, 14, 0, 0, glowR);
+      halo.addColorStop(0, isReady ? 'rgba(255, 232, 128, 0.72)' : 'rgba(255, 238, 175, 0.42)');
+      halo.addColorStop(0.65, isReady ? 'rgba(255, 150, 220, 0.35)' : 'rgba(170, 220, 255, 0.15)');
+      halo.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = halo;
+      ctx.beginPath();
+      ctx.arc(0, 0, glowR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Soft glass pill/medallion backing behind the 5 stars
+    const orbR = 26 + charge * 1.2;
+    const bg = ctx.createRadialGradient(-7, -8, 4, 0, 0, orbR);
+    if (isReady) {
+      bg.addColorStop(0, '#fffdf5');
+      bg.addColorStop(0.55, '#ffe794');
+      bg.addColorStop(1, '#ff9ed2');
+    } else {
+      bg.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+      bg.addColorStop(0.7, 'rgba(255, 245, 224, 0.88)');
+      bg.addColorStop(1, 'rgba(218, 232, 255, 0.88)');
+    }
+    ctx.fillStyle = bg;
+    ctx.strokeStyle = isReady ? '#ff85c0' : '#ffffff';
+    ctx.lineWidth = isReady ? 4.5 : 3.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, orbR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Cute miniature preview icon of the NEXT full-screen world inside the orb!
+    ctx.save();
+    if (nextKind === 'future') {
+      ctx.fillStyle = '#5c6be0';
+      ctx.beginPath(); ctx.arc(0, 0, 14, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ffe975';
+      ctx.beginPath();
+      ctx.arc(-1, 0, 8, 0.25 * Math.PI, 1.75 * Math.PI);
+      ctx.quadraticCurveTo(-4, 0, 4, -5);
+      ctx.fill();
+      drawStar(ctx, 6, -4, 4, 1.8, 5, '#9cf5ff', t);
+    } else if (nextKind === 'past') {
+      ctx.fillStyle = '#ffdf9e';
+      ctx.beginPath(); ctx.arc(0, 0, 14, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#5da84e'; ctx.lineWidth = 2.6; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(0, 7); ctx.lineTo(0, -3); ctx.stroke();
+      ctx.fillStyle = '#73c75a';
+      ctx.beginPath();
+      ctx.ellipse(-5, -4, 5, 3, -0.45, 0, Math.PI * 2);
+      ctx.ellipse(5, -4, 5, 3, 0.45, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (nextKind === 'silly') {
+      ctx.fillStyle = '#ffd1ec';
+      ctx.beginPath(); ctx.arc(0, 0, 14, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#e868b0'; ctx.lineWidth = 2.6; ctx.lineCap = 'round';
+      ctx.beginPath();
+      for (let i = 0; i < 22; i++) {
+        const a = i * 0.45 + t * 2;
+        const rr = i * 0.44;
+        if (i === 0) ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
+        else ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+      }
+      ctx.stroke();
+    } else if (nextKind === 'dream') {
+      ctx.fillStyle = '#7345a8';
+      ctx.beginPath(); ctx.arc(0, 0, 14, 0, Math.PI * 2); ctx.fill();
+      drawStar(ctx, 0, 0, 10, 4.5, 5, '#ffe875', t * 2);
+    } else {
+      ctx.fillStyle = '#9be2ff';
+      ctx.beginPath(); ctx.arc(0, 0, 14, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ffd54f';
+      ctx.beginPath(); ctx.arc(0, 0, 8, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+
+    // 5 clear star-petals orbiting the orb (light up 1..5!)
+    const starCols = ['#ff85b3', '#ffcf5c', '#8cf09a', '#7cd8ff', '#c29eff'];
+    for (let i = 0; i < maxCharge; i++) {
+      // Friendly arc across the bottom/sides + top crown so all 5 are crystal clear
+      const ang = -Math.PI * 0.5 + (i * Math.PI * 2) / maxCharge + (isReady ? t * 2.2 : Math.sin(t * 1.4) * 0.08);
+      const dist = orbR + 14;
+      const sx = Math.cos(ang) * dist;
+      const sy = Math.sin(ang) * dist;
+      const lit = i < charge;
+      if (lit) {
+        drawStar(ctx, sx, sy, isReady ? 11.5 : 10, 4.6, 5, starCols[i % starCols.length], t * 1.8 + i);
+        drawSparkle(ctx, sx, sy, 4.5, '#ffffff', 0);
+      } else {
+        // Empty pearly star socket
+        ctx.save();
+        ctx.translate(sx, sy);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+        ctx.strokeStyle = 'rgba(130, 110, 150, 0.42)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 6.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * Draws a dazzling rainbow shockwave ring when the full-screen Time-Wave sweeps across!
+   */
+  function drawTimeWaveRing(ctx, cx, cy, r, t) {
+    if (r <= 1) return;
+    ctx.save();
+    const grad = ctx.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
+    grad.addColorStop(0, '#ff85c0');
+    grad.addColorStop(0.25, '#ffe866');
+    grad.addColorStop(0.5, '#7cf5d4');
+    grad.addColorStop(0.75, '#8cb5ff');
+    grad.addColorStop(1, '#ff9ed2');
+    ctx.strokeStyle = grad;
+    ctx.lineWidth = 18;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+    ctx.lineWidth = 6;
+    ctx.stroke();
+
+    // Sparkling stars riding along the expanding wave rim!
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 + t * 2.5;
+      drawStar(ctx, cx + Math.cos(a) * r, cy + Math.sin(a) * r, 11, 4.8, 5, i % 2 ? '#fff7a6' : '#ffffff', t * 5 + i);
+    }
     ctx.restore();
   }
 
@@ -561,6 +743,8 @@
     buildLensPath,
     drawLensInteriorTint,
     drawLensFrame,
-    drawBubbleRim
+    drawBubbleRim,
+    drawTimeOrb,
+    drawTimeWaveRing
   };
 })();
