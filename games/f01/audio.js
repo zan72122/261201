@@ -22,6 +22,7 @@
       this.lastStretchTick = 0;
       this.noiseBuffer = null;
       this.partyTimers = [];
+      this.eclipseTimers = [];
     }
 
     unlock() {
@@ -61,6 +62,7 @@
       }
       if (!this.enabled) {
         this.stopParty();
+        this.stopEclipseMusic();
       }
     }
 
@@ -358,6 +360,124 @@
     stopParty() {
       this.partyTimers.forEach((t) => clearTimeout(t));
       this.partyTimers = [];
+    }
+
+    // Rising magic star chime as the 6 stars fill around the Sun (step 1..6)
+    playStarCharge(step) {
+      if (!this._ready()) return;
+      const now = this.ctx.currentTime;
+      const climb = [2, 3, 4, 5, 7, 9];
+      const idx = climb[Math.max(0, Math.min(climb.length - 1, (step || 1) - 1))];
+      const f = this._note(idx);
+      this._tone(f, now, 0.28, 'sine', 0.18);
+      this._tone(f * 2, now + 0.015, 0.22, 'triangle', 0.09);
+      if (step >= 6) {
+        this._tone(f * 1.5, now + 0.04, 0.4, 'sine', 0.14);
+      }
+    }
+
+    // Theatrical awe-inspiring rainbow eclipse fanfare!
+    playEclipseStart() {
+      if (!this._ready()) return;
+      const now = this.ctx.currentTime;
+      // Warm velvet low bloom
+      this._tone(130.81, now, 1.35, 'sine', 0.24, 196.0);
+      this._tone(196.0, now + 0.08, 1.25, 'triangle', 0.14, 261.63);
+      // Sparkling ascending rainbow harp glissando
+      const gliss = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+      gliss.forEach((n, i) => {
+        const f = SCALES.prism[n];
+        const t = now + 0.08 + i * 0.068;
+        this._tone(f, t, 0.55, 'sine', 0.15);
+        this._tone(f * 2, t + 0.012, 0.38, 'triangle', 0.07);
+      });
+      // Joyful crown chord at apex
+      [5, 7, 9].forEach((n) => {
+        this._tone(SCALES.prism[n], now + 0.82, 0.9, 'sine', 0.14);
+      });
+    }
+
+    // Joyful sparkling Eclipse Carnival music (~13s) with beat callback
+    startEclipseMusic(onBeat) {
+      this.stopEclipseMusic();
+      const s = SCALES.prism;
+      const melody = [
+        4, 5, 7, 9,  7, 5, 4, 5,
+        2, 4, 5, 7,  5, 4, 2, 4,
+        4, 7, 9, 7,  5, 7, 9, 7,
+        5, 4, 5, 7,  9, 7, 5, 9
+      ];
+      const bass = [
+        0, -1, 2, -1,  4, -1, 2, -1,
+        1, -1, 3, -1,  2, -1, 0, -1,
+        0, -1, 4, -1,  2, -1, 4, -1,
+        3, -1, 2, -1,  4, -1, 5, 0
+      ];
+      const stepMs = 390;
+
+      melody.forEach((n, i) => {
+        const tid = setTimeout(() => {
+          if (this._ready()) {
+            const now = this.ctx.currentTime;
+            const f = s[n % s.length];
+            this._tone(f, now, 0.34, 'sine', 0.15);
+            this._tone(f * 2, now + 0.01, 0.22, 'triangle', 0.06);
+            if (bass[i] >= 0) {
+              this._tone(s[bass[i]] * 0.5, now, 0.42, 'sine', 0.16);
+            }
+          }
+          if (onBeat) onBeat(i);
+        }, i * stepMs);
+        this.eclipseTimers.push(tid);
+      });
+    }
+
+    stopEclipseMusic() {
+      this.eclipseTimers.forEach((t) => clearTimeout(t));
+      this.eclipseTimers = [];
+    }
+
+    // Big lush bouncy chord when tapping a Giant Shadow-Friend!
+    playGiantBounce(seed) {
+      if (!this._ready()) return;
+      const now = this.ctx.currentTime;
+      const s = SCALES.prism;
+      const root = s[(seed || 0) % 5];
+      this._tone(root * 0.65, now, 0.24, 'triangle', 0.26, root * 1.12);
+      this._tone(root, now + 0.04, 0.35, 'sine', 0.2);
+      this._tone(root * 1.5, now + 0.08, 0.36, 'sine', 0.16);
+      this._tone(root * 2.0, now + 0.12, 0.32, 'triangle', 0.09);
+    }
+
+    // Super joyful rainbow chime when two Giant Shadow-Friends high-five bump!
+    playHighFiveBoom() {
+      if (!this._ready()) return;
+      const now = this.ctx.currentTime;
+      [0, 2, 4, 7, 9].forEach((n, i) => {
+        const f = SCALES.prism[n];
+        this._tone(f, now + i * 0.038, 0.48, 'sine', 0.17);
+        this._tone(f * 2, now + i * 0.038 + 0.01, 0.3, 'triangle', 0.07);
+      });
+    }
+
+    // Playful airy spin chime when tapping a floating balloon-object in the sky!
+    playBalloonPop() {
+      if (!this._ready()) return;
+      const now = this.ctx.currentTime;
+      this._tone(440, now, 0.14, 'sine', 0.18, 880);
+      this._tone(659.25, now + 0.07, 0.22, 'triangle', 0.14, 987.77);
+    }
+
+    // Warm grand finale chime when returning to daylight with Mystery Shadows!
+    playEclipseEnd() {
+      this.stopEclipseMusic();
+      if (!this._ready()) return;
+      const now = this.ctx.currentTime;
+      [0, 2, 4, 5, 7, 9].forEach((n, i) => {
+        const f = this._note(n);
+        this._tone(f, now + i * 0.07, 0.62, 'sine', 0.16);
+        this._tone(f * 1.5, now + i * 0.07 + 0.02, 0.45, 'triangle', 0.07);
+      });
     }
   }
 
