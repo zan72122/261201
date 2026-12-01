@@ -84,6 +84,33 @@
   const PARADE_BEAT_SEC = 0.34;
   const PARADE_TOTAL_STEPS = 16;
 
+  // ---------- Great World Henshin (Anti-Churn Spectacle within 60s!) ----------
+  const WORLD_CHARGE_MAX = 5;
+  const WORLD_AUTO_CHARGE_SEC = 7.5; // Guarantees eruption well within 60s even with minimal taps
+  const WORLD_DURATION_SEC = 15.0;
+  const WORLD_THEMES = ['rainbow_hill', 'ocean_whale', 'candy_cake'];
+  const RAINBOW_PEARL_COLORS = ['#FF6B9D', '#FFAD4E', '#FFE04A', '#56E0A8', '#6BCBFF'];
+
+  let worldCharge = 0;
+  let worldChargeTimer = 0;
+  let worldState = 'idle'; // 'idle' | 'ready' | 'active'
+  let worldReadyTimer = 0;
+  let worldActiveTimer = 0;
+  let worldBlend = 0;
+  let worldTheme = 0;
+  let worldAwakenCount = 0;
+  let giantBounce = 0;
+  let giantGiggle = 0;
+  let sunChargeCooldown = 0;
+  const chargeOrbs = [];
+  const worldDecor = Array.from({ length: 18 }, (_, i) => ({
+    x: ((i * 57.3) % 100) / 100,
+    y: ((i * 31.7) % 100) / 100,
+    r: 10 + (i % 4) * 7,
+    speed: 0.04 + (i % 5) * 0.015,
+    phase: i * 1.13,
+  }));
+
   // Discovered hybrids persistence
   const discovered = new Set();
   try {
@@ -224,6 +251,103 @@
     });
   }
 
+  // ---------- Great World Henshin Logic ----------
+  function getHorizonCrownPos() {
+    return { x: W * 0.5, y: horizonY };
+  }
+
+  function addWorldCharge(amount, fromX, fromY, isAuto = false) {
+    if (!started || worldState !== 'idle') return;
+    worldChargeTimer = 0;
+    const prevInt = Math.floor(worldCharge);
+    worldCharge = Math.min(WORLD_CHARGE_MAX, worldCharge + amount);
+    const nextInt = Math.floor(worldCharge);
+
+    // Send glowing rainbow spark(s) flying into the Horizon Crown!
+    const target = getHorizonCrownPos();
+    const orbCount = Math.max(1, nextInt - prevInt);
+    for (let i = 0; i < orbCount; i++) {
+      const idx = Math.min(WORLD_CHARGE_MAX - 1, Math.max(0, prevInt + i));
+      chargeOrbs.push({
+        sx: fromX ?? W * (0.25 + Math.random() * 0.5),
+        sy: fromY ?? H * 0.22,
+        tx: target.x + (idx - 2) * 26,
+        ty: target.y,
+        t: 0,
+        color: RAINBOW_PEARL_COLORS[idx],
+      });
+    }
+
+    if (nextInt > prevInt) {
+      if (nextInt >= WORLD_CHARGE_MAX) {
+        worldState = 'ready';
+        worldReadyTimer = 1.35;
+        SoundEngine.playWorldReady();
+        spawnRing(target.x, target.y, '#FFE066', 150);
+        spawnParticles(target.x, target.y, 'star', 16);
+      } else if (!isAuto) {
+        SoundEngine.playWorldCharge(nextInt);
+      } else {
+        SoundEngine.playWorldCharge(nextInt);
+      }
+    }
+  }
+
+  function awakenWorldHenshin() {
+    if (worldState === 'active') return;
+    worldState = 'active';
+    worldActiveTimer = WORLD_DURATION_SEC;
+    worldReadyTimer = 0;
+    worldCharge = WORLD_CHARGE_MAX;
+    worldTheme = worldAwakenCount % WORLD_THEMES.length;
+    worldAwakenCount++;
+    giantBounce = 1.0;
+    giantGiggle = 1.0;
+
+    // Grand shadow shockwave -> Whole World transforms!
+    flashAlpha = 0.62;
+    const cx = W * 0.5;
+    spawnRing(cx, horizonY + 40, '#FFE066', Math.max(W, H) * 0.52);
+    spawnRing(cx, horizonY - 20, '#FF80B5', Math.max(W, H) * 0.44);
+    spawnRing(cx, horizonY - 20, '#6BCBFF', Math.max(W, H) * 0.36);
+
+    const pKind = worldTheme === 1 ? 'bubble' : worldTheme === 2 ? 'confetti' : 'star';
+    spawnParticles(cx, horizonY - 80, pKind, 34);
+    spawnParticles(cx - W * 0.24, horizonY - 60, 'heart', 14);
+    spawnParticles(cx + W * 0.24, horizonY - 60, 'note', 14);
+
+    // Every creature on stage leaps joyfully & puts on its super crown!
+    entities.forEach((e, i) => {
+      e.jumpVy = 280 + (i % 3) * 55;
+      e.singing = 1;
+      e.excited = 1;
+      e.squashX = 1.28;
+      e.squashY = 0.76;
+    });
+
+    SoundEngine.playWorldAwaken(worldTheme);
+  }
+
+  function triggerGiantWorldGiggle(tapX, tapY) {
+    giantBounce = 1.0;
+    giantGiggle = 1.0;
+    SoundEngine.playGiantWorldGiggle(worldTheme);
+
+    const pKind = worldTheme === 1 ? 'bubble' : worldTheme === 2 ? 'confetti' : 'star';
+    spawnRing(tapX, tapY, worldTheme === 1 ? '#7AE7FF' : worldTheme === 2 ? '#FF90C2' : '#FFE066', 140);
+    spawnParticles(tapX, tapY, pKind, 20);
+    spawnParticles(W * 0.5, horizonY - 120, worldTheme === 1 ? 'bubble' : 'heart', 12);
+
+    // Trampoline bounce for EVERY creature on stage!
+    entities.forEach((e, i) => {
+      e.jumpVy = Math.max(e.jumpVy, 290 + (i % 3) * 45);
+      e.singing = 1;
+      e.excited = 1;
+      e.squashX = 1.26;
+      e.squashY = 0.78;
+    });
+  }
+
   // ---------- Entities Management ----------
   function createEntity(id, x, shadowY, opts = {}) {
     const layout = getLayout();
@@ -306,7 +430,10 @@
 
   function getEntityBodyY(e) {
     const nightFloat = nightBlend * (16 + Math.sin(time * 2.6 + e.phase) * 7);
-    return horizonY - e.flightLift - nightFloat - e.jumpY;
+    const oceanFloat = (worldBlend > 0.02 && worldTheme === 1)
+      ? worldBlend * (24 + Math.sin(time * 2.2 + e.phase) * 11)
+      : (worldBlend > 0.02 ? worldBlend * (10 + Math.sin(time * 4.0 + e.phase) * 5) : 0);
+    return horizonY - e.flightLift - nightFloat - oceanFloat - e.jumpY;
   }
 
   function fuseEntities(a, b) {
@@ -318,6 +445,7 @@
     for (const [pid, d] of drags.entries()) {
       if (d.entity === a || d.entity === b) drags.delete(pid);
     }
+    updateDockDimState();
 
     const mx = (a.x + b.x) / 2;
     const my = (a.shadowY + b.shadowY) / 2;
@@ -347,6 +475,7 @@
     spawnRing(mx, my, '#FFF2B2', 110);
     spawnParticles(mx, horizonY - 56, meta.particle, 20);
     spawnParticles(mx, my, 'star', 14);
+    addWorldCharge(2, mx, horizonY - 52);
 
     SoundEngine.playFusion(isNew);
     setTimeout(() => {
@@ -367,6 +496,7 @@
     for (const [pid, d] of drags.entries()) {
       if (d.entity === entity) drags.delete(pid);
     }
+    updateDockDimState();
     entities.splice(idx, 1);
 
     const [p1, p2] = entity.parents;
@@ -419,6 +549,7 @@
         const ent = createEntity(id, sx, sy, { drop: true, sing: true });
         spawnParticles(ent.x, horizonY - 50, Creatures.getMeta(id).particle, 10);
         SoundEngine.playSpawn(id);
+        addWorldCharge(1, ent.x, horizonY - 50);
       });
 
       toyDock.appendChild(btn);
@@ -530,6 +661,13 @@
 
     const pt = getCanvasCoords(ev);
     const sunPos = getSunPos(sunT);
+    const crownPos = getHorizonCrownPos();
+
+    // 0. If Horizon Rainbow Crown is ready & pulsing, tapping it erupts immediately!
+    if (worldState === 'ready' && Math.hypot(pt.x - crownPos.x, pt.y - crownPos.y) <= 78) {
+      awakenWorldHenshin();
+      return;
+    }
 
     // 1. Check Sun / Moon grab (generous 66px radius!)
     if (Math.hypot(pt.x - sunPos.x, pt.y - sunPos.y) <= 68) {
@@ -613,12 +751,20 @@
       });
       canvas.setPointerCapture(ev.pointerId);
       triggerCreatureSing(hitBody, 1);
+      addWorldCharge(1, hitBody.x, getEntityBodyY(hitBody) - 44);
       return;
     }
 
-    // 4. Tapping empty sky or shadow floor still gives a tiny magical sparkle!
+    // 4. During Great World Henshin, tapping the Giant Living World (sky/hill) makes the whole world giggle & bounce!
+    if (worldState === 'active' && pt.y <= horizonY + 18) {
+      triggerGiantWorldGiggle(pt.x, pt.y);
+      return;
+    }
+
+    // 5. Tapping empty sky or shadow floor still gives a tiny magical sparkle & charges the horizon!
     spawnParticles(pt.x, pt.y, isNight ? 'star' : 'bubble', 5);
     SoundEngine.playSunSlide(clamp(pt.x / W, 0, 1));
+    addWorldCharge(0.5, pt.x, pt.y);
   }
 
   function onPointerMove(ev) {
@@ -636,6 +782,11 @@
       const rawT = (pt.x - minX) / (maxX - minX);
       targetSunT = clamp(rawT, 0.02, 0.98);
       SoundEngine.playSunSlide(targetSunT);
+      if (sunChargeCooldown <= 0) {
+        const sp = getSunPos(targetSunT);
+        addWorldCharge(1, sp.x, sp.y);
+        sunChargeCooldown = 1.6;
+      }
 
       // Dragging past far horizon smoothly flips Day <-> Night!
       if (sunDragEdgeCooldown <= 0 && (rawT < -0.07 || rawT > 1.07)) {
@@ -726,7 +877,9 @@
     isNight = !isNight;
     btnDayNight.classList.toggle('is-night', isNight);
     SoundEngine.playDayNight(isNight);
-    spawnParticles(getSunPos(sunT).x, getSunPos(sunT).y, 'star', 14);
+    const sp = getSunPos(sunT);
+    spawnParticles(sp.x, sp.y, 'star', 14);
+    addWorldCharge(1, sp.x, sp.y);
   }
 
   function toggleParade() {
@@ -745,6 +898,59 @@
   function update(dt) {
     time += dt;
     if (sunDragEdgeCooldown > 0) sunDragEdgeCooldown -= dt;
+    if (sunChargeCooldown > 0) sunChargeCooldown -= dt;
+
+    // Great World Henshin state machine (guaranteed <60s even with minimal taps!)
+    giantBounce = Math.max(0, giantBounce - dt * 2.2);
+    giantGiggle = Math.max(0, giantGiggle - dt * 1.15);
+    const bookOpen = !bookModal.classList.contains('hidden');
+
+    if (started && !bookOpen) {
+      if (worldState === 'idle') {
+        worldChargeTimer += dt;
+        if (worldChargeTimer >= WORLD_AUTO_CHARGE_SEC) {
+          addWorldCharge(1, W * (0.2 + Math.random() * 0.6), H * 0.12, true);
+        }
+      } else if (worldState === 'ready') {
+        worldReadyTimer -= dt;
+        if (worldReadyTimer <= 0) {
+          awakenWorldHenshin();
+        }
+      } else if (worldState === 'active') {
+        worldActiveTimer -= dt;
+        // Ambient magical particles during World Henshin
+        if (Math.random() < dt * 4.5) {
+          const pk = worldTheme === 1 ? 'bubble' : worldTheme === 2 ? 'confetti' : 'star';
+          spawnParticles(W * (0.1 + Math.random() * 0.8), horizonY * (0.15 + Math.random() * 0.65), pk, 1);
+        }
+        if (worldActiveTimer <= 0) {
+          worldState = 'idle';
+          worldCharge = 0;
+          worldChargeTimer = 0;
+          SoundEngine.playWorldFinish();
+          spawnParticles(W * 0.5, horizonY - 40, 'star', 18);
+        }
+      }
+    }
+
+    worldBlend = lerp(worldBlend, worldState === 'active' ? 1 : 0, 1 - Math.exp(-3.8 * dt));
+    if (worldState !== 'active' && worldBlend < 0.005) worldBlend = 0;
+
+    // Update flying rainbow charge orbs
+    for (let i = chargeOrbs.length - 1; i >= 0; i--) {
+      const o = chargeOrbs[i];
+      o.t += dt * 1.9;
+      if (o.t >= 1) {
+        spawnRing(o.tx, o.ty, o.color, 44);
+        chargeOrbs.splice(i, 1);
+      }
+    }
+
+    // Update ambient world-henshin bubbles/planets
+    worldDecor.forEach((d) => {
+      d.y -= d.speed * dt;
+      if (d.y < -0.1) d.y = 1.1;
+    });
 
     // Smooth sun & night blend
     sunT = lerp(sunT, targetSunT, 1 - Math.exp(-10 * dt));
@@ -830,6 +1036,7 @@
           e.excited = 1;
           spawnRing(e.x, e.shadowY, activePuddle === 'wings' ? '#6AD7FF' : activePuddle === 'giant' ? '#FFD25A' : '#FF82C4', 95);
           spawnParticles(e.x, getEntityBodyY(e) - 45, activePuddle === 'wings' ? 'star' : activePuddle === 'jelly' ? 'bubble' : 'sparkle', 10);
+          addWorldCharge(1, e.x, e.shadowY);
         }
       }
 
@@ -934,17 +1141,29 @@
     const sunAlt = Math.sin(sunT * Math.PI); // 0 sunset .. 1 noon
     const sunsetBlend = 1 - Math.min(1, sunAlt * 1.35);
 
-    // 1. Sky Gradient (Day Noon <-> Golden Sunset <-> Velvet Night)
+    // 1. Sky Gradient (Day Noon <-> Golden Sunset <-> Velvet Night <-> Great World Henshin!)
     let skyTop = lerpColor('#FFF6DE', '#FFD0A6', sunsetBlend);
     let skyBot = lerpColor('#FDE6B8', '#F9A28C', sunsetBlend);
     skyTop = lerpColor(skyTop, '#171C42', nightBlend);
     skyBot = lerpColor(skyBot, '#322F68', nightBlend);
+
+    if (worldBlend > 0.01) {
+      const wTops = ['#FF96C8', '#156A9E', '#3A1E62'];
+      const wBots = ['#9CEEFF', '#52DFD5', '#FF93C4'];
+      skyTop = lerpColor(skyTop, wTops[worldTheme], worldBlend);
+      skyBot = lerpColor(skyBot, wBots[worldTheme], worldBlend);
+    }
 
     const skyGrad = ctx.createLinearGradient(0, 0, 0, layout.horizonY);
     skyGrad.addColorStop(0, skyTop);
     skyGrad.addColorStop(1, skyBot);
     ctx.fillStyle = skyGrad;
     ctx.fillRect(0, 0, W, layout.horizonY + 8);
+
+    // Great World Henshin Sky Spectacle (Rainbow Arch / Underwater Light Rays & Bubbles / Candy Galaxy!)
+    if (worldBlend > 0.02) {
+      drawWorldSkySpectacle(layout);
+    }
 
     // Twinkling stars in Night mode
     if (nightBlend > 0.05) {
@@ -1012,45 +1231,43 @@
     // 3. Draggable Smiling Sun / Moon
     drawSunOrMoon();
 
-    // 4. Soft Rolling Storybook Hills behind Horizon
-    const hill1 = lerpColor(lerpColor('#CBE5B8', '#E5B293', sunsetBlend), '#272959', nightBlend);
-    const hill2 = lerpColor(lerpColor('#B6D9A5', '#D69984', sunsetBlend), '#21224A', nightBlend);
-    ctx.fillStyle = hill1;
-    ctx.beginPath();
-    ctx.moveTo(0, layout.horizonY);
-    ctx.quadraticCurveTo(W * 0.26, layout.horizonY - 56, W * 0.56, layout.horizonY - 12);
-    ctx.quadraticCurveTo(W * 0.82, layout.horizonY - 62, W, layout.horizonY - 14);
-    ctx.lineTo(W, layout.horizonY + 10);
-    ctx.lineTo(0, layout.horizonY + 10);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.fillStyle = hill2;
-    ctx.beginPath();
-    ctx.moveTo(0, layout.horizonY - 6);
-    ctx.quadraticCurveTo(W * 0.35, layout.horizonY - 26, W * 0.72, layout.horizonY - 4);
-    ctx.quadraticCurveTo(W * 0.88, layout.horizonY - 20, W, layout.horizonY - 6);
-    ctx.lineTo(W, layout.horizonY + 10);
-    ctx.lineTo(0, layout.horizonY + 10);
-    ctx.closePath();
-    ctx.fill();
+    // 4. Rolling Storybook Hills -> Wake up into Giant Living Hill / Whale / Cake during World Henshin!
+    drawHillsOrGiantWorld(layout, sunsetBlend);
 
     // 5. Deep Velvety Shadow World Floor
-    const floorTop = lerpColor(lerpColor('#3E356B', '#4B2E63', sunsetBlend), '#1B1842', nightBlend);
-    const floorBot = lerpColor(lerpColor('#251F46', '#2D1A42', sunsetBlend), '#0F0D2A', nightBlend);
+    let floorTop = lerpColor(lerpColor('#3E356B', '#4B2E63', sunsetBlend), '#1B1842', nightBlend);
+    let floorBot = lerpColor(lerpColor('#251F46', '#2D1A42', sunsetBlend), '#0F0D2A', nightBlend);
+    if (worldBlend > 0.01) {
+      const fTops = ['#44277A', '#0E3F6B', '#4A1F66'];
+      const fBots = ['#21124A', '#082342', '#260E3D'];
+      floorTop = lerpColor(floorTop, fTops[worldTheme], worldBlend);
+      floorBot = lerpColor(floorBot, fBots[worldTheme], worldBlend);
+    }
     const floorGrad = ctx.createLinearGradient(0, layout.horizonY, 0, H);
     floorGrad.addColorStop(0, floorTop);
     floorGrad.addColorStop(1, floorBot);
     ctx.fillStyle = floorGrad;
     ctx.fillRect(0, layout.horizonY, W, H - layout.horizonY);
 
-    // Crisp warm storybook horizon divider line
-    ctx.strokeStyle = isNight ? 'rgba(255, 232, 146, 0.42)' : 'rgba(255, 245, 214, 0.75)';
-    ctx.lineWidth = 4;
+    // Giant Glowing Shadow Reflection on the Shadow Floor during World Henshin!
+    if (worldBlend > 0.02) {
+      drawGiantWorldShadow(layout);
+    }
+
+    // Crisp warm storybook horizon divider line (glows rainbow-gold during World Henshin!)
+    ctx.strokeStyle = worldBlend > 0.2
+      ? `rgba(255, 236, 130, ${(0.75 + 0.25 * Math.sin(time * 6)).toFixed(2)})`
+      : isNight ? 'rgba(255, 232, 146, 0.42)' : 'rgba(255, 245, 214, 0.75)';
+    ctx.lineWidth = worldBlend > 0.2 ? 5.5 : 4;
     ctx.beginPath();
     ctx.moveTo(0, layout.horizonY);
     ctx.lineTo(W, layout.horizonY);
     ctx.stroke();
+
+    // 5b. Wordless 5-Pearl Horizon Rainbow Crown Meter
+    if (started) {
+      drawHorizonCrown(layout);
+    }
 
     // 6. The 3 Magic Shadow Puddles on the Shadow Floor
     drawShadowPuddles(layout);
@@ -1071,10 +1288,11 @@
     // 11. Wordless Gentle Onboarding Hand Hint (only before first fusion)
     drawOnboardingHint();
 
-    // 12. Effects: Expanding Rings, Particles, Flying Discovery Stars
+    // 12. Effects: Expanding Rings, Particles, Flying Discovery Stars, Rainbow Charge Orbs
     drawRings();
     drawParticles();
     drawFlyingStars();
+    drawChargeOrbs();
 
     // 13. Subtle paper grain & Henshin Flash
     if (paperPattern) {
@@ -1087,6 +1305,552 @@
     }
 
     ctx.restore();
+  }
+
+  // ---------- Great World Henshin Renderers ----------
+  function drawWorldSkySpectacle(layout) {
+    ctx.save();
+    ctx.globalAlpha = worldBlend;
+
+    if (worldTheme === 0) {
+      // Theme 0: Huge glowing 5-band Rainbow Arch + sparkling stars!
+      const cx = W * 0.5;
+      const cy = layout.horizonY + 20;
+      const baseR = Math.min(W * 0.48, layout.horizonY * 1.05);
+      const bands = ['#FF7BA9', '#FFB454', '#FFE55C', '#6AE8B4', '#72D1FF'];
+      bands.forEach((col, i) => {
+        ctx.strokeStyle = col;
+        ctx.globalAlpha = worldBlend * 0.45;
+        ctx.lineWidth = 22;
+        ctx.beginPath();
+        ctx.arc(cx, cy, baseR - i * 21, Math.PI, 0);
+        ctx.stroke();
+      });
+      ctx.globalAlpha = worldBlend;
+      bgStars.forEach((st, i) => {
+        if (i % 2 !== 0) return;
+        const tw = 0.4 + 0.6 * Math.sin(time * 4.2 + st.phase);
+        ctx.fillStyle = `rgba(255, 252, 210, ${(tw * 0.9).toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(st.x * W, st.y * H * 0.9, st.r * 1.35, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    } else if (worldTheme === 1) {
+      // Theme 1: Underwater sunbeams + giant rising iridescent bubbles!
+      ctx.save();
+      for (let i = 0; i < 5; i++) {
+        const bx = W * (0.12 + i * 0.19);
+        const sway = Math.sin(time * 1.4 + i) * 32;
+        ctx.fillStyle = 'rgba(182, 252, 255, 0.12)';
+        ctx.beginPath();
+        ctx.moveTo(bx, 0);
+        ctx.lineTo(bx + sway - 55, layout.horizonY);
+        ctx.lineTo(bx + sway + 65, layout.horizonY);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+
+      worldDecor.forEach((d) => {
+        const bx = d.x * W + Math.sin(time * 2 + d.phase) * 18;
+        const by = d.y * layout.horizonY;
+        ctx.strokeStyle = 'rgba(230, 254, 255, 0.72)';
+        ctx.fillStyle = 'rgba(190, 250, 255, 0.18)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(bx, by, d.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+        ctx.beginPath();
+        ctx.arc(bx - d.r * 0.3, by - d.r * 0.3, d.r * 0.25, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    } else {
+      // Theme 2: Cotton-candy galaxy with stars & pastel ringed candy-planets!
+      bgStars.forEach((st) => {
+        const tw = 0.45 + 0.55 * Math.sin(time * 4.5 + st.phase);
+        ctx.fillStyle = `rgba(255, 240, 200, ${(tw * 0.95).toFixed(2)})`;
+        ctx.beginPath();
+        ctx.arc(st.x * W, st.y * H, st.r * 1.25, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      const planets = [
+        { x: W * 0.16, y: H * 0.17, r: 26, c: '#FF9EC7', ring: '#FFE57F' },
+        { x: W * 0.84, y: H * 0.19, r: 22, c: '#8EF0D6', ring: '#FFC0E0' },
+      ];
+      planets.forEach((pl, i) => {
+        const bob = Math.sin(time * 2.2 + i * 2) * 7;
+        ctx.save();
+        ctx.translate(pl.x, pl.y + bob);
+        ctx.fillStyle = pl.c;
+        ctx.beginPath();
+        ctx.arc(0, 0, pl.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = pl.ring;
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, pl.r * 1.65, pl.r * 0.42, -0.25, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      });
+    }
+    ctx.restore();
+  }
+
+  function drawGiantFace(cx, cy, spread, happy) {
+    const blinkCycle = time % 3.8;
+    const blinking = !happy && blinkCycle > 3.65;
+    ctx.save();
+    // Big rosy cheeks
+    ctx.fillStyle = 'rgba(255, 108, 148, 0.5)';
+    ctx.beginPath();
+    ctx.ellipse(cx - spread - 22, cy + 14, 22, 13, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx + spread + 22, cy + 14, 22, 13, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Giant expressive eyes
+    ctx.fillStyle = '#38224A';
+    ctx.strokeStyle = '#38224A';
+    ctx.lineWidth = 6.5;
+    ctx.lineCap = 'round';
+    for (const dir of [-1, 1]) {
+      const ex = cx + dir * spread;
+      if (happy) {
+        ctx.beginPath();
+        ctx.arc(ex, cy + 4, 15, Math.PI * 1.12, Math.PI * 1.88);
+        ctx.stroke();
+      } else if (blinking) {
+        ctx.beginPath();
+        ctx.moveTo(ex - 14, cy);
+        ctx.lineTo(ex + 14, cy);
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.arc(ex, cy, 13, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.arc(ex - 4, cy - 4, 4.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#38224A';
+      }
+    }
+
+    // Giant joyful smile / singing mouth
+    if (happy) {
+      ctx.fillStyle = '#FF5E88';
+      ctx.strokeStyle = '#38224A';
+      ctx.lineWidth = 4.5;
+      ctx.beginPath();
+      ctx.arc(cx, cy + 18, 22 + Math.sin(time * 22) * 3, 0, Math.PI);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.arc(cx, cy + 12, 18, 0.14 * Math.PI, 0.86 * Math.PI);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawHillsOrGiantWorld(layout, sunsetBlend) {
+    // 1. Base rolling storybook hills (fade smoothly as Giant World rises)
+    const hill1 = lerpColor(lerpColor('#CBE5B8', '#E5B293', sunsetBlend), '#272959', nightBlend);
+    const hill2 = lerpColor(lerpColor('#B6D9A5', '#D69984', sunsetBlend), '#21224A', nightBlend);
+
+    ctx.save();
+    ctx.fillStyle = hill1;
+    ctx.beginPath();
+    ctx.moveTo(0, layout.horizonY);
+    ctx.quadraticCurveTo(W * 0.26, layout.horizonY - 56, W * 0.56, layout.horizonY - 12);
+    ctx.quadraticCurveTo(W * 0.82, layout.horizonY - 62, W, layout.horizonY - 14);
+    ctx.lineTo(W, layout.horizonY + 10);
+    ctx.lineTo(0, layout.horizonY + 10);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = hill2;
+    ctx.beginPath();
+    ctx.moveTo(0, layout.horizonY - 6);
+    ctx.quadraticCurveTo(W * 0.35, layout.horizonY - 26, W * 0.72, layout.horizonY - 4);
+    ctx.quadraticCurveTo(W * 0.88, layout.horizonY - 20, W, layout.horizonY - 6);
+    ctx.lineTo(W, layout.horizonY + 10);
+    ctx.lineTo(0, layout.horizonY + 10);
+    ctx.closePath();
+    ctx.fill();
+
+    // Cheeky lingering secret: after 1st World Henshin, sleepy cute eyes occasionally peek from the left hill!
+    if (worldAwakenCount > 0 && worldBlend < 0.08 && (time % 9.5) < 2.1) {
+      const peek = Math.sin(((time % 9.5) / 2.1) * Math.PI);
+      ctx.globalAlpha = peek * 0.7;
+      ctx.fillStyle = '#38224A';
+      ctx.beginPath();
+      ctx.arc(W * 0.25 - 12, layout.horizonY - 24, 3.6, 0, Math.PI * 2);
+      ctx.arc(W * 0.25 + 12, layout.horizonY - 24, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    if (worldBlend <= 0.03) return;
+
+    // 2. COLOSSAL LIVING WORLD CREATURE RISING OUT OF THE HORIZON!
+    const bounceWave = Math.sin(giantBounce * Math.PI * 2) * 0.12 * giantBounce;
+    const sway = Math.sin(time * 2.6) * 8 * worldBlend;
+    const cx = W * 0.5 + sway;
+    const rise = Math.max(8, worldBlend * Math.min(188, H * 0.255));
+    const happy = giantGiggle > 0.15;
+
+    ctx.save();
+    ctx.translate(cx, layout.horizonY + 8);
+    ctx.scale(1 - bounceWave, 1 + bounceWave * 1.15);
+    ctx.globalAlpha = Math.min(1, worldBlend * 1.25);
+
+    if (worldTheme === 0) {
+      // THEME 0: GIANT RAINBOW LIVING-HILL KING!
+      const rx = Math.max(12, Math.min(W * 0.34, 340));
+      const ry = rise;
+      const bodyGrad = ctx.createLinearGradient(0, -ry, 0, 0);
+      bodyGrad.addColorStop(0, '#7CF0B8');
+      bodyGrad.addColorStop(0.55, '#68D8E8');
+      bodyGrad.addColorStop(1, '#A799FF');
+
+      ctx.fillStyle = bodyGrad;
+      ctx.strokeStyle = '#FFFDF0';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rx, ry, 0, Math.PI, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Pastel scalloped rainbow belly stripes
+      ctx.save();
+      ctx.beginPath();
+      ctx.ellipse(0, 0, Math.max(1, rx - 4), Math.max(1, ry - 4), 0, Math.PI, 0);
+      ctx.closePath();
+      ctx.clip();
+      ctx.fillStyle = 'rgba(255, 240, 160, 0.32)';
+      ctx.beginPath();
+      ctx.ellipse(0, 20, Math.max(1, rx * 0.7), Math.max(1, ry * 0.55), 0, Math.PI, 0);
+      ctx.fill();
+      ctx.restore();
+
+      // GIANT SHINY GOLDEN CROWN ON TOP OF THE HILL!
+      ctx.save();
+      ctx.translate(0, -ry + 8);
+      ctx.rotate(Math.sin(time * 3.2) * 0.06);
+      ctx.fillStyle = '#FFD447';
+      ctx.strokeStyle = '#FFF9E2';
+      ctx.lineWidth = 5;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-58, 0);
+      ctx.lineTo(-70, -56);
+      ctx.lineTo(-26, -26);
+      ctx.lineTo(0, -72);
+      ctx.lineTo(26, -26);
+      ctx.lineTo(70, -56);
+      ctx.lineTo(58, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Crown jewels
+      [[-32, -16, '#FF6B9D'], [0, -24, '#6BCBFF'], [32, -16, '#56E0A8']].forEach(([jx, jy, jc]) => {
+        ctx.fillStyle = jc;
+        ctx.beginPath();
+        ctx.arc(jx, jy, 8.5, 0, Math.PI * 2);
+        ctx.fill();
+      });
+      ctx.restore();
+
+      drawGiantFace(0, -ry * 0.50, Math.min(72, rx * 0.25), happy);
+    } else if (worldTheme === 1) {
+      // THEME 1: GIANT SMILING UNDERWATER SEA-WHALE!
+      const rx = Math.min(W * 0.36, 360);
+      const ry = rise * 0.94;
+
+      // Giant splashing whale tail on the right!
+      ctx.save();
+      ctx.translate(rx * 0.85, -ry * 0.42);
+      ctx.rotate(Math.sin(time * 3.8) * 0.16);
+      ctx.fillStyle = '#48C4F0';
+      ctx.strokeStyle = '#E8FCFF';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(-20, 20);
+      ctx.quadraticCurveTo(30, -56, 72, -46);
+      ctx.quadraticCurveTo(44, -8, 76, 22);
+      ctx.quadraticCurveTo(26, 36, -20, 26);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      // Bubble spout fountain from top of whale's head!
+      for (let i = 0; i < 6; i++) {
+        const sp = ((time * 1.4 + i * 0.18) % 1);
+        const dir = i % 2 === 0 ? -1 : 1;
+        const sx = dir * sp * 68;
+        const sy = -ry - Math.sin(sp * Math.PI) * 74;
+        ctx.fillStyle = 'rgba(215, 252, 255, 0.72)';
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 8 + (1 - sp) * 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Giant round friendly blue whale body
+      const wGrad = ctx.createLinearGradient(0, -ry, 0, 0);
+      wGrad.addColorStop(0, '#5AD2FF');
+      wGrad.addColorStop(1, '#369CE0');
+      ctx.fillStyle = wGrad;
+      ctx.strokeStyle = '#E8FCFF';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.ellipse(-10, 0, rx, ry, 0, Math.PI, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Cream scalloped whale belly
+      ctx.fillStyle = '#D8F8FF';
+      ctx.beginPath();
+      ctx.ellipse(-14, 8, rx * 0.72, ry * 0.34, 0, Math.PI, 0);
+      ctx.closePath();
+      ctx.fill();
+
+      drawGiantFace(-22, -ry * 0.54, Math.min(78, rx * 0.25), happy);
+    } else {
+      // THEME 2: GIANT SMILING STRAWBERRY BIRTHDAY CAKE MOUNTAIN!
+      const bw = Math.min(W * 0.58, 560);
+      const bh = rise * 0.92;
+
+      // Cake sponge base
+      ctx.fillStyle = '#FFEAB8';
+      ctx.strokeStyle = '#FFFDF5';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(-bw / 2, 0);
+      ctx.lineTo(-bw / 2 + 24, -bh);
+      ctx.lineTo(bw / 2 - 24, -bh);
+      ctx.lineTo(bw / 2, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Strawberry jam layer
+      ctx.fillStyle = '#FF7DA6';
+      ctx.fillRect(-bw * 0.46, -bh * 0.42, bw * 0.92, 18);
+
+      // Dripping scalloped whipped cream frosting roof
+      ctx.fillStyle = '#FFFDF8';
+      ctx.strokeStyle = '#FF9EC2';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(-bw / 2 + 12, -bh);
+      ctx.lineTo(bw / 2 - 12, -bh);
+      const drips = 9;
+      for (let i = drips; i >= 0; i--) {
+        const dx = -bw / 2 + 12 + ((bw - 24) * i) / drips;
+        const nextX = -bw / 2 + 12 + ((bw - 24) * Math.max(0, i - 1)) / drips;
+        const midX = (dx + nextX) / 2;
+        if (i > 0) ctx.quadraticCurveTo(midX, -bh + 44, nextX, -bh + 18);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // 3 Giant glowing rainbow birthday candles!
+      const candleCols = ['#FF6B9D', '#6BCBFF', '#66E3A8'];
+      [-90, 0, 90].forEach((cxOff, i) => {
+        ctx.fillStyle = candleCols[i];
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 3;
+        ctx.fillRect(cxOff - 10, -bh - 52, 20, 52);
+        ctx.strokeRect(cxOff - 10, -bh - 52, 20, 52);
+        // Flickering candle flame
+        const fl = Math.sin(time * 14 + i * 2) * 3;
+        ctx.fillStyle = '#FFE04A';
+        ctx.beginPath();
+        ctx.ellipse(cxOff + fl * 0.4, -bh - 68, 10, 16 + fl * 0.3, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.ellipse(cxOff, -bh - 64, 4.5, 8, 0, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      drawGiantFace(0, -bh * 0.48, Math.min(76, bw * 0.16), happy);
+    }
+
+    ctx.restore();
+  }
+
+  function drawGiantWorldShadow(layout) {
+    if (worldBlend <= 0.03) return;
+    // Huge shimmering shadow across the Shadow Floor proving the giant shadow awakened the world!
+    const cx = W * 0.5;
+    const rx = Math.max(4, Math.min(W * 0.38, 370) * worldBlend);
+    const ry = Math.max(4, Math.min(130, (H - layout.horizonY) * 0.46) * worldBlend);
+    const ringCol = worldTheme === 1 ? 'rgba(110, 232, 255, 0.55)'
+      : worldTheme === 2 ? 'rgba(255, 152, 206, 0.55)'
+        : 'rgba(255, 224, 112, 0.55)';
+
+    ctx.save();
+    ctx.translate(cx, layout.horizonY + 2);
+    ctx.globalAlpha = worldBlend * 0.55;
+    ctx.fillStyle = 'rgba(14, 10, 36, 0.52)';
+    ctx.strokeStyle = ringCol;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Giant glowing starry shadow eyes mirrored below!
+    ctx.fillStyle = '#FFE98A';
+    ctx.beginPath();
+    ctx.arc(-58, ry * 0.46, 5.5, 0, Math.PI * 2);
+    ctx.arc(58, ry * 0.46, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawHorizonCrown(layout) {
+    const pos = getHorizonCrownPos();
+    ctx.save();
+    ctx.translate(pos.x, pos.y);
+
+    if (worldState === 'active') {
+      // Glowing circular countdown crown emblem during active World Henshin
+      const frac = Math.max(0, worldActiveTimer / WORLD_DURATION_SEC);
+      const pulse = 1 + Math.sin(time * 7) * 0.06;
+      ctx.scale(pulse, pulse);
+
+      ctx.fillStyle = 'rgba(32, 22, 66, 0.72)';
+      ctx.beginPath();
+      ctx.arc(0, 0, 26, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = '#FFE054';
+      ctx.lineWidth = 6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(0, 0, 22, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2);
+      ctx.stroke();
+
+      // Tiny golden star in center
+      ctx.fillStyle = '#FFF4B2';
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const rad = i % 2 === 0 ? 11 : 5;
+        const a = -Math.PI / 2 + (i / 10) * Math.PI * 2;
+        if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+        else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
+
+    // Idle / Ready: 5-Pearl Rainbow Horizon Pill Meter (zero text, instantly readable!)
+    const isReady = worldState === 'ready';
+    const scale = isReady ? 1.18 + Math.sin(time * 16) * 0.08 : 1;
+    ctx.scale(scale, scale);
+
+    // Ready rainbow burst aura
+    if (isReady) {
+      const aura = ctx.createRadialGradient(0, 0, 12, 0, 0, 88);
+      aura.addColorStop(0, 'rgba(255, 232, 112, 0.85)');
+      aura.addColorStop(1, 'rgba(255, 232, 112, 0)');
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(0, 0, 88, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Plump pill capsule sitting right on the horizon line
+    const pillW = 148;
+    const pillH = 30;
+    const pr = pillH / 2;
+    ctx.fillStyle = isReady ? '#FFF7D6' : 'rgba(34, 24, 62, 0.78)';
+    ctx.strokeStyle = isReady ? '#FFD247' : 'rgba(255, 246, 222, 0.82)';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(-pillW / 2 + pr, -pr);
+    ctx.lineTo(pillW / 2 - pr, -pr);
+    ctx.arc(pillW / 2 - pr, 0, pr, -Math.PI / 2, Math.PI / 2);
+    ctx.lineTo(-pillW / 2 + pr, pr);
+    ctx.arc(-pillW / 2 + pr, 0, pr, Math.PI / 2, -Math.PI / 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // 5 Glowing Rainbow Pearls
+    const filled = Math.floor(worldCharge);
+    for (let i = 0; i < WORLD_CHARGE_MAX; i++) {
+      const px = (i - 2) * 26;
+      const lit = i < filled || isReady;
+      const partial = !lit && i === filled && (worldCharge - filled) >= 0.4;
+      ctx.fillStyle = lit
+        ? RAINBOW_PEARL_COLORS[i]
+        : partial
+          ? `${RAINBOW_PEARL_COLORS[i]}66`
+          : 'rgba(255, 255, 255, 0.2)';
+      ctx.beginPath();
+      ctx.arc(px, 0, lit ? 9.2 : 7.2, 0, Math.PI * 2);
+      ctx.fill();
+      if (lit) {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
+        ctx.beginPath();
+        ctx.arc(px - 2.6, -2.6, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // Little golden crown crest perched above the pill
+    ctx.save();
+    ctx.translate(0, -16);
+    ctx.fillStyle = filled >= WORLD_CHARGE_MAX - 1 ? '#FFD447' : 'rgba(255, 222, 118, 0.65)';
+    ctx.strokeStyle = '#FFFDF0';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-11, 2);
+    ctx.lineTo(-14, -9);
+    ctx.lineTo(-5, -3);
+    ctx.lineTo(0, -13);
+    ctx.lineTo(5, -3);
+    ctx.lineTo(14, -9);
+    ctx.lineTo(11, 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.restore();
+  }
+
+  function drawChargeOrbs() {
+    chargeOrbs.forEach((o) => {
+      const ease = 1 - Math.pow(1 - o.t, 3);
+      const x = lerp(o.sx, o.tx, ease);
+      const y = lerp(o.sy, o.ty, ease) - Math.sin(o.t * Math.PI) * 65;
+      ctx.save();
+      ctx.fillStyle = o.color;
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(x, y, 9 + (1 - o.t) * 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    });
   }
 
   function drawSunOrMoon() {
@@ -1140,7 +1904,7 @@
       ctx.fill();
       ctx.stroke();
 
-      // Cute smiling sun face
+      // Cute smiling sun face (puts on star sunglasses during Rainbow World Henshin!)
       ctx.fillStyle = 'rgba(255, 126, 134, 0.45)';
       ctx.beginPath();
       ctx.ellipse(-15, 6, 6, 3.8, 0, 0, Math.PI * 2);
@@ -1151,10 +1915,35 @@
       ctx.strokeStyle = '#5B3A29';
       ctx.lineWidth = 3;
       ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.arc(-11, -3, 3.8, 0, Math.PI * 2);
-      ctx.arc(11, -3, 3.8, 0, Math.PI * 2);
-      ctx.fill();
+      if (worldBlend > 0.35) {
+        // Cool party star-shades!
+        ctx.fillStyle = '#FF5C93';
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 2.4;
+        for (const sx of [-13, 13]) {
+          ctx.beginPath();
+          for (let k = 0; k < 10; k++) {
+            const rad = k % 2 === 0 ? 11 : 5;
+            const a = -Math.PI / 2 + (k / 10) * Math.PI * 2;
+            if (k === 0) ctx.moveTo(sx + Math.cos(a) * rad, -3 + Math.sin(a) * rad);
+            else ctx.lineTo(sx + Math.cos(a) * rad, -3 + Math.sin(a) * rad);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.moveTo(-4, -3);
+        ctx.lineTo(4, -3);
+        ctx.stroke();
+        ctx.strokeStyle = '#5B3A29';
+      } else {
+        ctx.beginPath();
+        ctx.arc(-11, -3, 3.8, 0, Math.PI * 2);
+        ctx.arc(11, -3, 3.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.beginPath();
       ctx.arc(0, 4, 7.5, 0.12 * Math.PI, 0.88 * Math.PI);
       ctx.stroke();
@@ -1417,9 +2206,11 @@
       time,
       phase: e.phase,
       isShadow: true,
-      isNight,
+      isNight: isNight || worldBlend > 0.4,
       shadowColor: grabbed ? '#2C2258' : isNight ? '#241F58' : '#161130',
-      shadowStroke: grabbed ? '#FFE27A' : isNight ? 'rgba(255, 224, 122, 0.85)' : 'rgba(232, 220, 255, 0.36)',
+      shadowStroke: worldBlend > 0.35
+        ? RAINBOW_PEARL_COLORS[Math.floor((time * 3 + e.uid) % RAINBOW_PEARL_COLORS.length)]
+        : grabbed ? '#FFE27A' : isNight ? 'rgba(255, 224, 122, 0.85)' : 'rgba(232, 220, 255, 0.36)',
       puddle: e.puddle,
       singing: e.singing,
       excited: e.excited,
@@ -1456,11 +2247,38 @@
       singing: e.singing,
       excited: e.excited,
     });
+
+    // Floating Golden Super-Crown on every creature during Great World Henshin!
+    if (worldBlend > 0.2) {
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, (worldBlend - 0.2) / 0.45);
+      const crownBob = Math.sin(time * 6 + e.phase) * 4;
+      ctx.translate(0, -104 + crownBob);
+      ctx.fillStyle = '#FFD94A';
+      ctx.strokeStyle = '#FFFDF0';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(-16, 0);
+      ctx.lineTo(-20, -18);
+      ctx.lineTo(-7, -9);
+      ctx.lineTo(0, -24);
+      ctx.lineTo(7, -9);
+      ctx.lineTo(20, -18);
+      ctx.lineTo(16, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FF6B9D';
+      ctx.beginPath();
+      ctx.arc(0, -7, 3.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
     ctx.restore();
   }
 
   function drawOnboardingHint() {
-    if (!started || hasFusedOnce || drags.size > 0) return;
+    if (!started || hasFusedOnce || drags.size > 0 || worldState !== 'idle') return;
     if (time - idleSince < 3.0) return;
     const baseEnts = entities.filter((e) => !e.isFused);
     if (baseEnts.length < 2) return;
