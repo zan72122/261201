@@ -32,13 +32,16 @@
   let W = window.innerWidth;
   let H = window.innerHeight;
   let DPR = Math.min(window.devicePixelRatio || 1, 2);
-  let U = 90; // Responsive unit scale
+  let U = 90;
   let bubbleR = 42;
 
   let windowPos = { x: 0, y: 0, r: 120 };
+  let orbPos = { x: 0, y: 0 };
+  let roomSpots = {};
+  let skySpots = {};
   let spots = {};
 
-  // Game state
+  // Core simulation state
   let time = 0;
   let lastFrame = performance.now();
   let hasEverSwapped = false;
@@ -52,6 +55,33 @@
   let festTimer = 0;
   let festDreams = ['star', 'ocean'];
 
+  // =========================================================================
+  // BIG DREAM SKY WORLD & GIANT SKY-WHALE STATE (Guaranteed within 60s!)
+  // =========================================================================
+  let worldMode = 'bedroom'; // 'bedroom' | 'awakening' | 'sky'
+  let orbCharge = 0; // 0 -> 3.0 triggers the Big Dream Sky!
+  let pendingOrbCharge = 0; // includes in-flight charge comets
+  let ambientWispTimer = 0;
+  let awakeningTimer = 0;
+  let skyBlend = 0; // 0 = bedroom layout, 1 = open sky amphitheater layout
+  let burstWave = 0; // 0..1 dramatic cloud-shockwave
+  let burstOrigin = { x: 0, y: 0 };
+  let skyFirstTriggeredAt = null;
+
+  const whale = {
+    dream: 'native', // 'native' | 'tea' | 'dance' | 'yarn' | 'ocean' | 'star'
+    x: 0,
+    y: 0,
+    entryProgress: 0,
+    squishX: 1,
+    squishY: 1,
+    velSX: 0,
+    velSY: 0,
+    excitedTimer: 0,
+    facingRight: true,
+    feedCount: 0,
+  };
+
   // Persistent discoveries (Set of "sleeperId:dreamType")
   const discovered = new Set();
   SLEEPERS_DEF.forEach((s) => discovered.add(s.id + ':' + s.nativeDream));
@@ -64,8 +94,8 @@
     dream: def.nativeDream,
     x: 0,
     y: 0,
-    bx: 0, // home bubble x
-    by: 0, // home bubble y
+    bx: 0,
+    by: 0,
     bubbleScale: 1,
     squishX: 1,
     squishY: 1,
@@ -76,19 +106,14 @@
     seed: idx * 1.37 + 0.5,
   }));
 
-  // Active flying bubbles (during swaps / fusion / snap-back)
   const flyers = [];
-
-  // Interactive playable dream toys floating/bouncing in the room
+  const chargeComets = [];
   const toys = [];
-
-  // Sparkle particles, trail dots, discovery badges
   const particles = [];
   const trails = [];
   const discoveryBadges = [];
   const fusionOrbs = [];
 
-  // Pointer drag state (single primary pointer for clean 5yo control)
   const drag = {
     active: false,
     pointerId: null,
@@ -101,6 +126,7 @@
     y: 0,
     targetSleeper: null,
     targetBubbleSleeper: null,
+    targetWhale: false,
   };
 
   function loadProgress() {
@@ -121,6 +147,18 @@
     } catch (_) {}
   }
 
+  function clamp(v, min, max) {
+    return Math.max(min, Math.min(max, v));
+  }
+
+  function lerp(a, b, t) {
+    return a + (b - a) * t;
+  }
+
+  function dist(ax, ay, bx, by) {
+    return Math.hypot(ax - bx, ay - by);
+  }
+
   function resize() {
     W = window.innerWidth;
     H = window.innerHeight;
@@ -136,39 +174,61 @@
 
     if (landscape) {
       windowPos = { x: W * 0.67, y: H * 0.285, r: U * 1.48 };
-      spots = {
+      orbPos = { x: W * 0.39, y: Math.min(144, H * 0.195) };
+      roomSpots = {
         fish: { x: W * 0.20, y: H * 0.30, bdx: U * 0.96, bdy: -U * 0.42 },
         moon: { x: W * 0.67, y: H * 0.275, bdx: -U * 1.24, bdy: U * 0.46 },
         teapot: { x: W * 0.19, y: H * 0.68, bdx: U * 0.14, bdy: -U * 1.26 },
         cat: { x: W * 0.50, y: H * 0.745, bdx: 0, bdy: -U * 1.22 },
         boots: { x: W * 0.81, y: H * 0.70, bdx: -U * 0.14, bdy: -U * 1.26 },
       };
+      // Amphitheater sky layout leaving huge open center-top stage for the Giant Sky-Whale!
+      skySpots = {
+        fish: { x: W * 0.13, y: H * 0.38, bdx: 0, bdy: -U * 1.18 },
+        moon: { x: W * 0.87, y: H * 0.40, bdx: 0, bdy: -U * 1.24 },
+        teapot: { x: W * 0.18, y: H * 0.74, bdx: U * 0.12, bdy: -U * 1.18 },
+        cat: { x: W * 0.50, y: H * 0.785, bdx: 0, bdy: -U * 1.16 },
+        boots: { x: W * 0.82, y: H * 0.74, bdx: -U * 0.12, bdy: -U * 1.18 },
+      };
     } else {
       windowPos = { x: W * 0.62, y: H * 0.21, r: U * 1.38 };
-      spots = {
+      orbPos = { x: W * 0.35, y: H * 0.15 };
+      roomSpots = {
         fish: { x: W * 0.25, y: H * 0.35, bdx: U * 0.5, bdy: -U * 0.95 },
         moon: { x: W * 0.62, y: H * 0.20, bdx: -U * 1.05, bdy: U * 0.55 },
         teapot: { x: W * 0.23, y: H * 0.66, bdx: 0, bdy: -U * 1.15 },
         cat: { x: W * 0.50, y: H * 0.82, bdx: 0, bdy: -U * 1.1 },
         boots: { x: W * 0.78, y: H * 0.66, bdx: 0, bdy: -U * 1.15 },
       };
+      skySpots = {
+        fish: { x: W * 0.17, y: H * 0.46, bdx: 0, bdy: -U * 1.0 },
+        moon: { x: W * 0.83, y: H * 0.46, bdx: 0, bdy: -U * 1.0 },
+        teapot: { x: W * 0.22, y: H * 0.72, bdx: 0, bdy: -U * 1.05 },
+        cat: { x: W * 0.50, y: H * 0.84, bdx: 0, bdy: -U * 1.05 },
+        boots: { x: W * 0.78, y: H * 0.72, bdx: 0, bdy: -U * 1.05 },
+      };
     }
 
+    syncSleeperPositions();
+  }
+
+  function syncSleeperPositions() {
+    const k = skyBlend * skyBlend * (3 - 2 * skyBlend);
+    spots = {};
     sleepers.forEach((sl) => {
-      const sp = spots[sl.id];
-      sl.x = sp.x;
-      sl.y = sp.y;
-      sl.bx = clamp(sp.x + sp.bdx, bubbleR + 18, W - bubbleR - 18);
-      sl.by = clamp(sp.y + sp.bdy, bubbleR + 22, H - bubbleR - 18);
+      const rs = roomSpots[sl.id];
+      const ss = skySpots[sl.id];
+      const floatBob = k > 0.01 ? Math.sin(time * 1.6 + sl.seed * 1.7) * 7 * k : 0;
+      const sx = lerp(rs.x, ss.x, k);
+      const sy = lerp(rs.y, ss.y, k) + floatBob;
+      const bdx = lerp(rs.bdx, ss.bdx, k);
+      const bdy = lerp(rs.bdy, ss.bdy, k);
+      sl.x = sx;
+      sl.y = sy;
+      sl.bx = clamp(sx + bdx, bubbleR + 16, W - bubbleR - 16);
+      sl.by = clamp(sy + bdy, bubbleR + 20, H - bubbleR - 16);
+      spots[sl.id] = { x: sx, y: sy };
     });
-  }
-
-  function clamp(v, min, max) {
-    return Math.max(min, Math.min(max, v));
-  }
-
-  function dist(ax, ay, bx, by) {
-    return Math.hypot(ax - bx, ay - by);
   }
 
   function getBubblePos(sl) {
@@ -183,6 +243,13 @@
     sl.velSX += s * 8.5;
     sl.velSY -= s * 9.5;
     sl.excitedTimer = Math.max(sl.excitedTimer, 1.05);
+  }
+
+  function bounceWhale(strength) {
+    const s = strength || 0.28;
+    whale.velSX += s * 7.5;
+    whale.velSY -= s * 8.5;
+    whale.excitedTimer = Math.max(whale.excitedTimer, 1.35);
   }
 
   function spawnSparkles(x, y, dreamType, count, speed) {
@@ -206,22 +273,22 @@
     }
   }
 
-  function spawnToysFrom(x, y, dreamType, count) {
-    const maxToys = 18;
+  function spawnToysFrom(x, y, dreamType, count, boostSpeed) {
+    const maxToys = worldMode === 'sky' ? 24 : 18;
     for (let i = 0; i < count; i++) {
       if (toys.length >= maxToys) {
         toys.shift();
       }
       const angle = -Math.PI * 0.85 + Math.random() * Math.PI * 0.7;
-      const spd = 75 + Math.random() * 95;
+      const spd = (boostSpeed || 95) * (0.75 + Math.random() * 0.65);
       toys.push({
         x: x + (Math.random() - 0.5) * 28,
         y: y - 12 + (Math.random() - 0.5) * 20,
         vx: Math.cos(angle) * spd,
-        vy: Math.sin(angle) * spd - 30,
+        vy: Math.sin(angle) * spd - (boostSpeed ? 65 : 30),
         dream: dreamType,
         variant: Math.random() < 0.65 ? 0 : 1,
-        scale: 0.85 + Math.random() * 0.35,
+        scale: (worldMode === 'sky' ? 0.96 : 0.85) + Math.random() * 0.35,
         rot: (Math.random() - 0.5) * 0.6,
         vrot: (Math.random() - 0.5) * 2.2,
         seed: Math.random() * 6.28,
@@ -229,6 +296,101 @@
         maxLife: 11 + Math.random() * 5,
       });
     }
+  }
+
+  function spawnWhaleFountain(dreamType, count) {
+    const d = dreamType === 'native' ? DREAMS_ORDER[Math.floor(Math.random() * DREAMS_ORDER.length)] : dreamType;
+    const scale = (U / 86) * 1.12;
+    const dir = whale.facingRight ? 1 : -1;
+    const bhX = whale.x + dir * 48 * scale;
+    const bhY = whale.y - 58 * scale;
+    spawnSparkles(bhX, bhY, d, 22, 200);
+    for (let i = 0; i < count; i++) {
+      const td = dreamType === 'native' ? DREAMS_ORDER[i % DREAMS_ORDER.length] : dreamType;
+      spawnToysFrom(bhX, bhY, td, 1, 150);
+    }
+  }
+
+  function sendChargeComet(fromX, fromY, amount, dreamType) {
+    if (worldMode !== 'bedroom' || pendingOrbCharge >= 3) return;
+    pendingOrbCharge = Math.min(3, pendingOrbCharge + amount);
+    chargeComets.push({
+      sx: fromX,
+      sy: fromY,
+      cx: (fromX + orbPos.x) * 0.5 + (Math.random() - 0.5) * 70,
+      cy: Math.min(fromY, orbPos.y) - 40,
+      tx: orbPos.x,
+      ty: orbPos.y,
+      amount: amount,
+      dream: dreamType || 'star',
+      t: 0,
+      duration: 0.58,
+    });
+  }
+
+  function startBigDreamAwakening() {
+    if (worldMode !== 'bedroom') return;
+    worldMode = 'awakening';
+    awakeningTimer = 0;
+    burstWave = 0.001;
+    burstOrigin = { x: orbPos.x, y: orbPos.y };
+    if (skyFirstTriggeredAt === null) {
+      skyFirstTriggeredAt = time;
+    }
+    Audio.playBigDreamAwaken();
+    spawnSparkles(orbPos.x, orbPos.y, 'star', 36, 260);
+    spawnSparkles(orbPos.x, orbPos.y, 'ocean', 22, 210);
+    whale.entryProgress = 0;
+    whale.dream = 'native';
+    whale.x = W * 0.5;
+    whale.y = H * 0.27;
+    sleepers.forEach((sl) => bounceSleeper(sl, 0.32));
+    updateHudState();
+  }
+
+  function feedWhaleDream(sourceSleeper, dropX, dropY) {
+    hasEverSwapped = true;
+    const dreamType = sourceSleeper.dream;
+    const home = getBubblePos(sourceSleeper);
+
+    // Flying copy glides into the Giant Sky-Whale!
+    flyers.push({
+      sx: dropX,
+      sy: dropY,
+      tx: whale.x,
+      ty: whale.y,
+      cx: (dropX + whale.x) * 0.5,
+      cy: Math.min(dropY, whale.y) - 48,
+      dream: dreamType,
+      t: 0,
+      duration: 0.24,
+      onArrive: function () {
+        whale.dream = dreamType;
+        whale.feedCount++;
+        bounceWhale(0.38);
+        Audio.playWhaleSong(dreamType, true);
+        spawnSparkles(whale.x, whale.y, dreamType, 32, 230);
+        spawnWhaleFountain(dreamType, 7);
+      },
+    });
+
+    // Source sleeper's bubble pops happily back home so no dream is lost!
+    flyers.push({
+      sx: dropX,
+      sy: dropY,
+      tx: home.x,
+      ty: home.y,
+      cx: (dropX + home.x) * 0.5,
+      cy: Math.min(dropY, home.y) - 35,
+      dream: dreamType,
+      t: 0,
+      duration: 0.30,
+      onArrive: function () {
+        sourceSleeper.bubbleHidden = false;
+        sourceSleeper.bubbleScale = 0.7;
+        bounceSleeper(sourceSleeper, 0.2);
+      },
+    });
   }
 
   function getSwappedCount() {
@@ -241,8 +403,8 @@
 
   function updateHudState() {
     const swapped = getSwappedCount();
-    Audio.setMood(swapped, festTimer > 0);
-    btnReset.classList.toggle('idle-dim', swapped === 0);
+    Audio.setMood(swapped, festTimer > 0, worldMode === 'sky');
+    btnReset.classList.toggle('idle-dim', swapped === 0 && worldMode === 'bedroom');
   }
 
   function applyDreamToSleeper(sleeper, newDream, silentAudio) {
@@ -263,7 +425,6 @@
       void btnAlbum.offsetWidth;
       btnAlbum.classList.add('pulse');
 
-      // Launch miniature discovery celebration badge gliding to the Album button!
       const rect = btnAlbum.getBoundingClientRect();
       discoveryBadges.push({
         sleeperId: sleeper.id,
@@ -301,7 +462,9 @@
     sourceSleeper.bubbleHidden = true;
     targetSleeper.bubbleHidden = true;
 
-    // 1. Incoming bubble glides swiftly into target sleeper
+    // Each swap visibly charges 1 full star on the Dream-Seed Orb!
+    sendChargeComet(targetSleeper.x, targetSleeper.y - U * 0.2, 1.0, incomingDream);
+
     flyers.push({
       sx: dropX,
       sy: dropY,
@@ -317,7 +480,6 @@
       },
     });
 
-    // 2. Target's old bubble arcs merrily across the room into source sleeper!
     const tb = getBubblePos(targetSleeper);
     flyers.push({
       sx: tb.x,
@@ -345,9 +507,10 @@
 
     Audio.playFusion();
 
-    // Swirl together in center-ish spot, then burst into a Dream-Fest!
     const fx = clamp((x + W * 0.5) * 0.5, W * 0.25, W * 0.75);
     const fy = clamp((y + H * 0.42) * 0.5, H * 0.25, H * 0.58);
+
+    sendChargeComet(fx, fy, 1.5, dreamA);
 
     fusionOrbs.push({
       x: fx,
@@ -369,7 +532,6 @@
         spawnSparkles(fx, fy, dreamA, 22, 240);
         spawnSparkles(fx, fy, dreamB, 22, 200);
 
-        // Shower playful hybrid toys across the room!
         for (let i = 0; i < 6; i++) {
           spawnToysFrom(
             W * (0.2 + Math.random() * 0.6),
@@ -379,8 +541,8 @@
           );
         }
 
-        // All sleepers bounce happily!
         sleepers.forEach((sl) => bounceSleeper(sl, 0.3));
+        if (worldMode === 'sky') bounceWhale(0.32);
       },
     });
   }
@@ -392,6 +554,18 @@
     btnReset.classList.add('pulse');
     festTimer = 0;
     allSwappedCelebrated = false;
+
+    // Gently tuck Big Dream Sky back into the cozy bedroom (ready to charge up again!)
+    if (worldMode !== 'bedroom') {
+      worldMode = 'bedroom';
+      orbCharge = 0;
+      pendingOrbCharge = 0;
+      ambientWispTimer = 0;
+      chargeComets.length = 0;
+      whale.dream = 'native';
+      burstWave = 0.001;
+      burstOrigin = { x: W * 0.5, y: H * 0.35 };
+    }
 
     sleepers.forEach((sl, idx) => {
       if (sl.dream !== sl.nativeDream) {
@@ -426,16 +600,27 @@
   function popToyAt(px, py) {
     for (let i = toys.length - 1; i >= 0; i--) {
       const toy = toys[i];
-      if (dist(px, py, toy.x, toy.y) <= 44 * toy.scale) {
+      if (dist(px, py, toy.x, toy.y) <= 46 * toy.scale) {
         if (time - lastPopTime > 2.2) toyCombo = 0;
         lastPopTime = time;
         Audio.playToyPop(toyCombo++, toy.dream);
         spawnSparkles(toy.x, toy.y, toy.dream, 10, 145);
+        sendChargeComet(toy.x, toy.y, 0.25, toy.dream);
         toys.splice(i, 1);
         return true;
       }
     }
     return false;
+  }
+
+  function isHitWhale(px, py, radiusScale) {
+    if (worldMode !== 'sky' || whale.entryProgress < 0.35) return false;
+    const rs = radiusScale || 1;
+    const rx = U * 1.9 * rs;
+    const ry = U * 1.05 * rs;
+    const dx = (px - whale.x) / rx;
+    const dy = (py - whale.y) / ry;
+    return dx * dx + dy * dy <= 1;
   }
 
   // =========================================================================
@@ -482,9 +667,16 @@
   function updateDragTargets() {
     drag.targetSleeper = null;
     drag.targetBubbleSleeper = null;
+    drag.targetWhale = false;
     if (drag.mode !== 'bubble' || !drag.source) return;
 
-    // 1. Check bubble-to-bubble fusion first (if close to another bubble's center)
+    // 1. Check Giant Sky-Whale first in Big Dream Sky mode!
+    if (isHitWhale(drag.x, drag.y, 1.2)) {
+      drag.targetWhale = true;
+      return;
+    }
+
+    // 2. Check bubble-to-bubble fusion
     let bestBubble = null;
     let bestBD = bubbleR * 1.55;
     for (let i = 0; i < sleepers.length; i++) {
@@ -502,7 +694,7 @@
       return;
     }
 
-    // 2. Check sleeper swap target (very generous magnetic drop radius!)
+    // 3. Check sleeper swap target
     let bestSl = null;
     let bestSD = U * 1.48;
     for (let i = 0; i < sleepers.length; i++) {
@@ -525,7 +717,14 @@
 
     const p = getCanvasPos(e);
 
-    // Always allow quick popping of floating dream toys if not directly on a bubble center
+    // Tapping the Dream-Seed Orb in Bedroom mode nudges it playfully with sparkles!
+    if (worldMode === 'bedroom' && dist(p.x, p.y, orbPos.x, orbPos.y) <= U * 0.65) {
+      spawnSparkles(orbPos.x, orbPos.y, 'star', 10, 120);
+      Audio.playOrbCharge(orbCharge);
+      sendChargeComet(p.x, p.y, 0.5, 'star');
+      return;
+    }
+
     const directBubble = findBubbleHit(p.x, p.y);
     if (!directBubble && popToyAt(p.x, p.y)) {
       return;
@@ -548,6 +747,14 @@
       Audio.playGrab(directBubble.dream);
       canvas.setPointerCapture(e.pointerId);
       updateDragTargets();
+      return;
+    }
+
+    // Tapping the Giant Sky-Whale!
+    if (isHitWhale(p.x, p.y, 1.0)) {
+      bounceWhale(0.36);
+      Audio.playWhaleSong(whale.dream, false);
+      spawnWhaleFountain(whale.dream, 5);
       return;
     }
 
@@ -575,7 +782,7 @@
     drag.x = p.x;
     drag.y = p.y;
     spawnSparkles(p.x, p.y, 'star', 5, 75);
-    if (dist(p.x, p.y, windowPos.x, windowPos.y) < windowPos.r * 1.45) {
+    if (worldMode === 'bedroom' && dist(p.x, p.y, windowPos.x, windowPos.y) < windowPos.r * 1.45) {
       curtainVel += (p.x < windowPos.x ? -1 : 1) * 4.5;
       Audio.playCurtainWhoosh();
     }
@@ -593,7 +800,6 @@
     drag.y = p.y;
 
     if (drag.mode === 'pendingSleeper' && drag.source) {
-      // If she starts dragging a sleeper (>18px), smoothly lift its dream bubble!
       if (dist(p.x, p.y, drag.startX, drag.startY) > 18 && !drag.source.bubbleHidden) {
         drag.mode = 'bubble';
         drag.source.bubbleHidden = true;
@@ -626,7 +832,7 @@
           maxLife: 0.4,
         });
       }
-      if (Math.abs(dx) > 4 && dist(p.x, p.y, windowPos.x, windowPos.y) < windowPos.r * 1.45) {
+      if (worldMode === 'bedroom' && Math.abs(dx) > 4 && dist(p.x, p.y, windowPos.x, windowPos.y) < windowPos.r * 1.45) {
         curtainVel += clamp(dx * 0.14, -2.5, 2.5);
       }
     }
@@ -636,26 +842,28 @@
     if (!drag.active || (e && e.pointerId !== drag.pointerId)) return;
 
     if (drag.mode === 'pendingSleeper' && drag.source) {
-      // Quick tap on sleeper -> adorable tickle & giggle + spawn playful toys!
       const sl = drag.source;
       bounceSleeper(sl, 0.34);
       Audio.playTickle(sl.id, sl.dream);
       spawnSparkles(sl.x, sl.y - 10, sl.dream, 10, 130);
       spawnToysFrom(sl.x, sl.y - U * 0.35, sl.dream, 2);
+      sendChargeComet(sl.x, sl.y - U * 0.3, 0.35, sl.dream);
     } else if (drag.mode === 'bubble' && drag.source) {
       const src = drag.source;
-      if (drag.targetBubbleSleeper) {
+      if (drag.targetWhale) {
+        feedWhaleDream(src, drag.x, drag.y);
+      } else if (drag.targetBubbleSleeper) {
         performBubbleFusion(src, drag.targetBubbleSleeper, drag.x, drag.y);
       } else if (drag.targetSleeper) {
         performTrueSwap(src, drag.targetSleeper, drag.x, drag.y);
       } else {
-        // Released on self or empty space -> spring gently back home
         const home = getBubblePos(src);
         const droppedOnSelf = dist(drag.x, drag.y, src.x, src.y) < U * 1.05;
         if (droppedOnSelf) {
           Audio.playTickle(src.id, src.dream);
           bounceSleeper(src, 0.25);
           spawnToysFrom(src.x, src.y - U * 0.3, src.dream, 2);
+          sendChargeComet(src.x, src.y - U * 0.3, 0.35, src.dream);
         } else {
           Audio.playDropBack();
         }
@@ -684,6 +892,7 @@
     drag.dream = null;
     drag.targetSleeper = null;
     drag.targetBubbleSleeper = null;
+    drag.targetWhale = false;
   }
 
   canvas.addEventListener('pointerup', finishDrag);
@@ -715,7 +924,6 @@
   }
 
   function renderAlbumContents() {
-    // 20 glowing star dots for the 20 weird swapped hybrids (zero numbers/text!)
     albumProgress.innerHTML = '';
     const hybridKeys = [];
     SLEEPERS_DEF.forEach((s) => {
@@ -732,10 +940,8 @@
       albumProgress.appendChild(dot);
     }
 
-    // 6x6 Grid: [corner + 5 dream headers] x [5 sleeper rows]
     albumGrid.innerHTML = '';
 
-    // Top-left corner star
     const corner = document.createElement('div');
     corner.className = 'album-cell album-corner-cell';
     corner.appendChild(
@@ -747,7 +953,6 @@
     );
     albumGrid.appendChild(corner);
 
-    // Top row: 5 Dream Bubble icons
     DREAMS_ORDER.forEach((dream) => {
       const cell = document.createElement('div');
       cell.className = 'album-cell album-header-cell';
@@ -759,7 +964,6 @@
       albumGrid.appendChild(cell);
     });
 
-    // 5 Sleeper rows
     SLEEPERS_DEF.forEach((slDef) => {
       const rowHead = document.createElement('div');
       rowHead.className = 'album-cell album-header-cell';
@@ -788,7 +992,6 @@
               Art.drawSleeper(g, slDef.id, dream, 1.2, 0.86, 1, 1, true, true);
               g.restore();
             } else {
-              // Cozy sleepy mystery cloud silhouette (zero punctuation/text!)
               g.save();
               g.translate(cw * 0.5, ch * 0.54);
               g.fillStyle = 'rgba(220, 210, 255, 0.16)';
@@ -857,19 +1060,108 @@
     time += dt;
     if (!drag.active) idleTime += dt;
 
-    // Dream-Fest timer
+    // 1. Ambient Dream-Wisp Fallback (guarantees Big Dream Sky within ~35s even with minimal input!)
+    if (worldMode === 'bedroom' && albumOverlay.classList.contains('hidden')) {
+      ambientWispTimer += dt;
+      if (ambientWispTimer >= 10.5 && pendingOrbCharge < 3) {
+        ambientWispTimer = 0;
+        const sl = sleepers[Math.floor(time) % sleepers.length];
+        bounceSleeper(sl, 0.14);
+        sendChargeComet(sl.x, sl.y - U * 0.35, 1.0, sl.dream);
+      }
+    }
+
+    // 2. In-flight Charge Comets arriving at the Dream-Seed Orb
+    for (let i = chargeComets.length - 1; i >= 0; i--) {
+      const cm = chargeComets[i];
+      cm.t += dt / cm.duration;
+      const u = clamp(cm.t, 0, 1);
+      const inv = 1 - u;
+      const x = inv * inv * cm.sx + 2 * inv * u * cm.cx + u * u * cm.tx;
+      const y = inv * inv * cm.sy + 2 * inv * u * cm.cy + u * u * cm.ty;
+      if (Math.random() < 0.75) {
+        trails.push({ x: x, y: y, r: 4.5, color: '#fff3ad', life: 0, maxLife: 0.38 });
+      }
+      if (cm.t >= 1) {
+        chargeComets.splice(i, 1);
+        if (worldMode === 'bedroom') {
+          const prevStars = Math.floor(orbCharge + 0.001);
+          orbCharge = Math.min(3, orbCharge + cm.amount);
+          const nextStars = Math.floor(orbCharge + 0.001);
+          spawnSparkles(orbPos.x, orbPos.y, cm.dream, 10, 130);
+          if (nextStars > prevStars) {
+            Audio.playOrbCharge(nextStars);
+            spawnSparkles(orbPos.x, orbPos.y, 'star', 16, 165);
+          }
+          if (orbCharge >= 3) {
+            startBigDreamAwakening();
+          }
+        }
+      }
+    }
+
+    // 3. Awakening transition & Sky World smooth blend
+    if (worldMode === 'awakening') {
+      awakeningTimer += dt;
+      if (awakeningTimer >= 0.42) {
+        worldMode = 'sky';
+        updateHudState();
+        spawnWhaleFountain('native', 6);
+      }
+    }
+
+    const targetBlend = worldMode === 'sky' ? 1 : 0;
+    if (skyBlend !== targetBlend) {
+      const step = dt * 1.35;
+      skyBlend = targetBlend > skyBlend ? Math.min(1, skyBlend + step) : Math.max(0, skyBlend - step);
+    }
+    syncSleeperPositions();
+
+    if (burstWave > 0) {
+      burstWave += dt * 1.15;
+      if (burstWave >= 1) burstWave = 0;
+    }
+
+    // 4. Giant Sleeping Sky-Whale motion & spring squish
+    if (worldMode === 'sky') {
+      whale.entryProgress = Math.min(1, whale.entryProgress + dt * 0.95);
+      const easeIn = 1 - Math.pow(1 - whale.entryProgress, 3);
+      const patrolOffset = Math.sin(time * 0.42) * (W * 0.075);
+      const prevX = whale.x;
+      const targetX = W * 0.5 + patrolOffset;
+      whale.x = lerp(-W * 0.22, targetX, easeIn);
+      whale.y = H * 0.275 + Math.sin(time * 1.25) * 14 - (1 - easeIn) * 45;
+      if (whale.entryProgress > 0.92) {
+        if (whale.x > prevX + 0.02) whale.facingRight = true;
+        else if (whale.x < prevX - 0.02) whale.facingRight = false;
+      } else {
+        whale.facingRight = true;
+      }
+
+      const kW = 120;
+      const dampW = 9;
+      whale.velSX += (-kW * (whale.squishX - 1) - dampW * whale.velSX) * dt;
+      whale.velSY += (-kW * (whale.squishY - 1) - dampW * whale.velSY) * dt;
+      whale.squishX += whale.velSX * dt;
+      whale.squishY += whale.velSY * dt;
+      if (whale.excitedTimer > 0) {
+        whale.excitedTimer = Math.max(0, whale.excitedTimer - dt);
+      }
+    }
+
+    // 5. Dream-Fest timer
     if (festTimer > 0) {
       festTimer = Math.max(0, festTimer - dt);
       if (festTimer === 0) updateHudState();
     }
 
-    // Curtain spring physics
+    // 6. Curtain spring physics
     const kCurtain = 18;
     const dampCurtain = 4.2;
     curtainVel += (-kCurtain * curtainSwing - dampCurtain * curtainVel) * dt;
     curtainSwing += curtainVel * dt;
 
-    // Sleeper spring squash-and-stretch
+    // 7. Sleeper spring squash-and-stretch
     sleepers.forEach((sl) => {
       const k = 150;
       const damp = 10.5;
@@ -886,7 +1178,7 @@
       }
     });
 
-    // Flying swap / return bubbles
+    // 8. Flying swap / return bubbles
     for (let i = flyers.length - 1; i >= 0; i--) {
       const fl = flyers[i];
       fl.t += dt / fl.duration;
@@ -905,7 +1197,7 @@
       }
     }
 
-    // Fusion orbs
+    // 9. Fusion orbs
     for (let i = fusionOrbs.length - 1; i >= 0; i--) {
       const fo = fusionOrbs[i];
       fo.t += dt / fo.duration;
@@ -916,9 +1208,9 @@
       }
     }
 
-    // Floating interactive toys
+    // 10. Floating interactive toys
     const moonDream = sleepers[1].dream;
-    const gravity = moonDream === 'star' ? -14 : moonDream === 'ocean' ? 8 : 34;
+    const gravity = worldMode === 'sky' ? 12 : moonDream === 'star' ? -14 : moonDream === 'ocean' ? 8 : 34;
     for (let i = toys.length - 1; i >= 0; i--) {
       const toy = toys[i];
       toy.life += dt;
@@ -933,7 +1225,6 @@
       toy.y += toy.vy * dt;
       toy.rot += toy.vrot * dt;
 
-      // Soft screen bounds bounce
       if (toy.x < 36) {
         toy.x = 36;
         toy.vx = Math.abs(toy.vx) * 0.7 + 20;
@@ -950,7 +1241,7 @@
       }
     }
 
-    // Sparkles
+    // 11. Sparkles & Trails & Discovery Badges
     for (let i = particles.length - 1; i >= 0; i--) {
       const pt = particles[i];
       pt.life += dt;
@@ -964,7 +1255,6 @@
       pt.vy = pt.vy * Math.pow(0.25, dt) + 35 * dt;
     }
 
-    // Trails
     for (let i = trails.length - 1; i >= 0; i--) {
       const tr = trails[i];
       tr.life += dt;
@@ -973,7 +1263,6 @@
       }
     }
 
-    // Discovery celebration badges
     for (let i = discoveryBadges.length - 1; i >= 0; i--) {
       const b = discoveryBadges[i];
       b.t += dt / b.duration;
@@ -1003,7 +1292,7 @@
   }
 
   function drawFirstTimeHint(ctx) {
-    if (hasEverSwapped || drag.active || idleTime < 2.2) return;
+    if (hasEverSwapped || drag.active || idleTime < 2.2 || worldMode !== 'bedroom') return;
     const teapot = sleepers[2];
     const cat = sleepers[3];
     if (!teapot || !cat || teapot.bubbleHidden) return;
@@ -1027,7 +1316,6 @@
 
     ctx.save();
     ctx.globalAlpha = alpha * 0.72;
-    // Dotted dream arc
     ctx.strokeStyle = '#fff3b8';
     ctx.lineWidth = 3.5;
     ctx.setLineDash([7, 11]);
@@ -1038,7 +1326,6 @@
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Glowing guiding star-orb gliding along the arc
     const glow = ctx.createRadialGradient(hx, hy, 2, hx, hy, 26);
     glow.addColorStop(0, 'rgba(255, 248, 200, 0.95)');
     glow.addColorStop(1, 'rgba(255, 224, 130, 0)');
@@ -1057,25 +1344,92 @@
     ctx.save();
     ctx.scale(DPR, DPR);
 
-    // 1. Cozy Moonlit Room & Reactive Sky
+    // 1. World Backdrop (Cozy Bedroom vs Vast Luminous Big Dream Sky!)
     const moonDream = sleepers[1].dream;
-    Art.drawRoom(ctx, W, H, time, {
-      moonDream: moonDream,
-      windowPos: windowPos,
-      spots: spots,
-      unit: U,
-      curtainSwing: curtainSwing,
-      sleepers: sleepers,
-      swappedCount: getSwappedCount(),
-      festTimer: festTimer,
-      festDreams: festDreams,
-    });
+    if (skyBlend < 0.99) {
+      Art.drawRoom(ctx, W, H, time, {
+        moonDream: moonDream,
+        windowPos: windowPos,
+        spots: spots,
+        unit: U,
+        curtainSwing: curtainSwing,
+        sleepers: sleepers,
+        swappedCount: getSwappedCount(),
+        festTimer: festTimer,
+        festDreams: festDreams,
+      });
+    }
 
-    // 2. Draw all 5 Sleepers (with glowing target ring if dragging a bubble over them!)
+    if (skyBlend > 0.01) {
+      ctx.save();
+      ctx.globalAlpha = skyBlend;
+      Art.drawDreamSkyWorld(ctx, W, H, time, {
+        whaleDream: whale.dream,
+        spots: spots,
+        unit: U,
+        festTimer: festTimer,
+        festDreams: festDreams,
+      });
+      ctx.restore();
+    }
+
+    // 2. Hanging 3-Star Dream-Seed Orb (visible in Bedroom / Awakening!)
+    if (worldMode === 'bedroom' || worldMode === 'awakening') {
+      const swell = worldMode === 'awakening' ? 1 + awakeningTimer * 3.2 : 1;
+      ctx.save();
+      if (worldMode === 'awakening') {
+        ctx.globalAlpha = Math.max(0, 1 - awakeningTimer * 1.9);
+      }
+      Art.drawDreamSeedOrb(ctx, orbPos.x, orbPos.y, orbCharge, time, (U / 92) * swell);
+      ctx.restore();
+    }
+
+    // 3. Giant Sleeping Sky-Whale (centerpiece of Big Dream Sky!)
+    if (worldMode === 'sky' && whale.entryProgress > 0.02) {
+      // Glowing golden drop-zone halo around Whale when dragging any dream bubble!
+      if (drag.active && drag.mode === 'bubble') {
+        const isLocked = drag.targetWhale;
+        const pulse = 0.5 + 0.5 * Math.sin(time * (isLocked ? 8 : 4));
+        const pal = Art.DREAM_PALETTES[drag.dream] || Art.DREAM_PALETTES.star;
+        ctx.save();
+        ctx.strokeStyle = isLocked ? '#fff9d6' : pal.rim + 'aa';
+        ctx.lineWidth = isLocked ? 6 : 3;
+        ctx.setLineDash(isLocked ? [] : [10, 10]);
+        ctx.beginPath();
+        ctx.ellipse(
+          whale.x,
+          whale.y,
+          U * (isLocked ? 1.95 + pulse * 0.1 : 1.72 + pulse * 0.05),
+          U * (isLocked ? 1.05 + pulse * 0.08 : 0.92 + pulse * 0.04),
+          0,
+          0,
+          Math.PI * 2
+        );
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+
+      ctx.save();
+      ctx.translate(whale.x, whale.y);
+      const whaleScale = (U / 86) * 1.12;
+      Art.drawSkyWhale(
+        ctx,
+        whale.dream,
+        time,
+        whaleScale,
+        whale.squishX,
+        whale.squishY,
+        whale.excitedTimer > 0 || festTimer > 0,
+        whale.facingRight
+      );
+      ctx.restore();
+    }
+
+    // 4. All 5 Sleepers
     const charScale = U / 86;
     sleepers.forEach((sl) => {
-      // Soft pulsing drop-zone aura while dragging a bubble
-      if (drag.active && drag.mode === 'bubble' && sl !== drag.source) {
+      if (drag.active && drag.mode === 'bubble' && sl !== drag.source && !drag.targetWhale) {
         const isLocked = drag.targetSleeper === sl;
         const pulse = 0.5 + 0.5 * Math.sin(time * (isLocked ? 8 : 4));
         const ringR = U * (isLocked ? 1.06 + pulse * 0.08 : 0.88 + pulse * 0.04);
@@ -1116,7 +1470,7 @@
       ctx.restore();
     });
 
-    // 3. Draw floating interactive Dream Toys
+    // 5. Floating interactive Dream Toys
     toys.forEach((toy) => {
       const fadeIn = Math.min(1, toy.life / 0.25);
       const fadeOut = Math.min(1, (toy.maxLife - toy.life) / 0.8);
@@ -1126,7 +1480,7 @@
       ctx.restore();
     });
 
-    // 4. Draw Thought-Dots & Resting Dream Bubbles
+    // 6. Thought-Dots & Resting Dream Bubbles
     sleepers.forEach((sl) => {
       if (sl.bubbleHidden) return;
       const bp = getBubblePos(sl);
@@ -1136,10 +1490,31 @@
       Art.drawDreamBubble(ctx, bp.x, bp.y, bubbleR * sl.bubbleScale, sl.dream, time + sl.seed, isFusionTarget, pulse);
     });
 
-    // 5. Gentle First-Time Visual Drag Hint
+    // 7. Gentle First-Time Visual Drag Hint
     drawFirstTimeHint(ctx);
 
-    // 6. Sparkle Trails
+    // 8. Charge Comets flying up into the Dream-Seed Orb
+    chargeComets.forEach((cm) => {
+      const u = clamp(cm.t, 0, 1);
+      const inv = 1 - u;
+      const x = inv * inv * cm.sx + 2 * inv * u * cm.cx + u * u * cm.tx;
+      const y = inv * inv * cm.sy + 2 * inv * u * cm.cy + u * u * cm.ty;
+      ctx.save();
+      const cg = ctx.createRadialGradient(x, y, 2, x, y, 20);
+      cg.addColorStop(0, '#ffffff');
+      cg.addColorStop(0.5, '#ffe885');
+      cg.addColorStop(1, 'rgba(255, 232, 133, 0)');
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.arc(x, y, 20, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fffdf0';
+      Art.drawFourPointStar(ctx, x, y, 9);
+      ctx.fill();
+      ctx.restore();
+    });
+
+    // 9. Sparkle Trails
     trails.forEach((tr) => {
       const a = 1 - tr.life / tr.maxLife;
       ctx.save();
@@ -1151,7 +1526,7 @@
       ctx.restore();
     });
 
-    // 7. Flying Swap Bubbles
+    // 10. Flying Swap Bubbles
     flyers.forEach((fl) => {
       const u = clamp(fl.t, 0, 1);
       const inv = 1 - u;
@@ -1161,7 +1536,7 @@
       Art.drawDreamBubble(ctx, x, y, bubbleR * sc, fl.dream, time * 1.5, true, 0.35);
     });
 
-    // 8. Swirling Fusion Orbs
+    // 11. Swirling Fusion Orbs
     fusionOrbs.forEach((fo) => {
       const p = clamp(fo.t, 0, 1);
       const spin = p * Math.PI * 5;
@@ -1189,11 +1564,14 @@
       );
     });
 
-    // 9. Currently Dragged Bubble (drawn on top of everything!)
+    // 12. Currently Dragged Bubble
     if (drag.active && drag.mode === 'bubble' && drag.dream) {
       let drawX = drag.x;
       let drawY = drag.y;
-      if (drag.targetBubbleSleeper) {
+      if (drag.targetWhale) {
+        drawX = drag.x * 0.72 + whale.x * 0.28;
+        drawY = drag.y * 0.72 + whale.y * 0.28;
+      } else if (drag.targetBubbleSleeper) {
         const bp = getBubblePos(drag.targetBubbleSleeper);
         drawX = drag.x * 0.68 + bp.x * 0.32;
         drawY = drag.y * 0.68 + bp.y * 0.32;
@@ -1204,7 +1582,12 @@
       Art.drawDreamBubble(ctx, drawX, drawY, bubbleR * 1.16, drag.dream, time * 1.6, true, 0.2);
     }
 
-    // 10. Celebration Sparkle Particles
+    // 13. Dramatic Cloud-Shockwave Transition Wave
+    if (burstWave > 0) {
+      Art.drawCloudBurstWave(ctx, W, H, burstOrigin.x, burstOrigin.y, burstWave);
+    }
+
+    // 14. Celebration Sparkle Particles
     particles.forEach((pt) => {
       const a = 1 - pt.life / pt.maxLife;
       ctx.save();
@@ -1221,10 +1604,9 @@
       ctx.restore();
     });
 
-    // 11. Floating New-Discovery Portrait Badges gliding to the Star-Book!
+    // 15. Floating New-Discovery Portrait Badges
     discoveryBadges.forEach((b) => {
       const p = clamp(b.t, 0, 1);
-      // Pause/pop near sleeper briefly (0..0.38), then glide into the album button (0.38..1)
       let x = b.sx;
       let y = b.sy;
       let sc = 1;
@@ -1257,7 +1639,7 @@
       ctx.restore();
     });
 
-    // 12. Subtle Storybook Paper Grain Overlay
+    // 16. Subtle Storybook Paper Grain Overlay
     Art.drawPaperGrain(ctx, W, H);
 
     ctx.restore();
@@ -1271,14 +1653,30 @@
     window.requestAnimationFrame(loop);
   }
 
-  // Expose tiny debug/inspection hook for automated verification if needed
   window.__YUME_GAME__ = {
     getState: function () {
       return {
-        sleepers: sleepers.map((s) => ({ id: s.id, dream: s.dream, x: Math.round(s.x), y: Math.round(s.y), bx: Math.round(s.bx), by: Math.round(s.by) })),
+        worldMode: worldMode,
+        orbCharge: Number(orbCharge.toFixed(2)),
+        skyFirstTriggeredAt: skyFirstTriggeredAt !== null ? Number(skyFirstTriggeredAt.toFixed(2)) : null,
+        elapsedTime: Number(time.toFixed(2)),
+        whale: {
+          dream: whale.dream,
+          x: Math.round(whale.x),
+          y: Math.round(whale.y),
+          feedCount: whale.feedCount,
+        },
+        sleepers: sleepers.map((s) => ({
+          id: s.id,
+          dream: s.dream,
+          x: Math.round(s.x),
+          y: Math.round(s.y),
+          bx: Math.round(s.bx),
+          by: Math.round(s.by),
+        })),
         discoveredCount: discovered.size,
         toysCount: toys.length,
-        festTimer: festTimer,
+        festTimer: Number(festTimer.toFixed(2)),
       };
     },
   };
