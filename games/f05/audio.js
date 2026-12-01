@@ -329,24 +329,19 @@
     }
 
     // Crisp, uncluttered, single-focus acoustic cue for each real-world change
+    // 0 = Single Crisp Rainbow Prism Band, 1 = Golden Sunset Window Light & Curtain Wind
     playSpectacleStart(themeIdx) {
       const ctx = this.ensureContext();
       if (!ctx || this.muted) return;
       const t = ctx.currentTime;
 
       if (themeIdx === 0) {
-        // Theme 0: Crisp wall-switch CLICK! -> Dark Theater + Giant Shadows (warm single low-to-mid chord)
-        this.playLightSwitch(true);
-        [0, 2, 5].forEach((idx, i) => {
-          this._tone({ time: t + 0.12 + i * 0.05, freq: PENTA[idx], dur: 0.95, vol: 0.14, type: 'triangle' });
-        });
-      } else if (themeIdx === 1) {
-        // Theme 1: Single crisp Rainbow Prism Beam -> pure transparent glass harmonic
-        [10, 12, 15].forEach((idx, i) => {
-          this._tone({ time: t + i * 0.08, freq: PENTA[idx], dur: 0.95, vol: 0.12, type: 'sine' });
+        // Theme 0 (1st Big Change): Single crisp Rainbow Prism Beam -> pure transparent glass harmonic
+        [10, 12, 15, 17].forEach((idx, i) => {
+          this._tone({ time: t + i * 0.075, freq: PENTA[idx], dur: 1.05, vol: 0.13, type: 'sine' });
         });
       } else {
-        // Theme 2: Golden Sunset Wind Gust -> one clear rushing breeze + one wind chime
+        // Theme 1 (2nd Big Change): Golden Sunset Wind Gust -> one clear rushing breeze + one wind chime
         this._noise(t, 0.15, 0.85, 640, 0.75, 'bandpass');
         this._tone({ time: t + 0.18, freq: PENTA[12], dur: 0.85, vol: 0.10, type: 'sine' });
       }
@@ -358,11 +353,8 @@
       if (!ctx || this.muted) return;
       const t = ctx.currentTime;
       if (themeIdx === 0) {
-        // Quiet resonant wooden tap echoing in the dark shadow theater
-        this._tone({ time: t, freq: PENTA[5], dur: 0.36, vol: 0.14, type: 'triangle' });
-      } else if (themeIdx === 1) {
-        // One clear glass prism note as the rainbow band shifts
-        this._tone({ time: t, freq: PENTA[14], dur: 0.55, vol: 0.12, type: 'sine' });
+        // One clear glass prism chime as the rainbow band tilts cleanly
+        this._tone({ time: t, freq: PENTA[14], dur: 0.58, vol: 0.12, type: 'sine' });
       } else {
         // Clean gust of evening wind
         this._noise(t, 0.13, 0.45, 760, 0.85, 'bandpass');
@@ -373,7 +365,9 @@
       const ctx = this.ensureContext();
       if (!ctx || this.muted) return;
       const t = ctx.currentTime;
-      this.playLightSwitch(false);
+      [12, 10].forEach((idx, i) => {
+        this._tone({ time: t + i * 0.09, freq: PENTA[idx], dur: 0.45, vol: 0.09, type: 'sine' });
+      });
     }
 
     // Cozy wooden xylophone rhythm for Music-Box button
