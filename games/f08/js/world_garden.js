@@ -46,7 +46,7 @@
     // Sky celestial bodies & atmosphere
     if (state === 'present') {
       // Smiling sunny sun
-      const sx = 590, sy = 115;
+      const sx = 415, sy = 122;
       const sp = 1 + (skyPulse || 0) * 0.18;
       ctx.save();
       ctx.translate(sx, sy);
@@ -71,7 +71,7 @@
       Art.drawCloud(ctx, ((960 + t * 8) % (W + 160)) - 80, 105, 0.9, '#ffffff');
     } else if (state === 'past') {
       // Soft rising sunrise & sleepy crescent
-      const sx = 590, sy = 240 + Math.sin(t) * 6;
+      const sx = 415, sy = 240 + Math.sin(t) * 6;
       ctx.fillStyle = 'rgba(255, 198, 125, 0.35)';
       ctx.beginPath();
       ctx.arc(sx, sy, 88, 0, Math.PI * 2);
@@ -111,7 +111,7 @@
         Art.drawStar(ctx, x1, y1, 8, 3.5, 5, '#fff6a6', t * 5);
       }
       // Crescent moon
-      const mx = 590, my = 120;
+      const mx = 415, my = 124;
       ctx.fillStyle = '#ffe97d';
       ctx.beginPath();
       ctx.arc(mx, my, 42, 0.2 * Math.PI, 1.8 * Math.PI);
@@ -180,7 +180,7 @@
       }
       ctx.restore();
       // Smiling Saturn planet
-      const px = 590, py = 122 + Math.sin(t * 1.8) * 8;
+      const px = 415, py = 124 + Math.sin(t * 1.8) * 8;
       ctx.save();
       ctx.translate(px, py);
       ctx.strokeStyle = '#ffe57f';
