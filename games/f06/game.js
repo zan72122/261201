@@ -48,6 +48,19 @@
     hintAlpha: 1,
 
     roomIdx: 0,
+    worldDim: 'room', // 'room' | 'ocean' | 'star' | 'cloud' | 'music'
+    worldFlipCount: 0,
+    playElapsed: 0,
+    flipCharge: 0,
+    FLIP_MAX: 5,
+    flipTargetHoleId: null,
+    flipReady: false,
+    flipReadyTimer: 0,
+    lastChargeTime: -10,
+    idleChargeTimer: 0,
+    chargeOrbs: [],
+    worldFlip: null,
+
     holes: [],
     toys: [],
     peeks: [],
@@ -93,6 +106,7 @@
     pocketBtns.forEach((btn) => {
       const dim = btn.dataset.hole;
       const active =
+        state.worldDim === dim ||
         state.holes.some((h) => h.dim === dim) ||
         state.fusions.some((f) => f.dimA === dim || f.dimB === dim);
       btn.classList.toggle('in-room', active);
@@ -321,6 +335,8 @@
           life: 7.5,
           seed
         });
+      } else if (hole.dim === 'room') {
+        spawnParticles(hole.x, hole.y, 4, ['#FF8FA3', '#FFE066', '#FFFDF7'], 'heart', 150);
       }
     }
 
@@ -329,12 +345,224 @@
     else if (hole.dim === 'star') audio.playStarChime();
     else if (hole.dim === 'cloud') audio.playCloudPuff();
     else if (hole.dim === 'music') audio.playMusicNote();
+    else if (hole.dim === 'room') audio.playRoomSwitch(state.roomIdx);
+  }
+
+  // =========================================================
+  // WORLD-FLIP CHARGE ORBS & INSIDE-OUT WORLD FLIP! (< 60s MAGIC!)
+  // =========================================================
+  function getFlipTargetHole(preferredHole = null) {
+    if (preferredHole && state.holes.includes(preferredHole) && preferredHole.dim !== state.worldDim) {
+      if (!state.flipReady) {
+        state.flipTargetHoleId = preferredHole.id;
+      }
+      return preferredHole;
+    }
+    const existing = state.holes.find((h) => h.id === state.flipTargetHoleId && h.dim !== state.worldDim);
+    if (existing) return existing;
+    const candidate = state.holes.find((h) => h.dim !== state.worldDim) || null;
+    state.flipTargetHoleId = candidate ? candidate.id : null;
+    return candidate;
+  }
+
+  function sendFlipCharge(fromX, fromY, preferredHole = null, force = false) {
+    if (!state.started || state.worldFlip) return;
+
+    // If a hole is already 5/5 READY, a player touch immediately launches the World Flip!
+    if (state.flipReady) {
+      const target = getFlipTargetHole(preferredHole);
+      if (target && (force || state.flipReadyTimer > 0.35 || preferredHole === target)) {
+        triggerWorldFlip(target);
+      }
+      return;
+    }
+
+    if (!force && state.time - state.lastChargeTime < 0.22) return;
+
+    const target = getFlipTargetHole(preferredHole);
+    if (!target) return;
+
+    state.lastChargeTime = state.time;
+    state.idleChargeTimer = 0;
+
+    const colors = ['#FF8FA3', '#FFE066', '#6CE8DF', '#9BB8FF', '#D1A6FF'];
+    const color = colors[(state.flipCharge + state.chargeOrbs.length) % colors.length];
+    const mx = (fromX + target.x) * 0.5 + (Math.random() - 0.5) * 90;
+    const my = Math.min(fromY, target.y) - 70;
+
+    state.chargeOrbs.push({
+      sx: fromX,
+      sy: fromY,
+      mx,
+      my,
+      tx: target.x,
+      ty: target.y,
+      targetHole: target,
+      color,
+      progress: 0
+    });
+  }
+
+  function triggerWorldFlip(hole) {
+    if (state.worldFlip || !hole) return;
+    const oldWorld = state.worldDim;
+    const newWorld = hole.dim === oldWorld ? 'room' : hole.dim;
+
+    // Release any held pointers cleanly so nothing sticks mid-flip
+    state.activePointers.clear();
+    canvas.classList.remove('dragging');
+    state.holes.forEach((h) => {
+      h.dragging = false;
+      h.resizing = false;
+    });
+    state.toys.forEach((t) => {
+      t.dragging = false;
+    });
+
+    state.flipReady = false;
+    state.flipReadyTimer = 0;
+    state.flipCharge = 0;
+    state.chargeOrbs = [];
+
+    audio.playWorldFlip(newWorld);
+    spawnDimBurst(hole.x, hole.y, newWorld === 'room' ? 'star' : newWorld, 28);
+
+    state.worldFlip = {
+      x: hole.x,
+      y: hole.y,
+      startR: hole.r,
+      oldWorld,
+      newWorld,
+      hole,
+      elapsed: 0,
+      duration: 1.15,
+      progress: 0,
+      swapped: false
+    };
+  }
+
+  function applyWorldFlipSwap(flip) {
+    state.worldDim = flip.newWorld;
+    state.worldFlipCount++;
+    state.hasMovedHole = true;
+    state.idleChargeTimer = 0;
+    state.flipTargetHoleId = null;
+
+    // THE INSIDE-OUT TWIST: the hole that swallowed the screen now holds the PREVIOUS world!
+    flip.hole.dim = flip.oldWorld;
+    flip.hole.r = Math.max(76, Math.min(92, state.w * 0.08));
+    flip.hole.targetR = flip.hole.r;
+    flip.hole.x = Math.max(150, Math.min(state.w - 150, flip.x));
+    flip.hole.y = Math.max(155, Math.min(state.h - 175, flip.y));
+    flip.hole.bounceScale = 1.38;
+
+    // Remove any duplicate hole showing the world we're now inside
+    state.holes = state.holes.filter((h) => h === flip.hole || h.dim !== state.worldDim);
+    if (!state.holes.includes(flip.hole)) {
+      state.holes.push(flip.hole);
+    }
+
+    // Ensure at least 2 holes exist so portal play & further flips stay immediately inviting!
+    if (state.holes.length < 2) {
+      const nextDim = ['ocean', 'star', 'cloud', 'music'].find(
+        (d) => d !== state.worldDim && !state.holes.some((h) => h.dim === d)
+      );
+      if (nextDim) {
+        const ox = flip.hole.x < state.w * 0.5 ? state.w * 0.74 : state.w * 0.26;
+        const extra = createHole(nextDim, ox, state.h * 0.36, 82);
+        extra.bounceScale = 1.25;
+        state.holes.push(extra);
+      }
+    }
+
+    // Every toy in the room leaps happily and transforms into the new full-screen world!
+    const nextToyDim = flip.newWorld === 'room' ? null : flip.newWorld;
+    state.toys.forEach((toy) => {
+      toy.dim = nextToyDim;
+      toy.happyTimer = 3.2;
+      toy.vy = -240 - Math.random() * 140;
+      toy.vx = (Math.random() - 0.5) * 140;
+      toy.sx = 1.3;
+      toy.sy = 0.72;
+    });
+
+    // Welcome shower of interactive full-screen props!
+    if (flip.newWorld === 'ocean') {
+      for (let i = 0; i < 6; i++) {
+        state.props.push({
+          kind: i < 4 ? 'bubble' : 'jelly',
+          x: state.w * (0.14 + i * 0.14),
+          y: state.h * (0.65 - (i % 2) * 0.18),
+          vx: (Math.random() - 0.5) * 90,
+          vy: -65 - Math.random() * 45,
+          r: i < 4 ? 22 + Math.random() * 14 : 24,
+          color: i === 4 ? '#C8A8FF' : '#FFB3DA',
+          life: 10,
+          seed: Math.random() * 100
+        });
+      }
+    } else if (flip.newWorld === 'star') {
+      const cols = ['#FFE472', '#B8D4FF', '#FFC2DC', '#A8F5DF'];
+      for (let i = 0; i < 5; i++) {
+        state.props.push({
+          kind: 'starmarble',
+          x: state.w * (0.16 + i * 0.17),
+          y: state.h * 0.3,
+          vx: (Math.random() - 0.5) * 160,
+          vy: -110 - Math.random() * 80,
+          r: 20 + Math.random() * 6,
+          color: cols[i % cols.length],
+          angle: 0,
+          vAngle: 4,
+          life: 10,
+          seed: Math.random() * 100
+        });
+      }
+    } else if (flip.newWorld === 'cloud') {
+      for (let i = 0; i < 3; i++) {
+        state.props.push({
+          kind: 'cushion',
+          x: state.w * (0.24 + i * 0.26),
+          y: state.h * 0.55,
+          vx: (Math.random() - 0.5) * 40,
+          vy: -60,
+          r: 34,
+          life: 12,
+          seed: Math.random() * 100
+        });
+      }
+    } else if (flip.newWorld === 'music') {
+      const cols = ['#FF6E91', '#6C9BFF', '#5BC8AF', '#FFE066'];
+      for (let i = 0; i < 6; i++) {
+        state.props.push({
+          kind: 'note',
+          x: state.w * (0.15 + i * 0.14),
+          y: state.h * 0.55,
+          vx: (Math.random() - 0.5) * 90,
+          vy: -90 - Math.random() * 60,
+          r: 20,
+          color: cols[i % cols.length],
+          life: 8.5,
+          seed: Math.random() * 100
+        });
+      }
+    }
+
+    spawnParticles(state.w * 0.5, state.h * 0.42, 26, ['#FFE066', '#FF8FA3', '#6CE8DF', '#C3A6FF'], 'star', 290);
+    updateDockUI();
   }
 
   // =========================================================
   // HOLE x HOLE FUSION FIESTA!
   // =========================================================
   function triggerFusion(h1, h2) {
+    // If either hole is the Cozy Room Hole, fusing flips the world gracefully!
+    if (h1.dim === 'room' || h2.dim === 'room') {
+      const roomHole = h1.dim === 'room' ? h1 : h2;
+      triggerWorldFlip(roomHole);
+      return;
+    }
+
     const dims = [h1.dim, h2.dim].sort();
     const key = dims.join('+');
     const comboIdx = Math.max(0, COMBOS.findIndex((c) => c.key === key));
@@ -538,7 +766,7 @@
     toy.x = hole.x;
     toy.y = hole.y;
     toy.scale = nextScale;
-    toy.dim = nextDim;
+    toy.dim = nextDim === 'room' ? null : nextDim;
     toy.happyTimer = 1.9;
     toy.sx = 0.65;
     toy.sy = 1.42;
@@ -556,9 +784,15 @@
     }
 
     audio.playLaunch(nextScale);
-    audio.playTransform(nextDim);
-    spawnDimBurst(hole.x, hole.y, nextDim, 18);
+    if (nextDim === 'room') {
+      audio.playRoomSwitch(state.roomIdx);
+      spawnParticles(hole.x, hole.y, 16, ['#FF8FA3', '#FFE066', '#FFFDF7'], 'heart', 200);
+    } else {
+      audio.playTransform(nextDim);
+      spawnDimBurst(hole.x, hole.y, nextDim, 18);
+    }
     state.toys.push(toy);
+    sendFlipCharge(hole.x, hole.y, hole);
   }
 
   // =========================================================
@@ -608,6 +842,7 @@
         seed: Math.random() * 100
       });
     }
+    sendFlipCharge(px, py);
   }
 
   // =========================================================
@@ -684,6 +919,20 @@
         spawnParticles(state.w * 0.5, state.h * 0.5, 22, ['#FFE066', '#FF8FA3', '#6CE8DF', '#C3A6FF'], 'star', 260);
       }
       return;
+    }
+
+    if (state.worldFlip) return;
+
+    // 1b. If a Hole is 5/5 READY to flip the world, tapping it (or tapping anywhere after 0.35s) launches the Inside-Out Flip!
+    if (state.flipReady) {
+      const readyHole = getFlipTargetHole();
+      if (readyHole) {
+        const hitReady = Math.hypot(pos.x - readyHole.x, pos.y - readyHole.y) <= readyHole.r + 36;
+        if (hitReady || state.flipReadyTimer > 0.35) {
+          triggerWorldFlip(readyHole);
+          return;
+        }
+      }
     }
 
     if (canvas.setPointerCapture) {
@@ -795,6 +1044,7 @@
     const prop = findPropAt(pos.x, pos.y);
     if (prop) {
       popProp(prop);
+      sendFlipCharge(pos.x, pos.y);
       return;
     }
 
@@ -804,6 +1054,7 @@
         pk.elapsed = Math.min(pk.elapsed, 0.4);
         audio.playPeek(pk.kind);
         spawnParticles(pk.x, pk.y, 10, ['#FFE066', '#FF8FA3', '#6CE8DF'], 'star', 160);
+        sendFlipCharge(pk.x, pk.y);
         return;
       }
     }
@@ -904,6 +1155,7 @@
     if (info.kind === 'resize') {
       info.target.resizing = false;
       info.target.bounceScale = 1.12;
+      if (info.moved) sendFlipCharge(info.target.x, info.target.y, info.target);
       return;
     }
 
@@ -956,10 +1208,12 @@
             seed: Math.random() * 100
           });
         }
+        sendFlipCharge(toy.x, toy.y);
       } else {
         // Clamp toss velocity gently
         toy.vx = Math.max(-520, Math.min(520, toy.vx));
         toy.vy = Math.max(-520, Math.min(420, toy.vy));
+        sendFlipCharge(toy.x, toy.y);
       }
     } else if (info.kind === 'hole') {
       const hole = info.target;
@@ -981,6 +1235,7 @@
       if (!info.moved) {
         spawnPropsFromHole(hole, hole.dim === 'cloud' ? 1 : 3);
       }
+      sendFlipCharge(hole.x, hole.y, hole);
     }
   }
 
@@ -993,14 +1248,23 @@
         e.stopPropagation();
         audio.unlock();
         const idx = Number(btn.dataset.room);
-        if (idx === state.roomIdx) {
+        const returningFromInsideOut = state.worldDim !== 'room';
+        if (idx === state.roomIdx && !returningFromInsideOut) {
           audio.playRoomSwitch(idx);
           return;
         }
         state.roomIdx = idx;
+        state.worldDim = 'room';
+        state.worldFlip = null;
+        state.flipCharge = 0;
+        state.flipReady = false;
+        state.chargeOrbs = [];
         roomBtns.forEach((b) => b.classList.toggle('active', Number(b.dataset.room) === idx));
         state.peeks = [];
         state.props = [];
+        if (returningFromInsideOut) {
+          setupInitialHoles();
+        }
         setupRoomToys(idx, true);
         audio.playRoomSwitch(idx);
         spawnParticles(state.w * 0.5, state.h * 0.5, 18, ['#FFE066', '#FF8FA3', '#6CE8DF', '#C3A6FF'], 'star', 240);
@@ -1020,6 +1284,12 @@
       e.stopPropagation();
       audio.unlock();
       audio.playTidy();
+      state.worldDim = 'room';
+      state.worldFlip = null;
+      state.flipCharge = 0;
+      state.flipReady = false;
+      state.flipReadyTimer = 0;
+      state.chargeOrbs = [];
       state.peeks = [];
       state.props = [];
       state.fusions = [];
@@ -1034,9 +1304,15 @@
         e.stopPropagation();
         e.preventDefault();
         audio.unlock();
-        if (!state.started) return;
+        if (!state.started || state.worldFlip) return;
 
         const dim = btn.dataset.hole;
+        if (state.worldDim === dim) {
+          // Already inside this full-screen world! Puff joyful sparkles & props!
+          spawnPropsFromHole({ x: state.w * 0.5, y: state.h * 0.65, r: 90, dim, bounceScale: 1 }, 3);
+          return;
+        }
+
         const existingIdx = state.holes.findIndex((h) => h.dim === dim);
         const inFusion = state.fusions.some((f) => f.dimA === dim || f.dimB === dim);
         if (inFusion) return;
@@ -1110,8 +1386,95 @@
 
     // Fade out first-time visual drag hint once player moves a hole
     if (state.started) {
+      state.playElapsed += dt;
       if (state.hasMovedHole) {
         state.hintAlpha = Math.max(0, state.hintAlpha - dt * 2.2);
+      }
+    }
+
+    // Update World Flip Iris Transition
+    if (state.worldFlip) {
+      const f = state.worldFlip;
+      f.elapsed += dt;
+      f.progress = Math.min(1, f.elapsed / f.duration);
+      if (!f.swapped && f.progress >= 0.52) {
+        f.swapped = true;
+        applyWorldFlipSwap(f);
+      }
+      if (f.elapsed >= f.duration) {
+        state.worldFlip = null;
+      }
+    }
+
+    // Update Charge Orbs arcing into the target Hole!
+    for (let i = state.chargeOrbs.length - 1; i >= 0; i--) {
+      const orb = state.chargeOrbs[i];
+      orb.progress += dt / 0.44;
+      if (orb.targetHole && state.holes.includes(orb.targetHole)) {
+        orb.tx = orb.targetHole.x;
+        orb.ty = orb.targetHole.y;
+      }
+      if (orb.progress >= 1) {
+        state.chargeOrbs.splice(i, 1);
+        const hole = state.holes.includes(orb.targetHole) ? orb.targetHole : getFlipTargetHole();
+        if (hole && !state.worldFlip) {
+          state.flipCharge = Math.min(state.FLIP_MAX, state.flipCharge + 1);
+          hole.bounceScale = 1.24;
+          hole.slurpPulse = 0.7;
+          hole.r = Math.min(MAX_HOLE_R, hole.r + 6);
+          hole.targetR = hole.r;
+          audio.playChargeOrb(state.flipCharge, state.FLIP_MAX);
+          spawnParticles(hole.x, hole.y, 10, [orb.color, '#FFE066', '#FFFDF7'], 'star', 165);
+
+          if (state.flipCharge >= state.FLIP_MAX && !state.flipReady) {
+            state.flipReady = true;
+            state.flipReadyTimer = 0;
+            hole.bounceScale = 1.32;
+            audio.playHoleReadyPulse();
+            spawnDimBurst(hole.x, hole.y, hole.dim === 'room' ? 'star' : hole.dim, 18);
+          }
+        }
+      }
+    }
+
+    // Guaranteed < 60s First World Flip Helper + Ready-Hole Anticipation
+    if (state.started && !state.worldFlip) {
+      if (state.flipReady) {
+        state.flipReadyTimer += dt;
+        const readyHole = getFlipTargetHole();
+        if (readyHole) {
+          if (!readyHole.dragging) {
+            // Gently float toward a prominent spotlight position so a 5-year-old can't miss it!
+            readyHole.y += (state.h * 0.41 - readyHole.y) * Math.min(1, dt * 1.4);
+          }
+          if (state.flipReadyTimer >= 2.8) {
+            triggerWorldFlip(readyHole);
+          }
+        } else {
+          state.flipReady = false;
+          state.flipCharge = 0;
+        }
+      } else if (state.worldFlipCount === 0 && state.fusions.length === 0) {
+        state.idleChargeTimer += dt;
+        if (state.idleChargeTimer >= 6.8 && state.chargeOrbs.length === 0) {
+          state.idleChargeTimer = 0;
+          if (state.holes.length === 0) {
+            const summoned = createHole('ocean', state.w * 0.32, state.h * 0.38, 66);
+            state.holes.push(summoned);
+            updateDockUI();
+          }
+          // A friendly toy in the room hops excitedly and sends a rainbow sparkle orb into the Hole!
+          const toy = state.toys[Math.floor(Math.random() * state.toys.length)];
+          if (toy) {
+            toy.vy = -190;
+            toy.sx = 1.24;
+            toy.sy = 0.78;
+            toy.happyTimer = 1.1;
+            sendFlipCharge(toy.x, toy.y, null, true);
+          } else {
+            sendFlipCharge(state.w * 0.5, state.h * 0.72, null, true);
+          }
+        }
       }
     }
 
@@ -1255,18 +1618,23 @@
           }
         }
       }
-      if (overlappedHole && toy.dim !== overlappedHole.dim) {
+      if (overlappedHole && toy.dim !== (overlappedHole.dim === 'room' ? null : overlappedHole.dim)) {
         if (toy.xrayDim === overlappedHole.dim) {
           toy.xrayTimer += dt;
           if (toy.xrayTimer >= 0.52) {
-            toy.dim = overlappedHole.dim;
+            toy.dim = overlappedHole.dim === 'room' ? null : overlappedHole.dim;
             toy.xrayTimer = 0;
             toy.happyTimer = 1.6;
             toy.sx = 1.32;
             toy.sy = 0.72;
             toy.vy = -165;
-            audio.playTransform(toy.dim);
-            spawnDimBurst(toy.x, toy.y, toy.dim, 14);
+            if (toy.dim) {
+              audio.playTransform(toy.dim);
+              spawnDimBurst(toy.x, toy.y, toy.dim, 14);
+            } else {
+              audio.playRoomSwitch(state.roomIdx);
+              spawnParticles(toy.x, toy.y, 12, ['#FF8FA3', '#FFE066', '#FFFDF7'], 'heart', 170);
+            }
           }
         } else {
           toy.xrayDim = overlappedHole.dim;
@@ -1430,8 +1798,13 @@
     const h = state.h;
     const t = state.time;
 
-    // 1. Storybook Room Background
-    art.drawRoom(ctx, w, h, state.roomIdx, t);
+    // 1. Storybook Room OR Inside-Out Dimension World Background
+    if (state.worldFlip) {
+      art.drawWorldBackground(ctx, w, h, state.worldFlip.oldWorld, state.roomIdx, t);
+      art.drawWorldFlipOverlay(ctx, state.worldFlip, w, h, state.roomIdx, t);
+    } else {
+      art.drawWorldBackground(ctx, w, h, state.worldDim, state.roomIdx, t);
+    }
 
     // 2. Peek-Holes on the wall/floor
     for (const pk of state.peeks) {
@@ -1445,8 +1818,10 @@
       }
     }
 
-    // 4. Portable Holes (with live parallax alternate dimensions & X-ray toy cutouts!)
+    // 4. Portable Holes (with live parallax alternate dimensions, X-ray cutouts & World-Flip charge halo!)
+    const flipTarget = getFlipTargetHole();
     for (const hole of state.holes) {
+      if (state.worldFlip && !state.worldFlip.swapped && hole === state.worldFlip.hole) continue;
       const overlappingToys = state.toys.filter(
         (toy) =>
           !toy.dragging &&
@@ -1456,7 +1831,16 @@
       const isNearPartner = state.holes.some(
         (other) => other !== hole && Math.hypot(other.x - hole.x, other.y - hole.y) < (hole.r + other.r) * 0.92
       );
-      art.drawHole(ctx, hole, w, h, t, overlappingToys, isNearPartner);
+      const chargeInfo =
+        hole === flipTarget && !state.worldFlip && (state.flipCharge > 0 || state.flipReady)
+          ? { charge: state.flipCharge, maxCharge: state.FLIP_MAX, ready: state.flipReady }
+          : null;
+      art.drawHole(ctx, hole, w, h, t, overlappingToys, isNearPartner, state.roomIdx, chargeInfo);
+    }
+
+    // 4b. Glowing Charge Orbs flying into the growing Hole!
+    for (const orb of state.chargeOrbs) {
+      art.drawChargeOrb(ctx, orb, t);
     }
 
     // 5. Fusion Vortices!
