@@ -148,6 +148,151 @@
   }
 
   // =========================================================
+  // FULL-SCREEN WORLD BACKGROUND (Cozy Room OR Inside-Out Dimension!)
+  // =========================================================
+  function drawWorldBackground(ctx, w, h, worldDim, roomIdx, t) {
+    if (!worldDim || worldDim === 'room') {
+      drawRoom(ctx, w, h, roomIdx, t);
+      return;
+    }
+
+    // Inside-out! The whole iPad screen IS the Hole's secret world!
+    drawDimensionWorld(ctx, worldDim, w, h, t, w * 0.5, h * 0.5);
+
+    // Add a big joyful storybook signature centerpiece for the full-screen world!
+    if (worldDim === 'ocean') {
+      // Gentle giant smiling pastel whale gliding peacefully across the full ocean!
+      const span = w + 380;
+      const wx = ((t * 36 + w * 0.25) % span) - 190;
+      const wy = h * 0.28 + Math.sin(t * 1.3) * 18;
+      ctx.save();
+      ctx.globalAlpha = 0.88;
+      drawBigOceanWhale(ctx, wx, wy, Math.min(w, h) * 0.14, t);
+      ctx.restore();
+
+      // Soft sandy sea-floor wave at bottom
+      ctx.fillStyle = 'rgba(255, 232, 185, 0.42)';
+      ctx.beginPath();
+      ctx.moveTo(0, h * 0.82);
+      ctx.quadraticCurveTo(w * 0.28, h * 0.76, w * 0.55, h * 0.83);
+      ctx.quadraticCurveTo(w * 0.82, h * 0.89, w, h * 0.8);
+      ctx.lineTo(w, h);
+      ctx.lineTo(0, h);
+      ctx.closePath();
+      ctx.fill();
+    } else if (worldDim === 'star') {
+      // Soft glowing stardust Milky-Way ribbon arcing across the whole sky
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 240, 195, 0.16)';
+      ctx.lineWidth = 76;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-60, h * 0.72);
+      ctx.quadraticCurveTo(w * 0.48, h * 0.26, w + 60, h * 0.56);
+      ctx.stroke();
+      ctx.restore();
+
+      // Big cheerful shooting star gliding occasionally
+      const st = (t * 0.22) % 1;
+      if (st < 0.45) {
+        const u = st / 0.45;
+        const sx = -40 + (w + 80) * u;
+        const sy = h * 0.18 + Math.sin(u * Math.PI) * 55;
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 242, 165, 0.65)';
+        ctx.lineWidth = 6;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(sx - 68, sy - 10);
+        ctx.lineTo(sx, sy);
+        ctx.stroke();
+        ctx.fillStyle = '#FFF5A8';
+        drawStar5(ctx, sx, sy, 14, t * 4);
+        ctx.restore();
+      }
+    } else if (worldDim === 'cloud') {
+      // Plump cloud floor pillows along the bottom!
+      ctx.fillStyle = 'rgba(255, 253, 248, 0.92)';
+      for (let x = -30; x <= w + 60; x += 110) {
+        ctx.beginPath();
+        ctx.arc(x, h * 0.91 + Math.sin(t * 1.4 + x * 0.02) * 5, 86, 0, TAU);
+        ctx.fill();
+      }
+    } else if (worldDim === 'music') {
+      // Joyful pastel concert floor wave at bottom
+      ctx.fillStyle = 'rgba(255, 250, 235, 0.34)';
+      ctx.beginPath();
+      ctx.moveTo(0, h * 0.8);
+      for (let x = 0; x <= w + 60; x += 60) {
+        ctx.lineTo(x, h * 0.8 + Math.sin(x * 0.02 + t * 3.2) * 10);
+      }
+      ctx.lineTo(w, h);
+      ctx.lineTo(0, h);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Subtle paper grain over full-screen dimension so the storybook cohesion stays magical
+    const pat = ensurePaperPattern(ctx);
+    if (pat) {
+      ctx.save();
+      ctx.fillStyle = pat;
+      ctx.fillRect(0, 0, w, h);
+      ctx.restore();
+    }
+  }
+
+  function drawBigOceanWhale(ctx, x, y, s, t) {
+    ctx.save();
+    ctx.translate(x, y);
+    // Tail fin
+    const wag = Math.sin(t * 3.5) * 0.14;
+    ctx.save();
+    ctx.translate(-s * 1.05, s * 0.05);
+    ctx.rotate(wag);
+    ctx.fillStyle = '#87CEFF';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(-s * 0.45, -s * 0.55, -s * 0.72, -s * 0.36);
+    ctx.quadraticCurveTo(-s * 0.42, 0, -s * 0.72, s * 0.34);
+    ctx.quadraticCurveTo(-s * 0.45, s * 0.52, 0, 0);
+    ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    ctx.restore();
+
+    // Plump whale body
+    ctx.fillStyle = '#87CEFF';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, s * 1.15, s * 0.68, 0, 0, TAU);
+    ctx.fill(); ctx.stroke();
+
+    // Cream belly
+    ctx.fillStyle = '#EAF7FF';
+    ctx.beginPath();
+    ctx.ellipse(s * 0.12, s * 0.32, s * 0.82, s * 0.28, 0, 0, Math.PI);
+    ctx.fill();
+
+    // Cute bubbly water-heart spout!
+    ctx.strokeStyle = 'rgba(220, 252, 255, 0.88)';
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(s * 0.15, -s * 0.66);
+    ctx.quadraticCurveTo(s * 0.05, -s * 1.2, -s * 0.22, -s * 1.02 + Math.sin(t * 6) * 5);
+    ctx.moveTo(s * 0.15, -s * 0.66);
+    ctx.quadraticCurveTo(s * 0.3, -s * 1.2, s * 0.52, -s * 1.02 + Math.cos(t * 6) * 5);
+    ctx.stroke();
+
+    // Friendly face
+    drawCuteFace(ctx, s * 0.48, -s * 0.02, s / 55, 'happy', Math.sin(t * 1.5) > 0.94);
+    ctx.restore();
+  }
+
+  // =========================================================
   // ROOMS (3 Storybook Stages)
   // =========================================================
   function drawRoom(ctx, w, h, roomIdx, t) {
@@ -895,7 +1040,7 @@
     ctx.closePath();
   }
 
-  function drawHole(ctx, hole, w, h, t, overlappingToys, isNearPartner) {
+  function drawHole(ctx, hole, w, h, t, overlappingToys, isNearPartner, roomIdx = 0, chargeInfo = null) {
     const r = hole.r * hole.bounceScale;
 
     // 1. Soft paper-cut outer lift halo
@@ -908,12 +1053,23 @@
     ctx.fill();
     ctx.restore();
 
-    // 2. Clipped live alternate dimension inside the hole!
+    // 2. Clipped live alternate dimension (OR shrunken Cozy Room!) inside the hole!
     ctx.save();
     traceHolePath(ctx, hole, t);
     ctx.clip();
 
-    drawDimensionWorld(ctx, hole.dim, w, h, t, hole.x, hole.y);
+    if (hole.dim === 'room') {
+      // The cozy Room itself is now trapped INSIDE this portable hole!!
+      const miniScale = Math.max(0.28, (r * 2.35) / Math.min(w, h));
+      ctx.save();
+      ctx.translate(hole.x, hole.y);
+      ctx.scale(miniScale, miniScale);
+      ctx.translate(-w * 0.5, -h * 0.46);
+      drawRoom(ctx, w, h, roomIdx, t);
+      ctx.restore();
+    } else {
+      drawDimensionWorld(ctx, hole.dim, w, h, t, hole.x, hole.y);
+    }
 
     // 2b. X-Ray Toy Ghosts: when the hole slides over a toy, show its glowing magic cutout inside!
     if (overlappingToys && overlappingToys.length > 0) {
@@ -952,7 +1108,8 @@
       ocean: '#67E8DF',
       star: '#FFE074',
       cloud: '#FFFDF7',
-      music: '#FF9278'
+      music: '#FF9278',
+      room: '#FF9BB5'
     };
     ctx.strokeStyle = rimColors[hole.dim] || '#FFFDF7';
     ctx.lineWidth = 10;
@@ -1007,6 +1164,72 @@
       ctx.lineDashOffset = -t * 28;
       ctx.stroke();
       ctx.restore();
+    } else if (hole.dim === 'room') {
+      // Cute cozy home-frame crest at top of the Room Hole!
+      ctx.save();
+      ctx.translate(hole.x, hole.y - r - 3);
+      ctx.fillStyle = '#FFE074';
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(-16, 4);
+      ctx.lineTo(0, -12);
+      ctx.lineTo(16, 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 3b. World-Flip Charge Halo (5 joyful glowing pearls filling up around the rim!)
+    if (chargeInfo && (chargeInfo.charge > 0 || chargeInfo.ready)) {
+      const { charge, maxCharge, ready } = chargeInfo;
+      const dotCols = ['#FF8FA3', '#FFE066', '#6CE8DF', '#9BB8FF', '#D1A6FF'];
+
+      if (ready) {
+        // Exciting pulsing rainbow beacon inviting ONE MORE TAP!
+        const rip = (t * 1.15) % 1;
+        ctx.beginPath();
+        ctx.arc(hole.x, hole.y, r + 10 + rip * 46, 0, TAU);
+        ctx.strokeStyle = `rgba(255, 224, 102, ${(1 - rip) * 0.9})`;
+        ctx.lineWidth = 7;
+        ctx.stroke();
+
+        const rip2 = ((t * 1.15) + 0.5) % 1;
+        ctx.beginPath();
+        ctx.arc(hole.x, hole.y, r + 10 + rip2 * 46, 0, TAU);
+        ctx.strokeStyle = `rgba(255, 143, 163, ${(1 - rip2) * 0.85})`;
+        ctx.lineWidth = 5;
+        ctx.stroke();
+      }
+
+      for (let i = 0; i < maxCharge; i++) {
+        const a = -Math.PI * 0.82 + (i / (maxCharge - 1)) * Math.PI * 0.64;
+        const dist = r + 20;
+        const px = hole.x + Math.cos(a) * dist;
+        const py = hole.y + Math.sin(a) * dist;
+        const filled = i < charge || ready;
+        ctx.save();
+        if (filled) {
+          const pulse = ready ? 1.25 + Math.sin(t * 10 + i) * 0.2 : 1.05;
+          ctx.translate(px, py);
+          ctx.scale(pulse, pulse);
+          ctx.fillStyle = dotCols[i % dotCols.length];
+          ctx.strokeStyle = INK;
+          ctx.lineWidth = 2.2;
+          drawStar4(ctx, 0, 0, 10, t * (ready ? 3 : 0.8) + i);
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = 'rgba(255, 252, 245, 0.78)';
+          ctx.strokeStyle = 'rgba(58, 45, 76, 0.35)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(px, py, 5.5, 0, TAU);
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
     }
 
     // 4. Chunky 1-Finger Stretch Handle on lower-right rim!
@@ -1041,11 +1264,11 @@
     ctx.stroke();
     ctx.restore();
 
-    // 5. Excited cute anticipation eyes when two holes are about to FUSE!
-    if (isNearPartner) {
+    // 5. Excited cute anticipation eyes when two holes are about to FUSE OR ready to FLIP THE WORLD!
+    if (isNearPartner || (chargeInfo && chargeInfo.ready)) {
       ctx.save();
-      ctx.translate(hole.x, hole.y - r - 6);
-      const hop = Math.abs(Math.sin(t * 14)) * 6;
+      ctx.translate(hole.x, hole.y - r - 8);
+      const hop = Math.abs(Math.sin(t * 12)) * 7;
       ctx.translate(0, -hop);
       ctx.fillStyle = '#FFFDF7';
       ctx.strokeStyle = INK;
@@ -1060,9 +1283,78 @@
       ctx.arc(-10, 0, 3.8, 0, TAU);
       ctx.arc(10, 0, 3.8, 0, TAU);
       ctx.fill();
+      ctx.fillStyle = '#FFE066';
+      ctx.beginPath();
+      ctx.arc(-11.5, -1.8, 1.8, 0, TAU);
+      ctx.arc(8.5, -1.8, 1.8, 0, TAU);
+      ctx.fill();
       ctx.restore();
     }
 
+    ctx.restore();
+  }
+
+  function drawChargeOrb(ctx, orb, t) {
+    const u = Math.max(0, Math.min(1, orb.progress));
+    const ease = u * u * (3 - 2 * u);
+    const x = (1 - ease) * (1 - ease) * orb.sx + 2 * (1 - ease) * ease * orb.mx + ease * ease * orb.tx;
+    const y = (1 - ease) * (1 - ease) * orb.sy + 2 * (1 - ease) * ease * orb.my + ease * ease * orb.ty;
+
+    ctx.save();
+    // Soft glowing halo
+    const g = ctx.createRadialGradient(x, y, 2, x, y, 24);
+    g.addColorStop(0, 'rgba(255, 244, 160, 0.95)');
+    g.addColorStop(0.5, 'rgba(255, 160, 200, 0.45)');
+    g.addColorStop(1, 'rgba(255, 160, 200, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(x, y, 24, 0, TAU);
+    ctx.fill();
+
+    // Bright star core
+    ctx.fillStyle = orb.color || '#FFE066';
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 2.2;
+    drawStar4(ctx, x, y, 13, t * 7);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // =========================================================
+  // WORLD FLIP IRIS TRANSITION (The Hole Swallows the Whole Screen!)
+  // =========================================================
+  function drawWorldFlipOverlay(ctx, flip, w, h, roomIdx, t) {
+    const p = Math.max(0, Math.min(1, flip.progress));
+    // Smooth dramatic ease-in-out expansion from hole radius to full-screen
+    const ease = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+    const maxR = Math.hypot(w, h) * 1.12;
+    const curR = flip.startR + (maxR - flip.startR) * ease;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(flip.x, flip.y, curR, 0, TAU);
+    ctx.save();
+    ctx.clip();
+    drawWorldBackground(ctx, w, h, flip.newWorld, roomIdx, t);
+    ctx.restore();
+
+    // Sparkling expanding hole rim sweeping across the screen!
+    if (curR < maxR * 0.98) {
+      ctx.beginPath();
+      ctx.arc(flip.x, flip.y, curR, 0, TAU);
+      ctx.strokeStyle = '#FFFDF7';
+      ctx.lineWidth = 18;
+      ctx.stroke();
+      ctx.strokeStyle = '#FFE066';
+      ctx.lineWidth = 9;
+      ctx.setLineDash([18, 14]);
+      ctx.lineDashOffset = -t * 90;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3.5;
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -2373,8 +2665,11 @@
   window.Pokkari = window.Pokkari || {};
   window.Pokkari.art = {
     drawRoom,
+    drawWorldBackground,
     drawHole,
     getHoleHandlePos,
+    drawChargeOrb,
+    drawWorldFlipOverlay,
     drawFusionVortex,
     drawToy,
     drawPeekHole,
