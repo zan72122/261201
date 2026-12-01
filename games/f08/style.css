@@ -12,7 +12,7 @@ html, body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: #fdf6e9;
+  background: #eae4d8;
   touch-action: none;
   position: fixed;
   inset: 0;
@@ -37,14 +37,14 @@ html, body {
   cursor: grabbing;
 }
 
-/* Welcome Overlay */
+/* Welcome Optical Lens Overlay */
 #welcome-overlay {
   position: absolute;
   inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: radial-gradient(circle at center, rgba(255, 250, 238, 0.12) 0%, rgba(75, 58, 92, 0.22) 100%);
+  background: radial-gradient(circle at center, rgba(255, 252, 245, 0.08) 0%, rgba(35, 30, 24, 0.28) 100%);
   z-index: 30;
   cursor: pointer;
   transition: opacity 0.45s ease, transform 0.45s ease;
@@ -53,100 +53,91 @@ html, body {
 #welcome-overlay.hidden {
   opacity: 0;
   pointer-events: none;
-  transform: scale(1.18);
+  transform: scale(1.16);
 }
 
-.welcome-bubble {
+.welcome-lens {
   position: relative;
-  width: min(36vmin, 230px);
-  height: min(36vmin, 230px);
+  width: min(35vmin, 224px);
+  height: min(35vmin, 224px);
   border-radius: 50%;
-  background: radial-gradient(circle at 32% 28%,
-    rgba(255, 255, 255, 0.92) 0%,
-    rgba(255, 239, 210, 0.72) 38%,
-    rgba(196, 226, 255, 0.65) 72%,
-    rgba(243, 198, 255, 0.78) 100%);
-  border: 6px solid rgba(255, 255, 255, 0.9);
+  background: radial-gradient(circle at 30% 26%,
+    rgba(255, 255, 255, 0.88) 0%,
+    rgba(246, 248, 252, 0.62) 45%,
+    rgba(215, 232, 244, 0.56) 100%);
+  border: 8px solid #c9a473;
   box-shadow:
-    0 16px 42px rgba(84, 58, 96, 0.24),
-    inset 0 -10px 24px rgba(173, 146, 230, 0.32),
-    inset 0 10px 22px rgba(255, 255, 255, 0.85);
+    0 18px 44px rgba(38, 28, 18, 0.3),
+    inset 0 0 0 3px rgba(255, 253, 245, 0.85),
+    inset 0 -10px 22px rgba(70, 95, 120, 0.16);
   display: flex;
   align-items: center;
   justify-content: center;
-  animation: welcomeFloat 2.6s ease-in-out infinite;
+  animation: gentleBreath 2.8s ease-in-out infinite;
 }
 
-.welcome-bubble:active {
-  transform: scale(0.92);
+.welcome-lens:active {
+  transform: scale(0.93);
 }
 
-.welcome-shine {
+.welcome-glass-glare {
   position: absolute;
-  top: 14%;
-  left: 18%;
-  width: 28%;
-  height: 18%;
+  top: 13%;
+  left: 17%;
+  width: 30%;
+  height: 17%;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.85);
+  background: rgba(255, 255, 255, 0.78);
   transform: rotate(-28deg);
   pointer-events: none;
 }
 
-.welcome-rings {
+.welcome-beads {
   position: absolute;
-  inset: -18px;
+  inset: -16px;
   pointer-events: none;
 }
 
-.mini-ring {
+.time-dot {
   position: absolute;
-  width: 34px;
-  height: 34px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
-  border: 4px solid rgba(255, 255, 255, 0.92);
-  box-shadow: 0 4px 10px rgba(60, 40, 70, 0.18);
+  border: 3.5px solid #fffdf7;
+  box-shadow: 0 4px 10px rgba(38, 28, 18, 0.22);
 }
 
-.mini-ring.r-past {
-  top: 6%;
-  left: 8%;
-  background: rgba(255, 209, 118, 0.85);
-  animation: orbitBob 3s ease-in-out infinite;
+.time-dot.d-morning {
+  top: 8%;
+  left: 10%;
+  background: linear-gradient(135deg, #c2e5f8, #fce4be);
 }
 
-.mini-ring.r-future {
+.time-dot.d-evening {
   top: 10%;
-  right: 4%;
-  background: rgba(132, 166, 255, 0.85);
-  animation: orbitBob 3.4s ease-in-out infinite 0.5s;
+  right: 8%;
+  background: linear-gradient(135deg, #f5b96b, #d96f43);
 }
 
-.mini-ring.r-silly {
+.time-dot.d-night {
   bottom: 4%;
   left: 50%;
-  margin-left: -17px;
-  background: linear-gradient(135deg, #ff9cd2, #ffe37e, #8ee8ff);
-  animation: orbitBob 2.8s ease-in-out infinite 1s;
+  margin-left: -14px;
+  background: linear-gradient(135deg, #3c4f7a, #1d2742);
 }
 
 .welcome-play-icon {
-  width: 54%;
-  height: 54%;
-  filter: drop-shadow(0 5px 10px rgba(130, 80, 45, 0.25));
+  width: 52%;
+  height: 52%;
+  filter: drop-shadow(0 4px 8px rgba(60, 45, 28, 0.22));
 }
 
-@keyframes welcomeFloat {
+@keyframes gentleBreath {
   0%, 100% { transform: translateY(0) scale(1); }
-  50% { transform: translateY(-9px) scale(1.035); }
+  50% { transform: translateY(-7px) scale(1.03); }
 }
 
-@keyframes orbitBob {
-  0%, 100% { transform: translateY(0) scale(1); }
-  50% { transform: translateY(-6px) scale(1.1); }
-}
-
-/* HUD Buttons */
+/* HUD Controls */
 .hud-dock {
   position: absolute;
   display: flex;
@@ -154,7 +145,6 @@ html, body {
   gap: 12px;
   z-index: 15;
   padding: 6px;
-  transition: opacity 0.35s ease;
 }
 
 .hud-dock.bottom-left {
@@ -169,12 +159,12 @@ html, body {
 
 .hud-btn {
   appearance: none;
-  border: 4px solid rgba(255, 253, 247, 0.94);
+  border: 3.5px solid rgba(255, 253, 248, 0.94);
   border-radius: 50%;
-  background: rgba(255, 252, 245, 0.86);
+  background: rgba(252, 249, 242, 0.88);
   box-shadow:
-    0 6px 18px rgba(72, 52, 46, 0.18),
-    inset 0 -3px 6px rgba(170, 145, 120, 0.16);
+    0 6px 18px rgba(34, 28, 22, 0.22),
+    inset 0 -3px 6px rgba(120, 100, 80, 0.14);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -184,7 +174,7 @@ html, body {
 }
 
 .hud-btn:active {
-  transform: scale(0.88);
+  transform: scale(0.89);
 }
 
 .hud-btn svg {
@@ -194,15 +184,15 @@ html, body {
 }
 
 .hud-toy {
-  width: clamp(58px, 8.2vmin, 76px);
-  height: clamp(58px, 8.2vmin, 76px);
+  width: clamp(58px, 8.2vmin, 74px);
+  height: clamp(58px, 8.2vmin, 74px);
 }
 
 .hud-world {
-  width: clamp(56px, 8vmin, 74px);
-  height: clamp(56px, 8vmin, 74px);
+  width: clamp(56px, 8vmin, 72px);
+  height: clamp(56px, 8vmin, 72px);
   padding: 2px;
-  opacity: 0.85;
+  opacity: 0.86;
 }
 
 .hud-world svg {
@@ -213,10 +203,10 @@ html, body {
 .hud-world.active {
   opacity: 1;
   transform: scale(1.1);
-  border-color: #ffd35c;
+  border-color: #d9a052;
   box-shadow:
-    0 0 0 4px rgba(255, 211, 92, 0.4),
-    0 8px 20px rgba(72, 52, 46, 0.24);
+    0 0 0 4px rgba(217, 160, 82, 0.36),
+    0 8px 20px rgba(34, 28, 22, 0.26);
 }
 
 .hud-small.top-right {
@@ -241,17 +231,17 @@ html, body {
 }
 
 #btn-size.is-big {
-  background: rgba(255, 240, 200, 0.94);
-  border-color: #ffbe5c;
+  background: rgba(252, 240, 218, 0.96);
+  border-color: #c98f46;
 }
 
 .pop-bounce {
-  animation: btnPop 0.38s cubic-bezier(0.34, 1.56, 0.64, 1);
+  animation: btnPop 0.36s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 @keyframes btnPop {
   0% { transform: scale(1); }
-  40% { transform: scale(1.22) rotate(-6deg); }
+  40% { transform: scale(1.2) rotate(-5deg); }
   75% { transform: scale(0.95) rotate(3deg); }
   100% { transform: scale(1) rotate(0deg); }
 }
