@@ -114,6 +114,8 @@
       noteIndex: 5,
       nx: 0.21,
       ny: 0.28,
+      cosmicNx: 0.155,
+      cosmicNy: 0.27,
       baseRadius: 0.082,
       paradeOrder: 0,
     },
@@ -123,6 +125,8 @@
       noteIndex: 2,
       nx: 0.155,
       ny: 0.585,
+      cosmicNx: 0.135,
+      cosmicNy: 0.59,
       baseRadius: 0.078,
       paradeOrder: 1,
     },
@@ -132,6 +136,8 @@
       noteIndex: 4,
       nx: 0.385,
       ny: 0.515,
+      cosmicNx: 0.335,
+      cosmicNy: 0.625,
       baseRadius: 0.080,
       paradeOrder: 2,
     },
@@ -141,6 +147,8 @@
       noteIndex: 1,
       nx: 0.615,
       ny: 0.535,
+      cosmicNx: 0.665,
+      cosmicNy: 0.625,
       baseRadius: 0.080,
       paradeOrder: 3,
     },
@@ -150,6 +158,8 @@
       noteIndex: 6,
       nx: 0.79,
       ny: 0.31,
+      cosmicNx: 0.845,
+      cosmicNy: 0.28,
       baseRadius: 0.080,
       paradeOrder: 4,
     },
@@ -159,6 +169,8 @@
       noteIndex: 3,
       nx: 0.845,
       ny: 0.615,
+      cosmicNx: 0.865,
+      cosmicNy: 0.60,
       baseRadius: 0.082,
       paradeOrder: 5,
     },
@@ -320,6 +332,51 @@
 
       // Title wake bell animation
       wakeBell: { x: 0, y: 0, radius: 85, pulse: 0, swing: 0 },
+
+      // Giant Sleeping Hill -> Cosmic Sound-Titan Awakening (< 60s jaw-drop twist!)
+      hill: {
+        energy: 0,          // 0..10 (3.2 -> Stage 1 Peek+Demo, 6.5 -> Stage 2 Wide Awake, 10 -> Stage 3 Cosmic Liftoff!)
+        stage: 0,           // 0, 1, 2, 3
+        liftProgress: 0,    // 0 = on ground, 1 = soaring in the Sound Cosmos!
+        shake: 0,
+        budAnims: [0, 0, 0],
+        sleepX: 0,
+        sleepY: 0,
+        cosmosX: 0,
+        cosmosY: 0,
+        x: 0,
+        y: 0,
+        radius: 105,
+        recipe: {
+          voices: ['harp'],
+          size: 'normal',
+          wobble: false,
+        },
+        singTimer: 0,
+        singDuration: 1.0,
+        mouthOpen: 0,
+        hoverGlow: 0,
+        squash: 0,
+        squashVel: 0,
+        wingFlap: 0,
+        blinkTimer: 2.5,
+        blinking: 0,
+        lookX: 0,
+        lookY: 0,
+        tapCount: 0,
+        elapsedPlayTime: 0,
+        awakenedAtSec: null,
+        universeWeatherTimer: 0,
+      },
+      energySparks: [],  // Glowing music orbs flying from taps into the Sleeping Hill!
+      autoSwaps: [],     // Playful demo blobs tossed by the Hill in Stages 1 & 2!
+      cosmicEffects: [], // Giant sky-wide universe weather visuals!
+      cosmicPlanets: [
+        { nx: 0.12, ny: 0.18, r: 0.036, color: '#FF9AD5', ring: true, phase: 0.4 },
+        { nx: 0.88, ny: 0.17, r: 0.032, color: '#8BF2E8', ring: false, phase: 2.1 },
+        { nx: 0.30, ny: 0.16, r: 0.022, color: '#FFE066', ring: false, phase: 4.0 },
+        { nx: 0.70, ny: 0.16, r: 0.024, color: '#C49BFF', ring: true, phase: 5.2 },
+      ],
     };
   }
 
@@ -356,8 +413,13 @@
 
     world.residents.forEach((res, idx) => {
       const slot = isPortrait ? portraitSlots[idx] : res;
-      res.x = width * slot.nx;
-      res.y = height * slot.ny;
+      res.groundX = width * slot.nx;
+      res.groundY = height * slot.ny;
+      res.cosmicX = width * (isPortrait ? slot.nx : res.cosmicNx);
+      res.cosmicY = height * (isPortrait ? slot.ny : res.cosmicNy);
+      const tLift = world.hill ? world.hill.liftProgress : 0;
+      res.x = res.groundX + (res.cosmicX - res.groundX) * tLift;
+      res.y = res.groundY + (res.cosmicY - res.groundY) * tLift;
       res.radius = Math.max(42, minDim * res.baseRadius * (isPortrait ? 0.92 : 1.05));
     });
 
@@ -367,6 +429,18 @@
       mod.y = height * mod.ny;
       mod.radius = Math.max(38, minDim * mod.baseRadius * (isPortrait ? 0.9 : 1.02));
     });
+
+    // Position Sleeping Hill face & Cosmic Titan center stage
+    if (world.hill) {
+      world.hill.sleepX = width * 0.5;
+      world.hill.sleepY = height * 0.675;
+      world.hill.cosmosX = width * 0.5;
+      world.hill.cosmosY = height * 0.385;
+      world.hill.radius = Math.max(82, minDim * (isPortrait ? 0.135 : 0.155));
+      const tLift = world.hill.liftProgress;
+      world.hill.x = world.hill.sleepX + (world.hill.cosmosX - world.hill.sleepX) * tLift;
+      world.hill.y = world.hill.sleepY + (world.hill.cosmosY - world.hill.sleepY) * tLift;
+    }
 
     world.wakeBell.x = width * 0.5;
     world.wakeBell.y = height * 0.5;
