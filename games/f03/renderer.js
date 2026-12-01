@@ -1,29 +1,32 @@
-// Storybook Painterly 2D Canvas Renderer for Sound-Swap Hill (おとかえっこ の おか)
-// Zero text — communicates entirely through shapes, motion, eyes, color, and particles.
+// Painterly Realistic 2D Canvas Renderer — Sunlit Home Kitchen (あさ の だいどころ)
+// Grounded materials (wood grain, ceramic tile, enamel, brushed steel, clear glass, water),
+// consistent upper-left window sunlight, directional shadows, real physics, and zero text.
 
 (function () {
-  const { VOICES, SKY_THEMES } = window.World;
+  const { VOICES } = window.World;
 
-  function hexToRgb(hex) {
-    const clean = hex.replace('#', '');
-    const n = parseInt(clean, 16);
-    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  function createWoodTexture() {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 128;
+    const g = c.getContext('2d');
+    g.fillStyle = '#C99663';
+    g.fillRect(0, 0, 256, 128);
+    // Subtle natural oak grain streaks
+    for (let y = 0; y < 128; y += 3) {
+      g.strokeStyle = y % 9 === 0 ? 'rgba(110, 65, 28, 0.14)' : 'rgba(255, 232, 198, 0.08)';
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.moveTo(0, y);
+      for (let x = 0; x <= 256; x += 32) {
+        g.lineTo(x, y + Math.sin(x * 0.03 + y * 0.12) * 2.2);
+      }
+      g.stroke();
+    }
+    return c;
   }
 
-  function lerpColor(hexA, hexB, t) {
-    const a = hexToRgb(hexA);
-    const b = hexToRgb(hexB);
-    const r = Math.round(a[0] + (b[0] - a[0]) * t);
-    const g = Math.round(a[1] + (b[1] - a[1]) * t);
-    const bl = Math.round(a[2] + (b[2] - a[2]) * t);
-    return `rgb(${r},${g},${bl})`;
-  }
-
-  function lerp(a, b, t) {
-    return a + (b - a) * t;
-  }
-
-  function createPaperPattern() {
+  function createSubtleGrain() {
     const c = document.createElement('canvas');
     c.width = 128;
     c.height = 128;
@@ -31,11 +34,11 @@
     const img = g.createImageData(128, 128);
     const d = img.data;
     for (let i = 0; i < d.length; i += 4) {
-      const v = 230 + Math.floor(Math.random() * 25);
+      const v = 235 + Math.floor(Math.random() * 20);
       d[i] = v;
-      d[i + 1] = v - 4;
-      d[i + 2] = v - 10;
-      d[i + 3] = 14;
+      d[i + 1] = v - 3;
+      d[i + 2] = v - 8;
+      d[i + 3] = 9;
     }
     g.putImageData(img, 0, 0);
     return c;
@@ -45,1524 +48,1751 @@
     constructor(canvas) {
       this.canvas = canvas;
       this.ctx = canvas.getContext('2d');
-      this.paperCanvas = createPaperPattern();
-      this.paperPattern = null;
-    }
-
-    _getTheme(world) {
-      const a = SKY_THEMES[world.prevThemeIndex];
-      const b = SKY_THEMES[world.themeIndex];
-      const t = world.themeBlend;
-      if (t >= 0.999) return b;
-      return {
-        skyTop: lerpColor(a.skyTop, b.skyTop, t),
-        skyBottom: lerpColor(a.skyBottom, b.skyBottom, t),
-        hillFar: lerpColor(a.hillFar, b.hillFar, t),
-        hillMid: lerpColor(a.hillMid, b.hillMid, t),
-        hillNear: lerpColor(a.hillNear, b.hillNear, t),
-        pondOuter: lerpColor(a.pondOuter, b.pondOuter, t),
-        pondInner: lerpColor(a.pondInner, b.pondInner, t),
-        sunCore: lerpColor(a.sunCore, b.sunCore, t),
-        sunRays: lerpColor(a.sunRays, b.sunRays, t),
-        starsAlpha: lerp(a.starsAlpha, b.starsAlpha, t),
-        fireflies: b.fireflies || a.fireflies,
-      };
+      this.woodCanvas = createWoodTexture();
+      this.woodPattern = null;
+      this.grainCanvas = createSubtleGrain();
+      this.grainPattern = null;
     }
 
     render(world) {
       const ctx = this.ctx;
       const w = world.width;
       const h = world.height;
-      const theme = this._getTheme(world);
+
+      if (!this.woodPattern) this.woodPattern = ctx.createPattern(this.woodCanvas, 'repeat');
+      if (!this.grainPattern) this.grainPattern = ctx.createPattern(this.grainCanvas, 'repeat');
 
       ctx.save();
-      // Subtle celebratory lift-off camera wiggle
-      if (world.hill && world.hill.shake > 0.01) {
-        const s = world.hill.shake * 7;
-        ctx.translate((Math.random() - 0.5) * s, (Math.random() - 0.5) * s);
-      }
 
-      this._drawSkyAndHills(ctx, world, theme, w, h);
-      this._drawCosmicWeatherBack(ctx, world, w, h);
-      this._drawHillSpiritOrTitan(ctx, world, w, h);
-      this._drawParadeWave(ctx, world, w, h);
-      this._drawShockwaves(ctx, world);
-      this._drawTopBar(ctx, world, theme);
-      this._drawModifiers(ctx, world);
-      this._drawResidents(ctx, world);
+      // 1. Kitchen Room Architecture (tiled wall, window + outside trees, wall shelf, wooden counter, stove, sink)
+      this._drawKitchenRoom(ctx, world, w, h);
+
+      // 2. Real Wall Fixtures (Analog Clock, Brass Mix Bell, Hanging Blue Kitchen Cloth)
+      this._drawWallFixtures(ctx, world);
+
+      // 3. Acoustic & Water Ripples
+      this._drawRipples(ctx, world);
+
+      // 4. Clean Steam Puffs (ONLY when kettle is tapped!)
+      this._drawSteam(ctx, world);
+
+      // 5. The 6 Real Kitchen Objects
+      this._drawKitchenObjects(ctx, world);
+
+      // 6. Front Wooden Island Counter & 3 Real Acoustic Resonators
+      this._drawForegroundCounterAndResonators(ctx, world, w, h);
+
+      // 7. Physical Gravity Water Droplets
+      this._drawDroplets(ctx, world);
+
+      // 8. Clean Poppable Dish-Soap Bubbles (ONLY when faucet is tapped!)
+      this._drawSoapBubbles(ctx, world);
+
+      // 9. Crisp Dawn Shadow Veil (BEFORE) vs Bright Diagonal Window-Pane Sunlight Shafts (AFTER) across the whole room!
+      this._drawDawnAndSunlight(ctx, world, w, h);
+
+      // 10. Visible Single Sweeping Breeze Ribbon (when window opens or is tapped!)
+      this._drawBreezeWave(ctx, world, w, h);
+
+      // 11. Translucent Acoustic Sound-Bubbles (carried & single quiet demo) + Drag Tether
       this._drawDragTethers(ctx, world);
-      this._drawAutoSwaps(ctx, world);
-      this._drawBlobs(ctx, world);
-      this._drawBubbles(ctx, world);
-      this._drawEnergySparks(ctx, world);
-      this._drawParticles(ctx, world);
-      this._drawComet(ctx, world);
+      this._drawAutoDrifts(ctx, world);
+      this._drawSoundOrbs(ctx, world);
+
+      // 12. Subtle Sunlit Dust Motes (appear cleanly once morning sunlight floods in!)
+      this._drawDustMotes(ctx, world, w, h);
+
+      // 13. Subtle Non-Verbal Drag Guide (only if player hasn't dragged yet)
       this._drawIdleHint(ctx, world);
 
-      // Subtle warm storybook paper grain overlay
-      if (!this.paperPattern) {
-        this.paperPattern = ctx.createPattern(this.paperCanvas, 'repeat');
-      }
-      if (this.paperPattern) {
-        ctx.fillStyle = this.paperPattern;
+      // 14. Subtle Warm Tactile Grain
+      if (this.grainPattern) {
+        ctx.fillStyle = this.grainPattern;
         ctx.fillRect(0, 0, w, h);
       }
 
-      // Opening wake-bell overlay (fades out smoothly when tapped)
-      if (world.curtainProgress < 1) {
-        this._drawOpeningBell(ctx, world, w, h);
+      // 15. Opening Morning Glass Wind-Chime Veil (zero text!)
+      if (world.openProgress < 1) {
+        this._drawOpeningOverlay(ctx, world, w, h);
       }
 
       ctx.restore();
     }
 
-    _drawSkyAndHills(ctx, world, theme, w, h) {
-      const lift = world.hill ? world.hill.liftProgress : 0;
+    _drawKitchenRoom(ctx, world, w, h) {
+      const counterTopY = h * 0.56;
+      const islandTopY = h * 0.765;
 
-      // Sky gradient (smoothly morphs into deep velvety Cosmic Aurora Sky as the Hill lifts off!)
-      const cosmicTop = '#171C54';
-      const cosmicBottom = '#4F3A8C';
-      const skyGrad = ctx.createLinearGradient(0, 0, 0, h * 0.85);
-      skyGrad.addColorStop(0, lift > 0 ? lerpColor(theme.skyTop, cosmicTop, lift) : theme.skyTop);
-      skyGrad.addColorStop(1, lift > 0 ? lerpColor(theme.skyBottom, cosmicBottom, lift) : theme.skyBottom);
-      ctx.fillStyle = skyGrad;
-      ctx.fillRect(0, 0, w, h);
+      // --- Upper Wall: Warm Sunlit Cream Plaster ---
+      const wallGrad = ctx.createLinearGradient(0, 0, w, counterTopY);
+      wallGrad.addColorStop(0, '#FBF4E4');
+      wallGrad.addColorStop(0.55, '#F2E7D3');
+      wallGrad.addColorStop(1, '#E4D5BC');
+      ctx.fillStyle = wallGrad;
+      ctx.fillRect(0, 0, w, counterTopY);
 
-      // Sweeping silky Cosmic Aurora Ribbons colored by the Giant Titan's current voice!
-      if (lift > 0.02) {
-        const titanVoice = VOICES[world.hill.recipe.voices[0]] || VOICES.harp;
-        const titanVoice2 = world.hill.recipe.voices[1] ? VOICES[world.hill.recipe.voices[1]] : null;
-        ctx.save();
-        ctx.globalAlpha = lift * 0.44;
-        for (let band = 0; band < 3; band++) {
-          const baseY = h * (0.14 + band * 0.15);
-          const bandH = h * 0.22;
-          const grad = ctx.createLinearGradient(0, baseY - bandH * 0.35, 0, baseY + bandH);
-          grad.addColorStop(0, 'rgba(255, 255, 255, 0)');
-          grad.addColorStop(0.45, band === 1 && titanVoice2 ? titanVoice2.color : titanVoice.color);
-          grad.addColorStop(0.75, band === 2 ? '#7EF5B5' : titanVoice.accent);
-          grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-          ctx.fillStyle = grad;
+      // --- Cream Ceramic Subway Tile Backsplash (lower half of upper wall) ---
+      const tileTop = h * 0.36;
+      ctx.save();
+      ctx.fillStyle = '#F7F2E7';
+      ctx.fillRect(0, tileTop, w, counterTopY - tileTop);
+      const tileW = Math.max(46, w * 0.055);
+      const tileH = Math.max(24, h * 0.036);
+      ctx.strokeStyle = 'rgba(182, 168, 146, 0.42)';
+      ctx.lineWidth = 1.4;
+      for (let row = 0; tileTop + row * tileH < counterTopY; row++) {
+        const y = tileTop + row * tileH;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(w, y);
+        ctx.stroke();
+        const offset = (row % 2) * (tileW * 0.5);
+        for (let x = -offset; x < w; x += tileW) {
           ctx.beginPath();
-          const steps = 14;
-          for (let i = 0; i <= steps; i++) {
-            const x = (i / steps) * w;
-            const wave = Math.sin(x * 0.0055 + world.time * (0.8 + band * 0.3) + band * 2.1) * h * 0.065;
-            if (i === 0) ctx.moveTo(x, baseY + wave);
-            else ctx.lineTo(x, baseY + wave);
-          }
-          for (let i = steps; i >= 0; i--) {
-            const x = (i / steps) * w;
-            const wave2 = Math.sin(x * 0.0048 + world.time * (0.65 + band * 0.25) + band * 1.4 + 1.2) * h * 0.055;
-            ctx.lineTo(x, baseY + bandH + wave2);
-          }
-          ctx.closePath();
-          ctx.fill();
-        }
-        ctx.restore();
-      }
-
-      // Twinkling stars (bright & plentiful in Cosmos Mode!)
-      const starAlpha = Math.max(theme.starsAlpha, lift);
-      if (starAlpha > 0.02) {
-        world.stars.forEach((s) => {
-          const tw = 0.45 + 0.55 * Math.sin(world.time * 2.6 + s.phase);
-          ctx.save();
-          ctx.globalAlpha = starAlpha * tw;
-          ctx.fillStyle = '#FFFCE0';
-          this._drawFourPointStar(ctx, s.nx * w, s.ny * h * (1 + lift * 0.7), s.r * (1.6 + lift * 0.6));
-          ctx.restore();
-        });
-      }
-
-      // Floating pastel candy planets in Cosmos Mode!
-      if (lift > 0.05 && world.cosmicPlanets) {
-        ctx.save();
-        ctx.globalAlpha = lift;
-        world.cosmicPlanets.forEach((pl) => {
-          const px = pl.nx * w;
-          const py = pl.ny * h + Math.sin(world.time * 1.4 + pl.phase) * 8 - (1 - lift) * 60;
-          const pr = world.unit * pl.r;
-          ctx.save();
-          ctx.translate(px, py);
-          if (pl.ring) {
-            ctx.strokeStyle = 'rgba(255, 248, 195, 0.75)';
-            ctx.lineWidth = 4;
-            ctx.beginPath();
-            ctx.ellipse(0, 0, pr * 1.65, pr * 0.42, -0.25, 0, Math.PI * 2);
-            ctx.stroke();
-          }
-          ctx.fillStyle = pl.color;
-          ctx.strokeStyle = 'rgba(255,255,255,0.8)';
-          ctx.lineWidth = 2.5;
-          ctx.beginPath();
-          ctx.arc(0, 0, pr, 0, Math.PI * 2);
-          ctx.fill();
+          ctx.moveTo(x, y);
+          ctx.lineTo(x, Math.min(counterTopY, y + tileH));
           ctx.stroke();
-          ctx.fillStyle = 'rgba(255,255,255,0.45)';
-          ctx.beginPath();
-          ctx.arc(-pr * 0.3, -pr * 0.3, pr * 0.28, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
-        });
-        ctx.restore();
-      }
-
-      // Soft drifting background clouds (fade nicely into starlight haze during Cosmos)
-      if (lift < 0.95) {
-        ctx.save();
-        ctx.globalAlpha = (1 - lift) * 0.34;
-        ctx.fillStyle = '#FFFFFF';
-        for (let i = 0; i < 4; i++) {
-          const cx = ((i * 0.28 + world.time * 0.008 * (i % 2 ? 1 : 0.7)) % 1.25 - 0.12) * w;
-          const cy = h * (0.14 + (i % 3) * 0.09) + lift * h * 0.3;
-          const s = world.unit * (0.045 + (i % 2) * 0.015);
-          [
-            [cx, cy, s],
-            [cx - s * 0.85, cy + s * 0.2, s * 0.72],
-            [cx + s * 0.85, cy + s * 0.22, s * 0.76],
-          ].forEach(([px, py, pr]) => {
-            ctx.beginPath();
-            ctx.arc(px, py, pr, 0, Math.PI * 2);
-            ctx.fill();
-          });
         }
-        ctx.restore();
       }
+      // Subtle glossy sheen across tiles from upper-left window
+      const tileGlow = ctx.createLinearGradient(w * 0.05, tileTop, w * 0.75, counterTopY);
+      tileGlow.addColorStop(0, `rgba(255, 250, 224, ${0.1 + world.kitchen.sunlight * 0.35})`);
+      tileGlow.addColorStop(1, 'rgba(255, 240, 210, 0)');
+      ctx.fillStyle = tileGlow;
+      ctx.fillRect(0, tileTop, w, counterTopY - tileTop);
+      ctx.restore();
 
-      // Ground hills glide gracefully downward as we soar into the Sound Cosmos!
-      const groundDrop = lift * h * 0.58;
+      // --- Sunlit Kitchen Window (Upper Left) ---
+      this._drawKitchenWindow(ctx, world);
 
-      if (lift < 0.98) {
-        ctx.save();
-        ctx.translate(0, groundDrop);
-        ctx.globalAlpha = Math.max(0, 1 - lift * 1.15);
-
-        // Far rolling hill
-        ctx.fillStyle = theme.hillFar;
-        ctx.beginPath();
-        ctx.moveTo(0, h);
-        ctx.lineTo(0, h * 0.52);
-        ctx.bezierCurveTo(w * 0.22, h * 0.36, w * 0.48, h * 0.44, w * 0.72, h * 0.38);
-        ctx.bezierCurveTo(w * 0.86, h * 0.34, w * 0.96, h * 0.40, w, h * 0.44);
-        ctx.lineTo(w, h);
-        ctx.closePath();
-        ctx.fill();
-
-        // Mid rolling hill
-        ctx.fillStyle = theme.hillMid;
-        ctx.beginPath();
-        ctx.moveTo(0, h);
-        ctx.lineTo(0, h * 0.58);
-        ctx.bezierCurveTo(w * 0.18, h * 0.49, w * 0.42, h * 0.44, w * 0.64, h * 0.52);
-        ctx.bezierCurveTo(w * 0.80, h * 0.58, w * 0.92, h * 0.50, w, h * 0.54);
-        ctx.lineTo(w, h);
-        ctx.closePath();
-        ctx.fill();
-
-        // Shimmering pond on right for the whale
-        const whale = world.residents.find((r) => r.id === 'whale');
-        if (whale) {
-          const px = whale.groundX || whale.x;
-          const py = (whale.groundY || whale.y) + whale.radius * 0.34;
-          const prx = whale.radius * 1.65;
-          const pry = whale.radius * 0.66;
-          ctx.save();
-          ctx.fillStyle = theme.pondOuter;
-          ctx.beginPath();
-          ctx.ellipse(px, py, prx, pry, 0, 0, Math.PI * 2);
-          ctx.fill();
-
-          ctx.fillStyle = theme.pondInner;
-          ctx.beginPath();
-          ctx.ellipse(px, py - pry * 0.06, prx * 0.82, pry * 0.72, 0, 0, Math.PI * 2);
-          ctx.fill();
-
-          ctx.strokeStyle = 'rgba(255,255,255,0.55)';
-          ctx.lineWidth = 2.5;
-          for (let i = 0; i < 2; i++) {
-            const rp = ((world.time * 0.45 + i * 0.5) % 1);
-            ctx.globalAlpha = (1 - rp) * 0.65 * Math.max(0, 1 - lift * 1.2);
-            ctx.beginPath();
-            ctx.ellipse(px, py, prx * (0.45 + rp * 0.52), pry * (0.4 + rp * 0.52), 0, 0, Math.PI * 2);
-            ctx.stroke();
-          }
-          ctx.restore();
-        }
-        ctx.restore();
-      }
-
-      // Foreground shelf: grassy meadow on ground -> morphs into dreamy pastel Starlight Cloud Shelf in Cosmos!
-      const shelfColor = lift > 0 ? lerpColor(theme.hillNear, '#6A58B8', lift) : theme.hillNear;
-      ctx.fillStyle = shelfColor;
+      // --- Warm Oak Wall Shelf (Upper Right, holding the 3 Water Glasses) ---
+      const shelfX = w * 0.64;
+      const shelfY = h * 0.345;
+      const shelfW = w * 0.27;
+      const shelfH = Math.max(13, h * 0.019);
+      // Directional shadow cast down-right under shelf
+      ctx.fillStyle = 'rgba(78, 54, 30, 0.18)';
       ctx.beginPath();
-      ctx.moveTo(0, h);
-      ctx.lineTo(0, h * 0.78);
-      ctx.bezierCurveTo(w * 0.25, h * 0.73, w * 0.50, h * 0.79, w * 0.76, h * 0.74);
-      ctx.bezierCurveTo(w * 0.88, h * 0.72, w * 0.96, h * 0.75, w, h * 0.77);
-      ctx.lineTo(w, h);
+      ctx.moveTo(shelfX + 6, shelfY + shelfH);
+      ctx.lineTo(shelfX + shelfW + 14, shelfY + shelfH + 14);
+      ctx.lineTo(shelfX + shelfW + 14, shelfY + shelfH + 34);
+      ctx.lineTo(shelfX + 12, shelfY + shelfH + 18);
       ctx.closePath();
       ctx.fill();
+      // Wooden brackets
+      ctx.fillStyle = '#8F6038';
+      [shelfX + shelfW * 0.16, shelfX + shelfW * 0.84].forEach((bx) => {
+        ctx.beginPath();
+        ctx.moveTo(bx - 6, shelfY + shelfH);
+        ctx.lineTo(bx + 6, shelfY + shelfH);
+        ctx.lineTo(bx + 2, shelfY + shelfH + 22);
+        ctx.lineTo(bx - 6, shelfY + shelfH + 12);
+        ctx.closePath();
+        ctx.fill();
+      });
+      // Shelf plank
+      ctx.fillStyle = '#BA8654';
+      ctx.fillRect(shelfX, shelfY, shelfW, shelfH);
+      ctx.fillStyle = '#DFB180';
+      ctx.fillRect(shelfX, shelfY, shelfW, shelfH * 0.35);
+      ctx.strokeStyle = '#7A4E28';
+      ctx.lineWidth = 1.6;
+      ctx.strokeRect(shelfX, shelfY, shelfW, shelfH);
 
-      // Fluffy glowing starlight cloud edge when in Cosmos!
-      ctx.strokeStyle = lift > 0.3 ? 'rgba(255, 240, 255, 0.55)' : 'rgba(255, 255, 255, 0.28)';
-      ctx.lineWidth = 4 + lift * 2;
-      ctx.beginPath();
-      ctx.moveTo(0, h * 0.78);
-      ctx.bezierCurveTo(w * 0.25, h * 0.73, w * 0.50, h * 0.79, w * 0.76, h * 0.74);
-      ctx.bezierCurveTo(w * 0.88, h * 0.72, w * 0.96, h * 0.75, w, h * 0.77);
-      ctx.stroke();
+      // --- Main Kitchen Wooden Countertop ---
+      ctx.save();
+      ctx.fillStyle = this.woodPattern || '#C99663';
+      ctx.fillRect(0, counterTopY, w, islandTopY - counterTopY);
+      // Warm sunlit wash on left & gentle depth shadow toward back wall
+      const cGrad = ctx.createLinearGradient(0, counterTopY, 0, islandTopY);
+      cGrad.addColorStop(0, 'rgba(92, 58, 28, 0.16)');
+      cGrad.addColorStop(0.18, 'rgba(255, 245, 220, 0.16)');
+      cGrad.addColorStop(1, 'rgba(85, 50, 22, 0.18)');
+      ctx.fillStyle = cGrad;
+      ctx.fillRect(0, counterTopY, w, islandTopY - counterTopY);
+      // Countertop bevel edge
+      ctx.fillStyle = '#8F5F35';
+      ctx.fillRect(0, counterTopY - 3, w, 4);
+      ctx.restore();
 
-      // Swaying grass tufts (fade out as we lift into space)
-      if (lift < 0.85) {
+      // --- Gas Stove Built into Left Counter (directly under the Red Enamel Kettle!) ---
+      const kettle = world.objects.find((o) => o.id === 'kettle');
+      if (kettle) {
+        const sx = kettle.x;
+        const sy = kettle.y + kettle.radius * 0.52;
+        const sw = kettle.radius * 2.45;
+        const sh = kettle.radius * 1.12;
+
+        // Recessed brushed steel stove plate
         ctx.save();
-        ctx.globalAlpha = Math.max(0, 1 - lift * 1.3);
-        world.grassTufts.forEach((tuft, idx) => {
-          const gx = tuft.nx * w;
-          const gy = tuft.ny * h + (tuft.ny < 0.75 ? groundDrop : 0);
-          const sway = Math.sin(world.time * 1.9 + tuft.phase) * 0.14 + Math.sin(world.time * 14) * tuft.wiggle * 0.45;
-          const sc = world.unit * 0.015 * tuft.size;
-          ctx.save();
-          ctx.translate(gx, gy);
-          ctx.rotate(sway);
-          ctx.strokeStyle = 'rgba(42, 118, 64, 0.35)';
-          ctx.lineWidth = 2.6;
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.moveTo(0, 0);
-          ctx.quadraticCurveTo(-sc * 0.6, -sc, -sc * 0.9, -sc * 1.3);
-          ctx.moveTo(0, 0);
-          ctx.quadraticCurveTo(0, -sc * 1.1, sc * 0.1, -sc * 1.55);
-          ctx.moveTo(0, 0);
-          ctx.quadraticCurveTo(sc * 0.6, -sc, sc * 0.95, -sc * 1.2);
-          ctx.stroke();
+        ctx.fillStyle = '#4B5057';
+        ctx.strokeStyle = '#2E3238';
+        ctx.lineWidth = 2.2;
+        this._roundRect(ctx, sx - sw * 0.5, sy - sh * 0.5, sw, sh, 12);
+        ctx.fill();
+        ctx.stroke();
 
-          if (idx % 3 === 0) {
-            ctx.fillStyle = idx % 6 === 0 ? '#FFF4A3' : '#FFD1E6';
+        // Inner glossy dark enamel stove pan
+        ctx.fillStyle = '#2A2E33';
+        this._roundRect(ctx, sx - sw * 0.44, sy - sh * 0.41, sw * 0.88, sh * 0.82, 8);
+        ctx.fill();
+
+        // Dark cast-iron burner ring & grate prongs
+        ctx.strokeStyle = '#181A1D';
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        ctx.ellipse(sx, sy, sw * 0.34, sh * 0.3, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        for (let i = 0; i < 6; i++) {
+          const a = (i / 6) * Math.PI * 2;
+          ctx.beginPath();
+          ctx.moveTo(sx + Math.cos(a) * sw * 0.18, sy + Math.sin(a) * sh * 0.16);
+          ctx.lineTo(sx + Math.cos(a) * sw * 0.37, sy + Math.sin(a) * sh * 0.33);
+          ctx.stroke();
+        }
+
+        // REAL BLUE GAS FLAME ONLY flickers cleanly when the kettle is actually triggered (no idle visual clutter!)
+        if (kettle.activeTimer > 0) {
+          const flIntensity = Math.min(1, kettle.activeTimer / kettle.activeDur * 1.4);
+          const flameCount = 12;
+          const flameSize = 9 * flIntensity;
+          const fGlow = ctx.createRadialGradient(sx, sy, 4, sx, sy, sw * 0.34);
+          fGlow.addColorStop(0, `rgba(70, 175, 255, ${0.48 * flIntensity})`);
+          fGlow.addColorStop(1, 'rgba(70, 175, 255, 0)');
+          ctx.fillStyle = fGlow;
+          ctx.beginPath();
+          ctx.ellipse(sx, sy, sw * 0.38, sh * 0.34, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          for (let i = 0; i < flameCount; i++) {
+            const a = (i / flameCount) * Math.PI * 2;
+            const fx = sx + Math.cos(a) * sw * 0.22;
+            const fy = sy + Math.sin(a) * sh * 0.18;
+            const flicker = 0.84 + Math.sin(world.time * 24 + i * 1.9) * 0.16;
+            ctx.fillStyle = i % 3 === 0 ? 'rgba(145, 230, 255, 0.92)' : 'rgba(48, 152, 255, 0.88)';
             ctx.beginPath();
-            ctx.arc(sc * 0.1, -sc * 1.65, sc * 0.36, 0, Math.PI * 2);
+            ctx.ellipse(fx, fy - flameSize * 0.3 * flicker, 3.6, flameSize * 0.56 * flicker, 0, 0, Math.PI * 2);
             ctx.fill();
           }
-          ctx.restore();
-        });
+        }
         ctx.restore();
       }
 
-      // Fireflies at starry night or Cosmos!
-      if (theme.fireflies || lift > 0.2) {
-        const fAlpha = Math.max(theme.fireflies ? 1 : 0, lift);
-        world.fireflies.forEach((f) => {
-          const fx = (f.nx + Math.sin(world.time * f.speed + f.phase) * 0.04) * w;
-          const fy = (f.ny + Math.cos(world.time * f.speed * 1.3 + f.phase) * 0.03) * h;
-          const glow = (0.35 + 0.65 * Math.sin(world.time * 3 + f.phase)) * fAlpha;
-          ctx.save();
-          ctx.globalAlpha = glow * 0.85;
-          ctx.fillStyle = '#FFF79A';
-          ctx.beginPath();
-          ctx.arc(fx, fy, 4.5, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.globalAlpha = glow * 0.3;
-          ctx.beginPath();
-          ctx.arc(fx, fy, 12, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
-        });
-      }
-    }
-
-    _drawParadeWave(ctx, world, w, h) {
-      if (!world.paradePlaying && world.paradeWaveX < 0) return;
-      const wx = world.paradeWaveX * w;
-      if (wx < -w * 0.2 || wx > w * 1.2) return;
-      ctx.save();
-      const grad = ctx.createLinearGradient(wx - 90, 0, wx + 90, 0);
-      grad.addColorStop(0, 'rgba(255, 240, 150, 0)');
-      grad.addColorStop(0.5, 'rgba(255, 250, 195, 0.32)');
-      grad.addColorStop(1, 'rgba(255, 240, 150, 0)');
-      ctx.fillStyle = grad;
-      ctx.fillRect(wx - 90, 0, 180, h);
-      ctx.restore();
-    }
-
-    _drawTopBar(ctx, world, theme) {
-      const sun = world.sun;
-      const hat = world.magicHat;
-      const bell = world.resetBell;
-
-      // 1. Garland vine with 6 Flower-Lantern discovery buds flanking the sun!
-      const lanternOffsets = [-2.95, -2.05, -1.25, 1.25, 2.05, 2.95];
-      const spacing = Math.min(world.width * 0.072, sun.radius * 1.55);
-      const lanternColors = ['#FF7EB6', '#FFB833', '#5EC8F2', '#A26BFF', '#3DD9B5', '#FF785A'];
-
-      // Delicate dotted garland arc
-      ctx.save();
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
-      ctx.lineWidth = 3;
-      ctx.setLineDash([6, 8]);
-      ctx.beginPath();
-      ctx.moveTo(sun.x + lanternOffsets[0] * spacing, sun.y + 8);
-      ctx.quadraticCurveTo(sun.x, sun.y + 24, sun.x + lanternOffsets[5] * spacing, sun.y + 8);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.restore();
-
-      lanternOffsets.forEach((off, i) => {
-        const lx = sun.x + off * spacing;
-        const ly = sun.y + 12 + (1 - Math.abs(off) / 3.2) * 8;
-        const bloom = world.lanternAnimations[i] || 0;
-        const isLit = i < world.lanternCount;
-        const r = Math.max(9, sun.radius * 0.25);
+      // --- Recessed Brushed Stainless Kitchen Sink (under the Faucet!) ---
+      const faucet = world.objects.find((o) => o.id === 'faucet');
+      if (faucet) {
+        const fx = faucet.x;
+        const fy = counterTopY + (islandTopY - counterTopY) * 0.50;
+        const fw = faucet.radius * 2.55;
+        const fh = faucet.radius * 1.18;
 
         ctx.save();
-        ctx.translate(lx, ly);
-        if (isLit) {
-          const sc = 0.85 + bloom * 0.35 + Math.sin(world.time * 3 + i) * 0.06;
-          ctx.scale(sc, sc);
-          // Warm glow
-          ctx.fillStyle = lanternColors[i];
-          ctx.globalAlpha = 0.28;
-          ctx.beginPath();
-          ctx.arc(0, 0, r * 1.85, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.globalAlpha = 1;
-          // 5 blooming flower petals
-          ctx.fillStyle = lanternColors[i];
-          for (let p = 0; p < 5; p++) {
-            const a = (p / 5) * Math.PI * 2 + world.time * 0.35;
-            ctx.beginPath();
-            ctx.arc(Math.cos(a) * r * 0.58, Math.sin(a) * r * 0.58, r * 0.55, 0, Math.PI * 2);
-            ctx.fill();
-          }
-          // Sunny center
-          ctx.fillStyle = '#FFF7B8';
-          ctx.beginPath();
-          ctx.arc(0, 0, r * 0.45, 0, Math.PI * 2);
-          ctx.fill();
-        } else {
-          // Sleeping little bud
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.58)';
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+        // Brushed stainless steel rim
+        const rimGrad = ctx.createLinearGradient(fx - fw * 0.5, fy - fh * 0.5, fx + fw * 0.5, fy + fh * 0.5);
+        rimGrad.addColorStop(0, '#E2E7EC');
+        rimGrad.addColorStop(0.5, '#B7C0C8');
+        rimGrad.addColorStop(1, '#8E99A3');
+        ctx.fillStyle = rimGrad;
+        ctx.strokeStyle = '#6E7882';
+        ctx.lineWidth = 2.2;
+        this._roundRect(ctx, fx - fw * 0.5, fy - fh * 0.5, fw, fh, 18);
+        ctx.fill();
+        ctx.stroke();
+
+        // Recessed sink basin interior
+        const basinGrad = ctx.createLinearGradient(fx, fy - fh * 0.4, fx, fy + fh * 0.4);
+        basinGrad.addColorStop(0, '#788692');
+        basinGrad.addColorStop(0.35, '#9FB0BC');
+        basinGrad.addColorStop(1, '#B8DCEB');
+        ctx.fillStyle = basinGrad;
+        this._roundRect(ctx, fx - fw * 0.43, fy - fh * 0.39, fw * 0.86, fh * 0.78, 13);
+        ctx.fill();
+
+        // Shimmering water surface inside sink
+        ctx.fillStyle = 'rgba(135, 206, 235, 0.52)';
+        this._roundRect(ctx, fx - fw * 0.41, fy - fh * 0.22, fw * 0.82, fh * 0.58, 10);
+        ctx.fill();
+
+        // Concentric water ripples inside sink when faucet splashes!
+        if (faucet.ripple > 0.02) {
+          ctx.strokeStyle = `rgba(255, 255, 255, ${faucet.ripple * 0.8})`;
           ctx.lineWidth = 2;
+          const rr = (1 - faucet.ripple) * fw * 0.36;
           ctx.beginPath();
-          ctx.arc(0, 0, r * 0.65, 0, Math.PI * 2);
-          ctx.fill();
+          ctx.ellipse(fx, fy + fh * 0.05, rr + 10, (rr + 10) * 0.38, 0, 0, Math.PI * 2);
           ctx.stroke();
         }
-        ctx.restore();
-      });
 
-      // 2. Center: Smiling Pinwheel-Sun (Parade Conductor!)
-      ctx.save();
-      ctx.translate(sun.x, sun.y);
-      const sunScale = 1 + sun.bounce * 0.22 + (world.paradePlaying ? Math.sin(world.time * 9) * 0.05 : 0);
-      ctx.scale(sunScale, sunScale);
-
-      // Soft pulsing halo when Parade Jam is playing
-      if (world.paradePlaying) {
-        const haloR = sun.radius * (1.42 + Math.sin(world.time * 8) * 0.1);
-        const hGrad = ctx.createRadialGradient(0, 0, sun.radius * 0.6, 0, 0, haloR);
-        hGrad.addColorStop(0, 'rgba(255, 238, 120, 0.65)');
-        hGrad.addColorStop(1, 'rgba(255, 170, 220, 0)');
-        ctx.fillStyle = hGrad;
-        ctx.beginPath();
-        ctx.arc(0, 0, haloR, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Rotating pinwheel rays
-      ctx.save();
-      ctx.rotate(sun.angle);
-      const rayCount = 8;
-      const pinColors = ['#FF7EB6', '#FFB833', '#FFE05C', '#7CE6A2', '#5EC8F2', '#A26BFF', '#FF8E6E', '#FFD166'];
-      for (let i = 0; i < rayCount; i++) {
-        ctx.save();
-        ctx.rotate((i / rayCount) * Math.PI * 2);
-        ctx.fillStyle = world.paradePlaying ? pinColors[i] : theme.sunRays;
-        ctx.beginPath();
-        ctx.moveTo(0, -sun.radius * 0.55);
-        ctx.quadraticCurveTo(sun.radius * 0.45, -sun.radius * 1.12, 0, -sun.radius * 1.32);
-        ctx.quadraticCurveTo(-sun.radius * 0.28, -sun.radius * 1.0, 0, -sun.radius * 0.55);
-        ctx.fill();
-        ctx.restore();
-      }
-      ctx.restore();
-
-      // Sun face circle
-      ctx.fillStyle = theme.sunCore;
-      ctx.strokeStyle = '#FFF8DB';
-      ctx.lineWidth = 3.5;
-      ctx.beginPath();
-      ctx.arc(0, 0, sun.radius * 0.76, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Cute sun face (or musical note smile when playing)
-      this._drawSimpleFace(ctx, 0, 2, sun.radius * 0.65, world.paradePlaying ? 0.8 : 0.15, false, 0, 0, world.paradePlaying);
-      ctx.restore();
-
-      // 3. Left: Magic Star-Hat (Random Shuffle Toy!)
-      ctx.save();
-      ctx.translate(hat.x, hat.y);
-      const hatSc = 1 + hat.bounce * 0.25;
-      ctx.scale(hatSc, hatSc);
-      ctx.rotate(hat.tilt + Math.sin(world.time * 2.2) * 0.05);
-
-      // Soft round badge
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
-      ctx.beginPath();
-      ctx.arc(0, 0, hat.radius * 1.08, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Wizard hat cone & brim
-      const hr = hat.radius * 0.78;
-      ctx.fillStyle = '#7E57C2';
-      ctx.strokeStyle = '#4A2C7A';
-      ctx.lineWidth = 2.6;
-      ctx.beginPath();
-      ctx.moveTo(-hr * 0.72, hr * 0.35);
-      ctx.quadraticCurveTo(-hr * 0.15, -hr * 0.65, hr * 0.22, -hr * 0.95);
-      ctx.quadraticCurveTo(hr * 0.45, -hr * 0.25, hr * 0.72, hr * 0.35);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Hat brim
-      ctx.fillStyle = '#9575CD';
-      ctx.beginPath();
-      ctx.ellipse(0, hr * 0.38, hr * 0.98, hr * 0.3, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Golden star on hat
-      ctx.fillStyle = '#FFE05C';
-      this._drawFourPointStar(ctx, 0, -hr * 0.1, hr * 0.34);
-      ctx.restore();
-
-      // 4. Right: Gentle Reset Chime-Bell (Restore calm native voices!)
-      ctx.save();
-      ctx.translate(bell.x, bell.y);
-      const bellSc = 1 + bell.bounce * 0.25;
-      ctx.scale(bellSc, bellSc);
-
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
-      ctx.beginPath();
-      ctx.arc(0, 0, bell.radius * 1.08, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.rotate(bell.swing);
-      const br = bell.radius * 0.72;
-      // Soft leaf/handle on top
-      ctx.fillStyle = '#72D687';
-      ctx.beginPath();
-      ctx.ellipse(br * 0.22, -br * 0.78, br * 0.32, br * 0.16, -0.5, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Bell dome
-      ctx.fillStyle = '#70D6FF';
-      ctx.strokeStyle = '#2B7DA3';
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(-br * 0.75, br * 0.45);
-      ctx.quadraticCurveTo(-br * 0.6, -br * 0.65, 0, -br * 0.72);
-      ctx.quadraticCurveTo(br * 0.6, -br * 0.65, br * 0.75, br * 0.45);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Bell clapper
-      ctx.fillStyle = '#FFE05C';
-      ctx.beginPath();
-      ctx.arc(0, br * 0.56, br * 0.22, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    _drawModifiers(ctx, world) {
-      world.modifiers.forEach((mod) => {
-        const r = mod.radius;
-        ctx.save();
-        ctx.translate(mod.x, mod.y);
-
-        // Soft ground shadow
-        ctx.fillStyle = 'rgba(30, 75, 45, 0.22)';
-        ctx.beginPath();
-        ctx.ellipse(0, r * 0.78, r * 1.05, r * 0.28, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Hover glow ring when carrying a blob near it
-        if (mod.hoverGlow > 0.02 || mod.activeFlash > 0.02) {
-          const glow = Math.max(mod.hoverGlow, mod.activeFlash);
-          ctx.save();
-          ctx.globalAlpha = glow * 0.65;
-          ctx.fillStyle = mod.id === 'big' ? '#FFD166' : mod.id === 'tiny' ? '#9BF6FF' : '#FFADDF';
+        // Calm, tidy corner suds inside the clear stainless sink (only ripples actively when faucet runs!)
+        for (let i = 0; i < 6; i++) {
+          const bx = fx - fw * 0.28 + i * fw * 0.11;
+          const by = fy + fh * 0.12 + Math.sin(i * 2.4) * 5;
+          const br = 6 + (i % 3) * 2.5;
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
           ctx.beginPath();
-          ctx.arc(0, 0, r * (1.28 + glow * 0.2), 0, Math.PI * 2);
+          ctx.arc(bx, by, br, 0, Math.PI * 2);
           ctx.fill();
-          ctx.restore();
         }
-
-        const sc = 1 + mod.bounce * 0.22 + mod.hoverGlow * 0.1;
-        ctx.scale(sc, 2 - sc * 0.98 > 0.7 ? 1 + mod.bounce * 0.18 + mod.hoverGlow * 0.1 : sc);
-
-        if (mod.id === 'big') {
-          this._drawBigTubaStump(ctx, r, world.time);
-        } else if (mod.id === 'wobble') {
-          this._drawJellyTrampoline(ctx, r, world.time, mod.hoverGlow);
-        } else if (mod.id === 'tiny') {
-          this._drawTinyChimeCup(ctx, r, world.time);
-        }
-
         ctx.restore();
+      }
+    }
+
+    _drawKitchenWindow(ctx, world) {
+      const wr = world.windowRect;
+      const open = world.kitchen.windowOpen;
+      const dawn = world.kitchen.dawnProgress;
+      const sun = world.kitchen.sunlight;
+      const wind = world.kitchen.wind;
+      const t = world.time;
+
+      ctx.save();
+      // Soft exterior frame shadow down-right on wall
+      ctx.fillStyle = 'rgba(92, 68, 42, 0.15)';
+      ctx.fillRect(wr.x + 8, wr.y + 8, wr.w, wr.h);
+
+      // Clip inside window opening
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(wr.x, wr.y, wr.w, wr.h);
+      ctx.clip();
+
+      // Outside sky: visibly transitions from quiet cool Dawn -> warm rising Sunrise -> vivid Clear Morning Blue!
+      const skyG = ctx.createLinearGradient(wr.x, wr.y, wr.x, wr.y + wr.h);
+      if (sun > 0.3) {
+        skyG.addColorStop(0, '#58B5EA');
+        skyG.addColorStop(0.65, '#B2E4FA');
+        skyG.addColorStop(1, '#EFF9FF');
+      } else {
+        skyG.addColorStop(0, dawn > 0.5 ? '#7E9FD0' : '#536A99');
+        skyG.addColorStop(0.55, dawn > 0.5 ? '#F5C49E' : '#8FA3C4');
+        skyG.addColorStop(1, dawn > 0.5 ? '#FFE9BA' : '#D5C7C0');
+      }
+      ctx.fillStyle = skyG;
+      ctx.fillRect(wr.x, wr.y, wr.w, wr.h);
+
+      // Rising Morning Sun disc clearly climbing behind the window glass!
+      const sunY = wr.y + wr.h * (0.78 - dawn * 0.54 - sun * 0.08);
+      const sunX = wr.x + wr.w * 0.24;
+      const sunR = wr.w * (0.36 + dawn * 0.28 + sun * 0.25);
+      const sunG = ctx.createRadialGradient(sunX, sunY, 6, sunX, sunY, sunR);
+      sunG.addColorStop(0, `rgba(255, 253, 224, ${0.45 + dawn * 0.45 + sun * 0.1})`);
+      sunG.addColorStop(0.38, `rgba(255, 232, 165, ${0.25 + dawn * 0.35})`);
+      sunG.addColorStop(1, 'rgba(255, 232, 165, 0)');
+      ctx.fillStyle = sunG;
+      ctx.fillRect(wr.x, wr.y, wr.w, wr.h);
+
+      // Real Lush Garden Tree Canopy & Distant Sunlit Green outside (still before open, swaying cleanly in breeze!)
+      const swayBase = wind > 0.02 ? Math.sin(t * (2.2 + wind * 3.5)) * (wind * 13) : 0;
+      ctx.fillStyle = sun > 0.3 ? '#88C978' : '#5B7C64';
+      ctx.beginPath();
+      ctx.moveTo(wr.x, wr.y + wr.h);
+      ctx.quadraticCurveTo(wr.x + wr.w * 0.35, wr.y + wr.h * 0.72, wr.x + wr.w, wr.y + wr.h * 0.84);
+      ctx.lineTo(wr.x + wr.w, wr.y + wr.h);
+      ctx.closePath();
+      ctx.fill();
+
+      // Tree branch peeking from upper right outside
+      ctx.strokeStyle = sun > 0.3 ? '#6E5034' : '#4A3D34';
+      ctx.lineWidth = 7;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(wr.x + wr.w + 6, wr.y + wr.h * 0.52);
+      ctx.quadraticCurveTo(wr.x + wr.w * 0.72 + swayBase * 0.3, wr.y + wr.h * 0.46, wr.x + wr.w * 0.46 + swayBase * 0.6, wr.y + wr.h * 0.35);
+      ctx.stroke();
+
+      const leafColors = sun > 0.3 ? ['#5B9B52', '#74B866', '#488240'] : ['#41664B', '#547A5E', '#35543E'];
+      world.outsideLeaves.forEach((lf, idx) => {
+        const sway = wind > 0.02 ? Math.sin(t * (2.0 + wind * 3.8) + lf.phase) * (wind * 15) : 0;
+        const lx = wr.x + wr.w * (0.25 + lf.ox * 0.85) + sway;
+        const ly = wr.y + wr.h * (0.12 + lf.oy * 0.72);
+        ctx.fillStyle = leafColors[lf.shade];
+        ctx.globalAlpha = idx % 2 === 0 ? 0.92 : 0.78;
+        ctx.beginPath();
+        ctx.ellipse(lx, ly, lf.r * 1.35, lf.r * 0.92, Math.sin(lf.phase) * 0.5, 0, Math.PI * 2);
+        ctx.fill();
       });
-    }
-
-    // Contraption 1: Giant Tuba-Stump (makes sounds HUGE, DEEP, SLOW!)
-    _drawBigTubaStump(ctx, r, time) {
-      const breathe = Math.sin(time * 2.2) * 0.04;
-      ctx.scale(1 + breathe, 1 - breathe);
-
-      // Cozy chunky wood base
-      ctx.fillStyle = '#B57B4C';
-      ctx.strokeStyle = '#6E4526';
-      ctx.lineWidth = 3.2;
-      ctx.beginPath();
-      ctx.moveTo(-r * 0.68, r * 0.72);
-      ctx.quadraticCurveTo(-r * 0.56, r * 0.1, -r * 0.48, -r * 0.15);
-      ctx.lineTo(r * 0.48, -r * 0.15);
-      ctx.quadraticCurveTo(r * 0.56, r * 0.1, r * 0.68, r * 0.72);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Huge flared golden brass tuba bell opening up!
-      const bellGrad = ctx.createLinearGradient(-r, -r * 0.6, r, 0);
-      bellGrad.addColorStop(0, '#FFE066');
-      bellGrad.addColorStop(0.5, '#FFB833');
-      bellGrad.addColorStop(1, '#E08B1B');
-      ctx.fillStyle = bellGrad;
-      ctx.strokeStyle = '#8A520A';
-      ctx.lineWidth = 3.2;
-      ctx.beginPath();
-      ctx.moveTo(-r * 0.46, 0);
-      ctx.quadraticCurveTo(-r * 0.85, -r * 0.35, -r * 1.05, -r * 0.55);
-      ctx.quadraticCurveTo(0, -r * 0.92, r * 1.05, -r * 0.55);
-      ctx.quadraticCurveTo(r * 0.85, -r * 0.35, r * 0.46, 0);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Deep tuba opening ellipse
-      ctx.fillStyle = '#733D0E';
-      ctx.beginPath();
-      ctx.ellipse(0, -r * 0.56, r * 0.88, r * 0.25, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Sleepy cozy eyes on stump
-      ctx.fillStyle = '#4A2B13';
-      ctx.beginPath();
-      ctx.arc(-r * 0.22, r * 0.3, r * 0.08, 0, Math.PI * 2);
-      ctx.arc(r * 0.22, r * 0.3, r * 0.08, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#FF9EB5';
-      ctx.globalAlpha = 0.6;
-      ctx.beginPath();
-      ctx.arc(-r * 0.36, r * 0.38, r * 0.09, 0, Math.PI * 2);
-      ctx.arc(r * 0.36, r * 0.38, r * 0.09, 0, Math.PI * 2);
-      ctx.fill();
       ctx.globalAlpha = 1;
-    }
 
-    // Contraption 2: Wiggly Jelly-Trampoline (makes sounds WOBBLY + ECHO!)
-    _drawJellyTrampoline(ctx, r, time, hover) {
-      const wigg = Math.sin(time * 7.5) * (0.07 + hover * 0.06);
-      ctx.transform(1 + wigg * 0.5, 0, wigg, 1 - wigg * 0.35, 0, 0);
+      // Sliding Right Glass Window Sash (CLOSED at x+0.5w -> slides WIDE OPEN left to x+0.04w!)
+      const sashX = wr.x + wr.w * 0.5 - open * wr.w * 0.46;
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+      ctx.fillRect(sashX, wr.y, wr.w * 0.5, wr.h);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
+      ctx.beginPath();
+      ctx.moveTo(sashX + 12, wr.y);
+      ctx.lineTo(sashX + 46, wr.y);
+      ctx.lineTo(sashX + 14, wr.y + wr.h);
+      ctx.lineTo(sashX - 18, wr.y + wr.h);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#8F623B';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(sashX + 3, wr.y + 3, wr.w * 0.5 - 6, wr.h - 6);
 
-      // Cute bouncy coiled feet
-      ctx.strokeStyle = '#7A4FA3';
+      ctx.restore(); // end window clip
+
+      // Outer natural wood window casing & sill
+      ctx.strokeStyle = '#8A5D36';
+      ctx.lineWidth = 9;
+      ctx.strokeRect(wr.x, wr.y, wr.w, wr.h);
+      ctx.strokeStyle = '#C99B6B';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(wr.x + 3, wr.y + 3, wr.w - 6, wr.h - 6);
+
+      // Deep wooden windowsill
+      ctx.fillStyle = '#B58150';
+      ctx.fillRect(wr.x - 10, wr.y + wr.h - 2, wr.w + 20, 12);
+      ctx.fillStyle = '#E0B584';
+      ctx.fillRect(wr.x - 10, wr.y + wr.h - 2, wr.w + 20, 4);
+      ctx.strokeStyle = '#754B27';
+      ctx.lineWidth = 1.6;
+      ctx.strokeRect(wr.x - 10, wr.y + wr.h - 2, wr.w + 20, 12);
+
+      // Wooden Curtain Rod & Sheer White Lace Curtains:
+      // BEFORE: hanging straight & completely still!
+      // AFTER: billowing gracefully OUT into the sunlit kitchen!
+      ctx.strokeStyle = '#7A502C';
       ctx.lineWidth = 5;
       ctx.lineCap = 'round';
-      [-0.58, 0.58].forEach((side) => {
-        ctx.beginPath();
-        ctx.moveTo(r * side, r * 0.25);
-        ctx.lineTo(r * side * 1.15, r * 0.72);
-        ctx.stroke();
-      });
-
-      // Pudding-jelly dome
-      const jGrad = ctx.createLinearGradient(0, -r * 0.65, 0, r * 0.45);
-      jGrad.addColorStop(0, '#FFB5E8');
-      jGrad.addColorStop(0.55, '#D896FF');
-      jGrad.addColorStop(1, '#9E6BFF');
-      ctx.fillStyle = jGrad;
-      ctx.strokeStyle = '#6839A6';
-      ctx.lineWidth = 3.2;
       ctx.beginPath();
-      ctx.moveTo(-r * 0.96, r * 0.35);
-      ctx.bezierCurveTo(-r * 1.05, -r * 0.55, r * 1.05, -r * 0.55, r * 0.96, r * 0.35);
-      ctx.quadraticCurveTo(0, r * 0.55, -r * 0.96, r * 0.35);
+      ctx.moveTo(wr.x - 16, wr.y - 6);
+      ctx.lineTo(wr.x + wr.w + 16, wr.y - 6);
+      ctx.stroke();
+
+      const billow = open * (26 + wind * 82);
+      ctx.save();
+      ctx.fillStyle = 'rgba(255, 253, 247, 0.80)';
+      ctx.strokeStyle = 'rgba(218, 210, 196, 0.85)';
+      ctx.lineWidth = 1.5;
+
+      // Right sheer curtain (hangs straight down at dawn -> billows gracefully out into room when window opens!)
+      ctx.beginPath();
+      ctx.moveTo(wr.x + wr.w + 6, wr.y - 4);
+      ctx.lineTo(wr.x + wr.w * 0.78, wr.y - 4);
+      const cSteps = 12;
+      for (let i = 1; i <= cSteps; i++) {
+        const f = i / cSteps;
+        const flutter = open > 0.05 ? Math.sin(t * (2.6 + wind * 5.2) - f * 3.4) * (3 + billow * 0.28) * f : 0;
+        const cx = wr.x + wr.w * 0.78 + billow * 0.95 * Math.pow(f, 0.85) + flutter;
+        const cy = wr.y + wr.h * 1.04 * f - billow * 0.14 * f;
+        ctx.lineTo(cx, cy);
+      }
+      for (let i = cSteps; i >= 1; i--) {
+        const f = i / cSteps;
+        const flutter = open > 0.05 ? Math.sin(t * (2.6 + wind * 5.2) - f * 3.4 + 0.5) * (3 + billow * 0.28) * f : 0;
+        const cx = wr.x + wr.w + 6 + billow * 1.15 * Math.pow(f, 0.85) + flutter;
+        const cy = wr.y + wr.h * 1.02 * f - billow * 0.18 * f;
+        ctx.lineTo(cx, cy);
+      }
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      // Glossy top wave highlight
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.52)';
+      // Left sheer curtain
       ctx.beginPath();
-      ctx.ellipse(-r * 0.18, -r * 0.18, r * 0.48, r * 0.16, -0.15, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Wavy swirl symbol + cheerful eyes on jelly belly
-      ctx.strokeStyle = '#FFF5FF';
-      ctx.lineWidth = 3.2;
-      ctx.beginPath();
-      for (let i = -3; i <= 3; i++) {
-        const x = (i / 3) * r * 0.52;
-        const y = r * 0.20 + Math.sin(i * 1.7 + time * 8) * r * 0.08;
-        if (i === -3) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+      ctx.moveTo(wr.x - 6, wr.y - 4);
+      ctx.lineTo(wr.x + wr.w * 0.16, wr.y - 4);
+      for (let i = 1; i <= cSteps; i++) {
+        const f = i / cSteps;
+        const flutter = open > 0.05 ? Math.sin(t * (2.4 + wind * 4.8) - f * 3.0 + 1.1) * (2 + billow * 0.2) * f : 0;
+        const cx = wr.x + wr.w * 0.16 + billow * 0.58 * Math.pow(f, 0.9) + flutter;
+        const cy = wr.y + wr.h * 1.03 * f - billow * 0.07 * f;
+        ctx.lineTo(cx, cy);
       }
+      ctx.lineTo(wr.x - 6 + billow * 0.22, wr.y + wr.h * 1.02);
+      ctx.closePath();
+      ctx.fill();
       ctx.stroke();
+      ctx.restore();
 
-      ctx.fillStyle = '#4B2878';
-      ctx.beginPath();
-      ctx.arc(-r * 0.26, -r * 0.02, r * 0.075, 0, Math.PI * 2);
-      ctx.arc(r * 0.26, -r * 0.02, r * 0.075, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#FFFFFF';
-      ctx.beginPath();
-      ctx.arc(-r * 0.29, -r * 0.05, r * 0.028, 0, Math.PI * 2);
-      ctx.arc(r * 0.23, -r * 0.05, r * 0.028, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.restore();
     }
 
-    // Contraption 3: Fairy Chime-Cup (makes sounds TINY, FAST, SQUEAKY!)
-    _drawTinyChimeCup(ctx, r, time) {
-      const hop = Math.abs(Math.sin(time * 5.2)) * r * 0.08;
-      ctx.translate(0, -hop);
+    // RAZOR-SHARP BEFORE vs AFTER LIGHTING CONTRAST:
+    // BEFORE (sunlight=0): quiet cool shaded early-dawn kitchen!
+    // AFTER (sunlight=1): dawn shade lifts completely + crisp golden morning window-pane sunlight patches flood the room!
+    _drawDawnAndSunlight(ctx, world, w, h) {
+      const wr = world.windowRect;
+      const sun = world.kitchen.sunlight;
 
-      // Cute delicate pedestal
-      ctx.fillStyle = '#FFE484';
-      ctx.strokeStyle = '#A6781E';
-      ctx.lineWidth = 2.8;
-      ctx.beginPath();
-      ctx.ellipse(0, r * 0.62, r * 0.48, r * 0.16, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+      ctx.save();
+      // 1. Calm shaded early-dawn veil over the room (disappears cleanly when window opens!)
+      const shadeAlpha = Math.max(0, (1 - sun) * 0.26);
+      if (shadeAlpha > 0.005) {
+        ctx.fillStyle = `rgba(34, 46, 76, ${shadeAlpha})`;
+        ctx.fillRect(0, 0, w, h);
+      }
 
-      ctx.beginPath();
-      ctx.moveTo(-r * 0.12, r * 0.6);
-      ctx.lineTo(-r * 0.09, r * 0.18);
-      ctx.lineTo(r * 0.09, r * 0.18);
-      ctx.lineTo(r * 0.12, r * 0.6);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
+      // 2. Crisp diagonal golden morning sunbeam & distinct sunlit patches on tiles & counter when window is open!
+      if (sun > 0.02) {
+        // Volumetric diagonal shaft from open window
+        const beamG = ctx.createLinearGradient(wr.x, wr.y, w * 0.92, h * 0.86);
+        beamG.addColorStop(0, `rgba(255, 250, 214, ${sun * 0.34})`);
+        beamG.addColorStop(0.55, `rgba(255, 244, 194, ${sun * 0.16})`);
+        beamG.addColorStop(1, 'rgba(255, 244, 194, 0)');
+        ctx.fillStyle = beamG;
+        ctx.beginPath();
+        ctx.moveTo(wr.x + wr.w * 0.06, wr.y + wr.h * 0.04);
+        ctx.lineTo(wr.x + wr.w, wr.y + wr.h * 0.04);
+        ctx.lineTo(w * 0.98, h * 0.86);
+        ctx.lineTo(w * 0.16, h * 0.86);
+        ctx.closePath();
+        ctx.fill();
 
-      // Petite sparkling crystal teacup-bell
-      const cGrad = ctx.createLinearGradient(-r * 0.55, -r * 0.4, r * 0.55, r * 0.25);
-      cGrad.addColorStop(0, '#E0FBFF');
-      cGrad.addColorStop(0.5, '#7EE8FA');
-      cGrad.addColorStop(1, '#58B8F0');
-      ctx.fillStyle = cGrad;
-      ctx.strokeStyle = '#2A7FA8';
-      ctx.lineWidth = 2.8;
-      ctx.beginPath();
-      ctx.arc(0, -r * 0.12, r * 0.52, 0, Math.PI);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
+        // Sharp sunlit window-pane light rectangle cast onto the tile wall & wooden counter (instantly readable!)
+        ctx.fillStyle = `rgba(255, 252, 226, ${sun * 0.24})`;
+        // Upper pane patch across tiles & clock/shelf area
+        ctx.beginPath();
+        ctx.moveTo(w * 0.38, h * 0.36);
+        ctx.lineTo(w * 0.72, h * 0.36);
+        ctx.lineTo(w * 0.84, h * 0.56);
+        ctx.lineTo(w * 0.46, h * 0.56);
+        ctx.closePath();
+        ctx.fill();
 
-      // Rim ellipse
-      ctx.fillStyle = '#FFFCE8';
-      ctx.beginPath();
-      ctx.ellipse(0, -r * 0.12, r * 0.52, r * 0.16, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+        // Warm golden sunlight pool across the wooden counter right up to the waking tabby cat!
+        ctx.fillStyle = `rgba(255, 248, 205, ${sun * 0.26})`;
+        ctx.beginPath();
+        ctx.moveTo(w * 0.28, h * 0.56);
+        ctx.lineTo(w * 0.96, h * 0.56);
+        ctx.lineTo(w * 1.0, h * 0.765);
+        ctx.lineTo(w * 0.42, h * 0.765);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
 
-      // Cute sparkly tiny eyes on teacup
-      ctx.fillStyle = '#1E5B7A';
-      ctx.beginPath();
-      ctx.arc(-r * 0.18, r * 0.14, r * 0.065, 0, Math.PI * 2);
-      ctx.arc(r * 0.18, r * 0.14, r * 0.065, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#FFFFFF';
-      ctx.beginPath();
-      ctx.arc(-r * 0.20, r * 0.11, r * 0.025, 0, Math.PI * 2);
-      ctx.arc(r * 0.16, r * 0.11, r * 0.025, 0, Math.PI * 2);
-      ctx.fill();
+    // ONE clean, silky translucent morning breeze ribbon gliding left-to-right across the kitchen!
+    _drawBreezeWave(ctx, world, w, h) {
+      const bx = world.kitchen.breezeWaveX;
+      if (bx < 0 || bx > 1.25) return;
+      const headX = bx * w;
+      const alpha = Math.sin(Math.min(1, bx / 1.15) * Math.PI) * 0.65;
+      if (alpha <= 0.01) return;
 
-      // Twinkling mini stars dancing above!
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = '#FFFDF5';
+      ctx.lineCap = 'round';
       for (let i = 0; i < 3; i++) {
-        const a = time * 2.5 + i * 2.1;
-        const sx = Math.cos(a) * r * 0.55;
-        const sy = -r * 0.55 + Math.sin(a * 1.4) * r * 0.16;
-        ctx.fillStyle = i === 1 ? '#FF9AD5' : '#FFF176';
-        this._drawFourPointStar(ctx, sx, sy, r * 0.16);
+        const yBase = h * (0.26 + i * 0.16);
+        const len = w * (0.20 + (i % 2) * 0.06);
+        ctx.lineWidth = i === 1 ? 4.2 : 2.8;
+        ctx.beginPath();
+        ctx.moveTo(headX - len, yBase + Math.sin(bx * 8 + i) * 14);
+        ctx.bezierCurveTo(
+          headX - len * 0.65,
+          yBase - 24 + Math.cos(bx * 7 + i) * 10,
+          headX - len * 0.25,
+          yBase + 22,
+          headX,
+          yBase - 6
+        );
+        ctx.stroke();
       }
+      ctx.restore();
     }
 
-    _drawResidents(ctx, world) {
-      // Draw residents sorted by Y so foreground overlaps naturally
-      const sorted = [...world.residents].sort((a, b) => a.y - b.y);
-      sorted.forEach((res) => this._drawResident(ctx, world, res));
-    }
-
-    _drawResident(ctx, world, res) {
-      const r = res.radius;
+    _drawWallFixtures(ctx, world) {
       const t = world.time;
-      const isSinging = res.singTimer > 0;
-      const singProg = isSinging ? Math.sin((res.singTimer / res.singDuration) * Math.PI) : 0;
 
+      // 1. Real Wooden Analog Kitchen Clock (Center Top — tap to play/pause Kitchen Ensemble!)
+      const clk = world.clock;
       ctx.save();
-      ctx.translate(res.x, res.y);
+      ctx.translate(clk.x, clk.y);
+      const cScale = 1 + clk.bounce * 0.12;
+      ctx.scale(cScale, cScale);
 
-      // Soft ground shadow (skip for sky cloud)
-      if (res.id !== 'cloud') {
-        const shadowScale = Math.max(0.6, 1 - res.jumpY / (r * 2.5)) * res.sizeVisual;
-        ctx.fillStyle = res.id === 'whale' ? 'rgba(20, 110, 130, 0.22)' : 'rgba(35, 85, 50, 0.18)';
-        ctx.beginPath();
-        ctx.ellipse(0, r * 0.85, r * 0.82 * shadowScale, r * 0.22 * shadowScale, 0, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Hover or parade glow halo behind resident
-      const glow = Math.max(res.hoverGlow, res.paradeGlow, singProg * 0.6);
-      if (glow > 0.02) {
-        const mainVoice = VOICES[res.recipe.voices[0]] || VOICES.meow;
-        ctx.save();
-        ctx.globalAlpha = glow * 0.45;
-        ctx.fillStyle = mainVoice.light;
-        ctx.beginPath();
-        ctx.arc(0, -res.jumpY, r * res.sizeVisual * (1.28 + glow * 0.18), 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
-
-      // Apply jump, idle float, scale, squash-stretch, tilt, and wobble!
-      const idleBob = Math.sin(t * (res.recipe.size === 'tiny' ? 5.2 : 2.3) + res.phase) * (res.id === 'cloud' ? 7 : 3);
-      ctx.translate(0, -res.jumpY + idleBob);
-
-      const sx = res.sizeVisual * (1 - res.squash * 0.24);
-      const sy = res.sizeVisual * (1 + res.squash * 0.24);
-      ctx.scale(sx, sy);
-
-      const tiltWobble = res.tilt + (res.wobbleVisual > 0.05 ? Math.sin(t * 11 + res.phase) * 0.12 * res.wobbleVisual : 0);
-      ctx.rotate(tiltWobble);
-
-      // Real-time jelly shear when wobble mutation is active!
-      if (res.wobbleVisual > 0.05) {
-        const sh = Math.sin(t * 13 + res.phase) * 0.16 * res.wobbleVisual;
-        ctx.transform(1, 0, sh, 1, 0, 0);
-      }
-
-      // Draw fusion aura ring if wearing 2 combined voices!
-      if (res.recipe.voices.length > 1) {
-        const vA = VOICES[res.recipe.voices[0]];
-        const vB = VOICES[res.recipe.voices[1]];
-        ctx.save();
-        ctx.rotate(t * 1.4);
-        ctx.lineWidth = 4;
-        ctx.strokeStyle = vA.color;
-        ctx.beginPath();
-        ctx.arc(0, 0, r * 1.15, 0, Math.PI);
-        ctx.stroke();
-        ctx.strokeStyle = vB.color;
-        ctx.beginPath();
-        ctx.arc(0, 0, r * 1.15, Math.PI, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      // Draw Harp petal collar BEHIND the resident if mutated with harp!
-      const hasHarpMut = res.id !== 'flower' && res.recipe.voices.includes('harp');
-      if (hasHarpMut) {
-        this._drawHarpMutationBack(ctx, r, t);
-      }
-
-      // Draw resident base body!
-      const mouthAmt = Math.max(res.mouthOpen, singProg);
-      const blinking = res.blinking > 0;
-      switch (res.id) {
-        case 'cloud':
-          this._drawCloudBody(ctx, r, t, mouthAmt, blinking, res);
-          break;
-        case 'cat':
-          this._drawCatBody(ctx, r, t, mouthAmt, blinking, res);
-          break;
-        case 'kettle':
-          this._drawKettleBody(ctx, r, t, mouthAmt, blinking, res);
-          break;
-        case 'mushroom':
-          this._drawMushroomBody(ctx, r, t, mouthAmt, blinking, res);
-          break;
-        case 'flower':
-          this._drawFlowerBody(ctx, r, t, mouthAmt, blinking, res);
-          break;
-        case 'whale':
-          this._drawWhaleBody(ctx, r, t, mouthAmt, blinking, res);
-          break;
-      }
-
-      // Draw stackable visual mutations ON TOP of the resident!
-      this._drawMutationsOverlay(ctx, res, r, t);
-
-      ctx.restore();
-    }
-
-    _drawCloudBody(ctx, r, t, mouth, blinking, res) {
-      const tint = res.recipe.voices.includes('meow')
-        ? '#FFE8F2'
-        : res.recipe.voices.includes('whistle')
-        ? '#FFE8E0'
-        : '#FFFFFF';
-
-      // Little hanging musical rain charms underneath
-      ctx.fillStyle = '#7EE0FF';
-      [-0.42, 0, 0.42].forEach((ox, i) => {
-        const dy = Math.sin(t * 3.2 + i) * 3;
-        ctx.beginPath();
-        ctx.arc(ox * r, r * 0.72 + dy, r * 0.08, 0, Math.PI * 2);
-        ctx.fill();
-      });
-
-      // Fluffy cloud puffs — clean seamless silhouette (outer stroke first, then crisp fill!)
-      const puffs = [
-        [-r * 0.56, r * 0.08, r * 0.44],
-        [-r * 0.16, -r * 0.24, r * 0.50],
-        [r * 0.34, -r * 0.14, r * 0.45],
-        [r * 0.56, r * 0.14, r * 0.38],
-        [0, r * 0.14, r * 0.52],
-      ];
-      ctx.fillStyle = '#6A9AB8';
-      puffs.forEach(([px, py, pr]) => {
-        ctx.beginPath();
-        ctx.arc(px, py, pr + 3.2, 0, Math.PI * 2);
-        ctx.fill();
-      });
-      ctx.fillStyle = tint;
-      puffs.forEach(([px, py, pr]) => {
-        ctx.beginPath();
-        ctx.arc(px, py, pr, 0, Math.PI * 2);
-        ctx.fill();
-      });
-
-      // Inner puff highlight
-      ctx.fillStyle = 'rgba(255,255,255,0.65)';
+      // Cast wall shadow down-right
+      ctx.fillStyle = 'rgba(72, 50, 28, 0.2)';
       ctx.beginPath();
-      ctx.arc(-r * 0.16, -r * 0.26, r * 0.24, 0, Math.PI * 2);
+      ctx.arc(5, 6, clk.radius * 1.04, 0, Math.PI * 2);
       ctx.fill();
 
-      this._drawSimpleFace(ctx, 0, r * 0.08, r * 0.62, mouth, blinking, res.lookX, res.lookY, res.recipe.size === 'tiny', res.wobbleVisual > 0.2);
-    }
-
-    _drawCatBody(ctx, r, t, mouth, blinking, res) {
-      // Swishing cat tail behind
+      // Swinging brass pendulum beneath clock when ensemble is playing
       ctx.save();
-      ctx.strokeStyle = '#FF9C6E';
-      ctx.lineWidth = r * 0.19;
-      ctx.lineCap = 'round';
-      const swish = Math.sin(t * 3.8 + res.phase) * 0.25;
+      ctx.rotate(clk.pendulumAngle);
+      ctx.strokeStyle = '#A8823A';
+      ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.moveTo(r * 0.55, r * 0.3);
-      ctx.quadraticCurveTo(r * 1.05, r * (0.05 + swish), r * 0.88, -r * (0.45 - swish));
+      ctx.moveTo(0, clk.radius * 0.78);
+      ctx.lineTo(0, clk.radius * 1.48);
       ctx.stroke();
-      ctx.strokeStyle = '#9C4D2B';
-      ctx.lineWidth = 2.8;
+      ctx.fillStyle = '#E0B85A';
+      ctx.strokeStyle = '#8A6320';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(0, clk.radius * 1.5, clk.radius * 0.22, 0, Math.PI * 2);
+      ctx.fill();
       ctx.stroke();
       ctx.restore();
 
-      // Teacup handle
-      ctx.strokeStyle = '#3D9E8E';
-      ctx.lineWidth = r * 0.15;
+      // Warm oak clock bezel
+      const bezelG = ctx.createLinearGradient(-clk.radius, -clk.radius, clk.radius, clk.radius);
+      bezelG.addColorStop(0, '#D49E6A');
+      bezelG.addColorStop(1, '#85562E');
+      ctx.fillStyle = bezelG;
       ctx.beginPath();
-      ctx.arc(r * 0.72, r * 0.35, r * 0.26, -Math.PI * 0.45, Math.PI * 0.48);
-      ctx.stroke();
+      ctx.arc(0, 0, clk.radius, 0, Math.PI * 2);
+      ctx.fill();
 
-      // Cat head peeking out of teacup
-      ctx.fillStyle = '#FFC996';
-      ctx.strokeStyle = '#8F4C2E';
+      // Cream enamel clock dial
+      ctx.fillStyle = world.ensemblePlaying ? '#FFFBF0' : '#FAF5E8';
+      ctx.beginPath();
+      ctx.arc(0, 0, clk.radius * 0.84, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 12 clean minimalist hour ticks (zero numbers/text!)
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        const inner = i % 3 === 0 ? clk.radius * 0.6 : clk.radius * 0.68;
+        const outer = clk.radius * 0.77;
+        ctx.strokeStyle = i % 3 === 0 ? '#5C432C' : '#A69076';
+        ctx.lineWidth = i % 3 === 0 ? 2.6 : 1.5;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * inner, Math.sin(a) * inner);
+        ctx.lineTo(Math.cos(a) * outer, Math.sin(a) * outer);
+        ctx.stroke();
+      }
+
+      // Clock hands
+      ctx.strokeStyle = '#3D2B1F';
+      ctx.lineCap = 'round';
       ctx.lineWidth = 3.2;
-
-      // Cat ears
-      [-1, 1].forEach((side) => {
-        ctx.beginPath();
-        ctx.moveTo(side * r * 0.55, -r * 0.28);
-        ctx.lineTo(side * r * 0.62, -r * 0.82);
-        ctx.lineTo(side * r * 0.12, -r * 0.52);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = '#FFA3C4';
-        ctx.beginPath();
-        ctx.moveTo(side * r * 0.48, -r * 0.36);
-        ctx.lineTo(side * r * 0.53, -r * 0.68);
-        ctx.lineTo(side * r * 0.22, -r * 0.48);
-        ctx.closePath();
-        ctx.fill();
-        ctx.fillStyle = '#FFC996';
-      });
-
-      // Round plump cat face
       ctx.beginPath();
-      ctx.ellipse(0, -r * 0.12, r * 0.68, r * 0.56, 0, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(-Math.PI * 0.72) * clk.radius * 0.42, Math.sin(-Math.PI * 0.72) * clk.radius * 0.42);
       ctx.stroke();
 
-      // Forehead tabby stripes
-      ctx.strokeStyle = '#E08A55';
-      ctx.lineWidth = 3.5;
-      ctx.lineCap = 'round';
-      [-0.14, 0, 0.14].forEach((ox) => {
-        ctx.beginPath();
-        ctx.moveTo(ox * r, -r * 0.64);
-        ctx.lineTo(ox * r, -r * 0.46);
-        ctx.stroke();
-      });
-
-      // Whiskers
-      ctx.strokeStyle = '#8F4C2E';
-      ctx.lineWidth = 2.2;
-      [-1, 1].forEach((side) => {
-        ctx.beginPath();
-        ctx.moveTo(side * r * 0.44, -r * 0.08);
-        ctx.lineTo(side * r * 0.85, -r * 0.15);
-        ctx.moveTo(side * r * 0.44, r * 0.02);
-        ctx.lineTo(side * r * 0.84, r * 0.08);
-        ctx.stroke();
-      });
-
-      // Mint teacup sitting around cat's belly (with cleanly clipped cream stripe!)
-      ctx.save();
+      ctx.lineWidth = 2.4;
+      const minA = -Math.PI * 0.5 + (world.ensemblePlaying ? t * 1.1 : t * 0.08);
       ctx.beginPath();
-      ctx.moveTo(-r * 0.74, r * 0.14);
-      ctx.quadraticCurveTo(-r * 0.68, r * 0.82, 0, r * 0.82);
-      ctx.quadraticCurveTo(r * 0.68, r * 0.82, r * 0.74, r * 0.14);
-      ctx.closePath();
-      ctx.fillStyle = '#8CE6D4';
-      ctx.fill();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(minA) * clk.radius * 0.6, Math.sin(minA) * clk.radius * 0.6);
+      ctx.stroke();
 
+      // Brass center pin
+      ctx.fillStyle = world.ensemblePlaying ? '#D64C3B' : '#C99640';
+      ctx.beginPath();
+      ctx.arc(0, 0, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // 2. Small Brass Hanging Kitchen Bell (right of clock — tap to playfully shuffle sounds!)
+      const bell = world.mixBell;
+      ctx.save();
+      ctx.translate(bell.x, bell.y);
+      ctx.scale(1 + bell.bounce * 0.14, 1 + bell.bounce * 0.14);
+      // Wall wooden peg
+      ctx.fillStyle = '#8F5F35';
+      ctx.beginPath();
+      ctx.arc(0, -bell.radius * 0.72, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.rotate(bell.swing);
+      // Cast shadow
+      ctx.fillStyle = 'rgba(70, 50, 28, 0.16)';
+      ctx.beginPath();
+      ctx.arc(4, 5, bell.radius * 0.75, 0, Math.PI * 2);
+      ctx.fill();
+      // Polished brass hand-bell dome
+      const bGrad = ctx.createLinearGradient(-bell.radius * 0.7, -bell.radius * 0.5, bell.radius * 0.7, bell.radius * 0.6);
+      bGrad.addColorStop(0, '#FFF1B5');
+      bGrad.addColorStop(0.45, '#DFAC4C');
+      bGrad.addColorStop(1, '#9E6E1E');
+      ctx.fillStyle = bGrad;
+      ctx.strokeStyle = '#7A5114';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-bell.radius * 0.72, bell.radius * 0.52);
+      ctx.quadraticCurveTo(-bell.radius * 0.55, -bell.radius * 0.45, 0, -bell.radius * 0.55);
+      ctx.quadraticCurveTo(bell.radius * 0.55, -bell.radius * 0.45, bell.radius * 0.72, bell.radius * 0.52);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#B8842E';
+      ctx.beginPath();
+      ctx.arc(0, bell.radius * 0.58, bell.radius * 0.18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // 3. Folded Blue-Checkered Kitchen Towel on wooden hook (top-right — calm reset!)
+      const cloth = world.resetCloth;
+      ctx.save();
+      ctx.translate(cloth.x, cloth.y);
+      ctx.scale(1 + cloth.bounce * 0.12, 1 + cloth.bounce * 0.12);
+      // Wooden wall peg
+      ctx.fillStyle = '#8F5F35';
+      ctx.beginPath();
+      ctx.arc(0, -cloth.radius * 0.78, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.rotate(cloth.sway + Math.sin(t * 1.8) * 0.02 * (1 + world.kitchen.wind * 2.5));
+      const cw = cloth.radius * 1.35;
+      const ch = cloth.radius * 1.65;
+      // Soft shadow
+      ctx.fillStyle = 'rgba(72, 52, 32, 0.18)';
+      this._roundRect(ctx, -cw * 0.5 + 4, -ch * 0.4 + 5, cw, ch, 6);
+      ctx.fill();
+      // Linen towel body
+      ctx.fillStyle = '#F7F5EE';
+      ctx.strokeStyle = '#8FA6BA';
+      ctx.lineWidth = 1.8;
+      this._roundRect(ctx, -cw * 0.5, -ch * 0.4, cw, ch, 6);
+      ctx.fill();
+      // Crisp blue gingham stripes
       ctx.save();
       ctx.clip();
-      ctx.fillStyle = '#FFF5D6';
-      ctx.fillRect(-r * 0.8, r * 0.38, r * 1.6, r * 0.16);
+      ctx.fillStyle = 'rgba(90, 146, 194, 0.32)';
+      for (let i = -2; i <= 2; i++) {
+        ctx.fillRect(i * cw * 0.24 - 3, -ch * 0.4, 6, ch);
+        ctx.fillRect(-cw * 0.5, -ch * 0.4 + (i + 2) * ch * 0.22, cw, 6);
+      }
       ctx.restore();
-
-      ctx.strokeStyle = '#338A7B';
-      ctx.lineWidth = 3.2;
       ctx.stroke();
       ctx.restore();
-
-      // Cute paws resting on teacup rim
-      ctx.fillStyle = '#FFC996';
-      ctx.strokeStyle = '#8F4C2E';
-      ctx.lineWidth = 2.6;
-      [-0.32, 0.32].forEach((ox) => {
-        ctx.beginPath();
-        ctx.ellipse(ox * r, r * 0.16, r * 0.16, r * 0.12, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      });
-
-      this._drawSimpleFace(ctx, 0, -r * 0.1, r * 0.56, mouth, blinking, res.lookX, res.lookY, res.recipe.size === 'tiny', res.wobbleVisual > 0.2);
     }
 
-    _drawKettleBody(ctx, r, t, mouth, blinking, res) {
-      const legKick = Math.sin(t * 4.5 + res.phase) * (mouth > 0.2 ? 0.24 : 0.06);
+    _drawKitchenObjects(ctx, world) {
+      const sorted = [...world.objects].sort((a, b) => a.y - b.y);
+      sorted.forEach((obj) => this._drawKitchenObject(ctx, world, obj));
+    }
 
-      // Cute stubby dancing legs
-      ctx.strokeStyle = '#7A2E22';
+    _drawKitchenObject(ctx, world, obj) {
+      const r = obj.radius;
+      const t = world.time;
+      const isActive = obj.activeTimer > 0;
+      const vibX = obj.vibrate > 0.01 ? Math.sin(t * 52 + obj.phase) * obj.vibrate * 3.5 : 0;
+
+      ctx.save();
+      ctx.translate(obj.x + vibX, obj.y);
+
+      // Subtle warm highlight aura ONLY when carrying a Sound-Bubble near it or playing in ensemble
+      const glow = Math.max(obj.hoverGlow, obj.ensembleGlow * 0.7);
+      if (glow > 0.02) {
+        const vCol = (VOICES[obj.recipe.voices[0]] || VOICES.chime).light;
+        ctx.save();
+        ctx.globalAlpha = glow * 0.55;
+        const g = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r * 1.38);
+        g.addColorStop(0, vCol);
+        g.addColorStop(1, 'rgba(255,255,255,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 1.38, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      switch (obj.id) {
+        case 'chime':
+          this._drawGlassWindChime(ctx, obj, r, t, world);
+          break;
+        case 'kettle':
+          this._drawEnamelKettle(ctx, obj, r, t, world);
+          break;
+        case 'pot':
+          this._drawStockpotAndLadle(ctx, obj, r, t);
+          break;
+        case 'glass':
+          this._drawWaterGlasses(ctx, obj, r, t);
+          break;
+        case 'faucet':
+          this._drawFaucet(ctx, obj, r, t, world);
+          break;
+        case 'meow':
+          this._drawTabbyCat(ctx, obj, r, t, isActive, world);
+          break;
+      }
+
+      // If this real kitchen object currently holds a SWAPPED, MODIFIED, or MERGED sound,
+      // show a delicate floating iridescent Sound-Badge gently near its upper-right so a 5yo sees it clearly!
+      const isAltered =
+        obj.recipe.voices.length > 1 ||
+        obj.recipe.voices[0] !== obj.nativeVoice ||
+        obj.recipe.size !== 'normal' ||
+        obj.recipe.wobble;
+      if (isAltered) {
+        this._drawAcousticTag(ctx, obj.recipe, r * 0.74, -r * 0.68, Math.max(17, r * 0.30), t);
+      }
+
+      ctx.restore();
+    }
+
+    // 1. Real Glass Wind Chime (ガラスの風鈴) hanging by the window
+    _drawGlassWindChime(ctx, obj, r, t, world) {
+      const wind = world.kitchen.wind;
+      // Top cord anchored to window rail
+      ctx.strokeStyle = '#B84A39';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 1.65);
+      ctx.lineTo(0, -r * 0.65);
+      ctx.stroke();
+
+      ctx.save();
+      ctx.translate(0, -r * 0.65);
+      ctx.rotate(obj.angle);
+
+      // Clear hand-blown glass dome
+      const domeG = ctx.createRadialGradient(-r * 0.22, r * 0.22, r * 0.08, 0, r * 0.35, r * 0.78);
+      domeG.addColorStop(0, 'rgba(255, 255, 255, 0.85)');
+      domeG.addColorStop(0.45, 'rgba(170, 224, 248, 0.48)');
+      domeG.addColorStop(0.85, 'rgba(85, 168, 214, 0.52)');
+      domeG.addColorStop(1, 'rgba(255, 255, 255, 0.78)');
+      ctx.fillStyle = domeG;
+      ctx.strokeStyle = 'rgba(72, 136, 178, 0.8)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, r * 0.45, r * 0.56, Math.PI, 0);
+      ctx.quadraticCurveTo(r * 0.58, r * 0.78, r * 0.48, r * 0.86);
+      ctx.quadraticCurveTo(0, r * 0.96, -r * 0.48, r * 0.86);
+      ctx.quadraticCurveTo(-r * 0.58, r * 0.78, -r * 0.56, r * 0.45);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Delicate painted blue wave stripe on glass
+      ctx.strokeStyle = 'rgba(54, 132, 186, 0.55)';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      for (let i = -3; i <= 3; i++) {
+        const wx = (i / 3) * r * 0.42;
+        const wy = r * 0.66 + Math.sin(i * 1.9) * r * 0.05;
+        if (i === -3) ctx.moveTo(wx, wy);
+        else ctx.lineTo(wx, wy);
+      }
+      ctx.stroke();
+
+      // Crisp upper-left window specular reflection on glass
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
+      ctx.beginPath();
+      ctx.ellipse(-r * 0.24, r * 0.34, r * 0.14, r * 0.24, 0.42, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Internal glass clapper bead & hanging cord
+      const stripAngle = obj.angle * 0.65 + Math.sin(t * (3.5 + wind * 5)) * (0.08 + wind * 0.32);
+      ctx.save();
+      ctx.translate(0, r * 0.55);
+      ctx.rotate(stripAngle);
+      ctx.strokeStyle = '#B84A39';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 0.25);
+      ctx.lineTo(0, r * 0.65);
+      ctx.stroke();
+      ctx.fillStyle = '#D9F2FF';
+      ctx.strokeStyle = '#5395BD';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(0, r * 0.32, r * 0.11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Blank patterned traditional Japanese paper strip (短冊 — zero text!)
+      const sw = r * 0.34;
+      const sh = r * 0.88;
+      ctx.fillStyle = '#F7F0DE';
+      ctx.strokeStyle = '#C9986E';
+      ctx.lineWidth = 1.4;
+      ctx.fillRect(-sw * 0.5, r * 0.62, sw, sh);
+      ctx.fillStyle = '#E06458';
+      ctx.fillRect(-sw * 0.5, r * 0.62, sw, sh * 0.22);
+      ctx.strokeRect(-sw * 0.5, r * 0.62, sw, sh);
+      ctx.restore();
+
+      ctx.restore();
+    }
+
+    // 2. Real Red Enamel Kettle (ホーローの赤いヤカン) on Gas Stove
+    _drawEnamelKettle(ctx, obj, r, t, world) {
+      // Soft contact shadow onto stove grate
+      ctx.fillStyle = 'rgba(20, 22, 26, 0.34)';
+      ctx.beginPath();
+      ctx.ellipse(6, r * 0.64, r * 0.86, r * 0.22, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Matte black arched handle
+      ctx.strokeStyle = '#2A2C30';
       ctx.lineWidth = r * 0.13;
       ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(0, -r * 0.12, r * 0.72, Math.PI * 1.12, Math.PI * 1.88);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(-2, -r * 0.14, r * 0.72, Math.PI * 1.22, Math.PI * 1.52);
+      ctx.stroke();
+
+      // Curved enameled spout on right
+      const spG = ctx.createLinearGradient(r * 0.4, -r * 0.4, r * 1.0, r * 0.2);
+      spG.addColorStop(0, '#E85D4A');
+      spG.addColorStop(1, '#9E2A1E');
+      ctx.fillStyle = spG;
+      ctx.strokeStyle = '#6B1C14';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(r * 0.52, r * 0.28);
+      ctx.quadraticCurveTo(r * 0.96, r * 0.12, r * 1.02, -r * 0.34);
+      ctx.lineTo(r * 0.82, -r * 0.40);
+      ctx.quadraticCurveTo(r * 0.74, -r * 0.04, r * 0.48, -r * 0.04);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Polished chrome whistle cap on spout tip
+      ctx.fillStyle = '#DCE2E8';
+      ctx.strokeStyle = '#6A737C';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(r * 0.93, -r * 0.39, r * 0.14, r * 0.08, 0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Plump glossy red enamel kettle body (upper-left sun highlight, lower-right shadow)
+      const kGrad = ctx.createRadialGradient(-r * 0.32, -r * 0.15, r * 0.08, 0, r * 0.12, r * 0.96);
+      kGrad.addColorStop(0, '#F57A66');
+      kGrad.addColorStop(0.35, '#D94332');
+      kGrad.addColorStop(0.82, '#A3251A');
+      kGrad.addColorStop(1, '#751810');
+      ctx.fillStyle = kGrad;
+      ctx.strokeStyle = '#5E160F';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.76, r * 0.52);
+      ctx.bezierCurveTo(-r * 0.84, -r * 0.28, -r * 0.46, -r * 0.42, 0, -r * 0.42);
+      ctx.bezierCurveTo(r * 0.46, -r * 0.42, r * 0.84, -r * 0.28, r * 0.76, r * 0.52);
+      ctx.quadraticCurveTo(0, r * 0.68, -r * 0.76, r * 0.52);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Stainless bottom rim
+      ctx.fillStyle = '#CFD6DC';
+      ctx.beginPath();
+      ctx.ellipse(0, r * 0.53, r * 0.73, r * 0.12, 0, 0, Math.PI);
+      ctx.fill();
+
+      // Crisp curved upper-left sunlit specular window reflection on enamel!
+      ctx.fillStyle = 'rgba(255, 250, 240, 0.48)';
+      ctx.beginPath();
+      ctx.ellipse(-r * 0.36, -r * 0.04, r * 0.14, r * 0.28, 0.32, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Kettle lid (lifts cleanly ONLY when triggered!)
+      const liftY = obj.lidLift;
+      ctx.save();
+      ctx.translate(0, -liftY);
+      ctx.rotate(obj.lidLift * 0.015);
+      ctx.fillStyle = '#B82E20';
+      ctx.strokeStyle = '#5E160F';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(0, -r * 0.41, r * 0.44, r * 0.11, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Wooden lid knob
+      ctx.fillStyle = '#4A3122';
+      ctx.beginPath();
+      ctx.arc(0, -r * 0.53, r * 0.12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.28)';
+      ctx.beginPath();
+      ctx.arc(-r * 0.04, -r * 0.57, r * 0.04, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 3. Real Stainless Stockpot & Wooden Ladle (ステンレス両手鍋とおたま)
+    _drawStockpotAndLadle(ctx, obj, r, t) {
+      // Directional shadow cast down-right on wooden counter
+      ctx.fillStyle = 'rgba(65, 42, 20, 0.25)';
+      ctx.beginPath();
+      ctx.ellipse(10, r * 0.62, r * 0.94, r * 0.24, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Side steel handles
+      ctx.strokeStyle = '#737D87';
+      ctx.lineWidth = 5.5;
       [-1, 1].forEach((side) => {
         ctx.beginPath();
-        ctx.moveTo(side * r * 0.28, r * 0.52);
-        ctx.lineTo(side * r * (0.34 + legKick * side), r * 0.84);
+        ctx.arc(side * r * 0.78, -r * 0.04, r * 0.19, side === 1 ? -Math.PI * 0.45 : Math.PI * 0.55, side === 1 ? Math.PI * 0.45 : Math.PI * 1.45);
         ctx.stroke();
       });
 
-      // Arched top handle
-      ctx.strokeStyle = '#5C3A2E';
-      ctx.lineWidth = r * 0.14;
+      // Brushed stainless steel cylinder body (vertical metallic gradient)
+      const potG = ctx.createLinearGradient(-r * 0.8, 0, r * 0.8, 0);
+      potG.addColorStop(0, '#9DA8B2');
+      potG.addColorStop(0.22, '#F0F5F9');
+      potG.addColorStop(0.45, '#BCC6CF');
+      potG.addColorStop(0.76, '#7E8994');
+      potG.addColorStop(1, '#AAB5BF');
+      ctx.fillStyle = potG;
+      ctx.strokeStyle = '#57616B';
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.arc(0, -r * 0.22, r * 0.66, Math.PI * 1.12, Math.PI * 1.88);
-      ctx.stroke();
-
-      // Curved brass spout on the right
-      ctx.fillStyle = '#FF9070';
-      ctx.strokeStyle = '#8A3022';
-      ctx.lineWidth = 3.2;
-      ctx.beginPath();
-      ctx.moveTo(r * 0.52, r * 0.12);
-      ctx.quadraticCurveTo(r * 0.96, 0, r * 0.98, -r * 0.44);
-      ctx.lineTo(r * 0.78, -r * 0.48);
-      ctx.quadraticCurveTo(r * 0.72, -r * 0.12, r * 0.46, -r * 0.16);
+      ctx.moveTo(-r * 0.76, -r * 0.28);
+      ctx.lineTo(-r * 0.72, r * 0.52);
+      ctx.quadraticCurveTo(0, r * 0.68, r * 0.72, r * 0.52);
+      ctx.lineTo(r * 0.76, -r * 0.28);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      // Plump enameled kettle body
-      const kGrad = ctx.createRadialGradient(-r * 0.22, -r * 0.1, r * 0.1, 0, r * 0.1, r * 0.9);
-      kGrad.addColorStop(0, '#FFA088');
-      kGrad.addColorStop(1, '#F25C44');
-      ctx.fillStyle = kGrad;
+      // Top rim highlight
+      ctx.fillStyle = '#E6ECF2';
       ctx.beginPath();
-      ctx.moveTo(-r * 0.68, r * 0.46);
-      ctx.quadraticCurveTo(-r * 0.76, -r * 0.4, 0, -r * 0.46);
-      ctx.quadraticCurveTo(r * 0.76, -r * 0.4, r * 0.68, r * 0.46);
-      ctx.quadraticCurveTo(0, r * 0.68, -r * 0.68, r * 0.46);
-      ctx.closePath();
+      ctx.ellipse(0, -r * 0.28, r * 0.76, r * 0.14, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      // Glossy reflection
-      ctx.fillStyle = 'rgba(255,255,255,0.34)';
-      ctx.beginPath();
-      ctx.ellipse(-r * 0.32, -r * 0.12, r * 0.14, r * 0.26, 0.28, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Lid that hops up when singing!
-      const lidLift = mouth * r * 0.22;
+      // Lid that physically tilts & bounces when struck by the wooden ladle!
       ctx.save();
-      ctx.translate(0, -lidLift);
-      ctx.rotate(mouth * -0.18);
-      ctx.fillStyle = '#FFE066';
-      ctx.strokeStyle = '#8A520A';
-      ctx.lineWidth = 2.8;
+      ctx.translate(0, -r * 0.28 - obj.lidLift);
+      ctx.rotate(obj.angle * 0.5);
+      const lidG = ctx.createLinearGradient(-r * 0.76, 0, r * 0.76, 0);
+      lidG.addColorStop(0, '#B0BAC4');
+      lidG.addColorStop(0.3, '#F4F8FC');
+      lidG.addColorStop(0.75, '#8A95A0');
+      lidG.addColorStop(1, '#BDC7D0');
+      ctx.fillStyle = lidG;
+      ctx.strokeStyle = '#57616B';
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.ellipse(0, -r * 0.44, r * 0.42, r * 0.13, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, r * 0.78, r * 0.16, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
+      // Arched metal lid handle
+      ctx.strokeStyle = '#5E6872';
+      ctx.lineWidth = 4.5;
       ctx.beginPath();
-      ctx.arc(0, -r * 0.6, r * 0.13, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.arc(0, -r * 0.04, r * 0.22, Math.PI * 1.1, Math.PI * 1.9);
       ctx.stroke();
       ctx.restore();
 
-      this._drawSimpleFace(ctx, -r * 0.02, r * 0.1, r * 0.58, mouth, blinking, res.lookX, res.lookY, res.recipe.size === 'tiny', res.wobbleVisual > 0.2);
-    }
-
-    _drawMushroomBody(ctx, r, t, mouth, blinking, res) {
-      // Plump cream stalk
-      ctx.fillStyle = '#FFF3D9';
-      ctx.strokeStyle = '#8A6648';
-      ctx.lineWidth = 3.2;
-      ctx.beginPath();
-      ctx.moveTo(-r * 0.44, r * 0.05);
-      ctx.quadraticCurveTo(-r * 0.56, r * 0.76, 0, r * 0.78);
-      ctx.quadraticCurveTo(r * 0.56, r * 0.76, r * 0.44, r * 0.05);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Wide bouncy polka-dot dome cap
-      const mGrad = ctx.createRadialGradient(-r * 0.2, -r * 0.45, r * 0.1, 0, -r * 0.2, r * 0.95);
-      mGrad.addColorStop(0, '#C49BFF');
-      mGrad.addColorStop(1, '#8D52EB');
-      ctx.fillStyle = mGrad;
-      ctx.strokeStyle = '#502696';
-      ctx.lineWidth = 3.2;
-      ctx.beginPath();
-      ctx.moveTo(-r * 0.92, r * 0.06);
-      ctx.bezierCurveTo(-r * 0.98, -r * 0.92, r * 0.98, -r * 0.92, r * 0.92, r * 0.06);
-      ctx.quadraticCurveTo(0, r * 0.24, -r * 0.92, r * 0.06);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Pastel polka dots
-      ctx.fillStyle = '#FFF4CC';
-      const dots = [
-        [-0.48, -0.22, 0.16],
-        [0.02, -0.48, 0.19],
-        [0.48, -0.20, 0.15],
-        [-0.18, -0.10, 0.11],
-        [0.32, -0.44, 0.11],
-      ];
-      dots.forEach(([dx, dy, dr]) => {
-        ctx.beginPath();
-        ctx.arc(dx * r, dy * r, dr * r, 0, Math.PI * 2);
-        ctx.fill();
-      });
-
-      this._drawSimpleFace(ctx, 0, r * 0.38, r * 0.5, mouth, blinking, res.lookX, res.lookY, res.recipe.size === 'tiny', res.wobbleVisual > 0.2);
-    }
-
-    _drawFlowerBody(ctx, r, t, mouth, blinking, res) {
-      // Swaying leafy green stem underneath
+      // Real Wooden Ladle leaning cleanly beside the pot & tapping it when triggered!
       ctx.save();
-      ctx.strokeStyle = '#47A857';
+      ctx.translate(r * 0.62, r * 0.35);
+      ctx.rotate(0.28 - obj.lidLift * 0.032 + Math.sin(t * 2) * 0.01);
+      ctx.fillStyle = '#C99055';
+      ctx.strokeStyle = '#754920';
+      ctx.lineWidth = 2;
+      // Ladle handle
+      this._roundRect(ctx, -r * 0.06, -r * 1.15, r * 0.12, r * 0.98, 5);
+      ctx.fill();
+      ctx.stroke();
+      // Ladle scoop
+      ctx.beginPath();
+      ctx.ellipse(0, -r * 1.15, r * 0.17, r * 0.22, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 4. Real 3 Water-Filled Glass Tumblers (水の入った3つのガラスコップ) on wooden wall shelf
+    _drawWaterGlasses(ctx, obj, r, t) {
+      const levels = [0.34, 0.58, 0.80]; // Low, mid, high water levels = 3 musical pitches!
+      const offsets = [-0.78, 0, 0.78];
+
+      offsets.forEach((ox, idx) => {
+        const gx = ox * r;
+        const gy = r * 0.42;
+        const gw = r * 0.56;
+        const gh = r * 0.95;
+        const lvl = levels[idx];
+        const wave = obj.ripple > 0.01 ? Math.sin(t * 28 + idx * 2) * obj.ripple * 4.5 : 0;
+
+        ctx.save();
+        ctx.translate(gx, gy);
+
+        // Cast shadow on shelf down-right
+        ctx.fillStyle = 'rgba(72, 48, 24, 0.2)';
+        ctx.beginPath();
+        ctx.ellipse(5, r * 0.42, gw * 0.56, gw * 0.16, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Subtle wobble when tapped
+        ctx.rotate(Math.sin(t * 36 + idx) * obj.vibrate * 0.035);
+
+        // Water inside glass (clear pale sky-aqua tint)
+        const waterH = gh * lvl;
+        const waterTop = r * 0.36 - waterH;
+        const wGrad = ctx.createLinearGradient(-gw * 0.4, waterTop, gw * 0.4, r * 0.36);
+        wGrad.addColorStop(0, 'rgba(130, 214, 232, 0.55)');
+        wGrad.addColorStop(0.5, 'rgba(175, 236, 246, 0.45)');
+        wGrad.addColorStop(1, 'rgba(92, 184, 206, 0.62)');
+        ctx.fillStyle = wGrad;
+        ctx.beginPath();
+        ctx.moveTo(-gw * 0.42, waterTop + wave);
+        ctx.quadraticCurveTo(0, waterTop - wave, gw * 0.42, waterTop + wave);
+        ctx.lineTo(gw * 0.38, r * 0.36);
+        ctx.quadraticCurveTo(0, r * 0.43, -gw * 0.38, r * 0.36);
+        ctx.closePath();
+        ctx.fill();
+
+        // Shimmering water meniscus ellipse
+        ctx.fillStyle = 'rgba(235, 252, 255, 0.72)';
+        ctx.beginPath();
+        ctx.ellipse(0, waterTop + wave * 0.5, gw * 0.41, gw * 0.1, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Clear Glass Tumbler walls
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
+        ctx.strokeStyle = 'rgba(130, 168, 184, 0.85)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(-gw * 0.48, -gh + r * 0.4);
+        ctx.lineTo(-gw * 0.4, r * 0.38);
+        ctx.quadraticCurveTo(0, r * 0.46, gw * 0.4, r * 0.38);
+        ctx.lineTo(gw * 0.48, -gh + r * 0.4);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Rim ellipse
+        ctx.beginPath();
+        ctx.ellipse(0, -gh + r * 0.4, gw * 0.48, gw * 0.11, 0, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Crisp vertical upper-left glass highlight
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.68)';
+        ctx.fillRect(-gw * 0.33, -gh + r * 0.46, gw * 0.11, gh * 0.82);
+
+        ctx.restore();
+      });
+    }
+
+    // 5. Real Brushed Stainless Kitchen Gooseneck Faucet (ステンレス蛇口)
+    _drawFaucet(ctx, obj, r, t, world) {
+      // Base mount behind sink
+      ctx.save();
+      ctx.translate(0, -r * 0.18);
+
+      // Faucet shadow onto tiled wall/sink
+      ctx.strokeStyle = 'rgba(55, 65, 75, 0.18)';
+      ctx.lineWidth = r * 0.20;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(8, r * 0.18);
+      ctx.lineTo(8, -r * 0.52);
+      ctx.arc(8, -r * 0.52, r * 0.36, Math.PI, 0);
+      ctx.lineTo(r * 0.36 + 8, -r * 0.35);
+      ctx.stroke();
+
+      // Chrome gooseneck pipe
+      const pipeG = ctx.createLinearGradient(-r * 0.4, -r * 0.8, r * 0.4, r * 0.2);
+      pipeG.addColorStop(0, '#F4F8FB');
+      pipeG.addColorStop(0.45, '#BAC5CE');
+      pipeG.addColorStop(1, '#788490');
+      ctx.strokeStyle = pipeG;
+      ctx.lineWidth = r * 0.19;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.32, r * 0.16);
+      ctx.lineTo(-r * 0.32, -r * 0.52);
+      ctx.arc(0, -r * 0.52, r * 0.32, Math.PI, 0);
+      ctx.lineTo(r * 0.32, -r * 0.32);
+      ctx.stroke();
+
+      // Thin sunlit specular edge along pipe curve
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.37, r * 0.12);
+      ctx.lineTo(-r * 0.37, -r * 0.52);
+      ctx.arc(0, -r * 0.52, r * 0.37, Math.PI, Math.PI * 1.65);
+      ctx.stroke();
+
+      // Faucet base collar & lever handle
+      ctx.fillStyle = '#B8C3CC';
+      ctx.strokeStyle = '#68737D';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(-r * 0.32, r * 0.16, r * 0.22, r * 0.08, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Lever handle tilts up ONLY when faucet is actually running!
+      ctx.save();
+      ctx.translate(-r * 0.46, -r * 0.02);
+      ctx.rotate(obj.activeTimer > 0 ? -0.45 : -0.1);
+      ctx.strokeStyle = '#DCE3E8';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(-r * 0.28, -r * 0.14);
+      ctx.stroke();
+      ctx.restore();
+
+      // Running glistening water stream ONLY when faucet is triggered!
+      if (obj.activeTimer > 0) {
+        const streamAlpha = Math.min(0.8, (obj.activeTimer / obj.activeDur) * 1.2);
+        const wobble = Math.sin(t * 28) * 2;
+        ctx.strokeStyle = `rgba(175, 232, 252, ${streamAlpha})`;
+        ctx.lineWidth = 6.5;
+        ctx.beginPath();
+        ctx.moveTo(r * 0.32, -r * 0.26);
+        ctx.quadraticCurveTo(r * 0.32 + wobble, r * 0.34, r * 0.32 - wobble, r * 0.92);
+        ctx.stroke();
+        ctx.strokeStyle = `rgba(255, 255, 255, ${streamAlpha * 0.9})`;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 6. Real Sunlit Tabby Housecat (日向ぼっこするキジトラ猫) sitting on the counter corner
+    _drawTabbyCat(ctx, obj, r, t, isActive, world) {
+      // Soft sunlight pool & directional cast shadow under the cat
+      ctx.fillStyle = 'rgba(65, 42, 20, 0.24)';
+      ctx.beginPath();
+      ctx.ellipse(9, r * 0.64, r * 0.88, r * 0.22, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Graceful curling tabby tail swaying naturally behind
+      ctx.save();
+      const tailSway = Math.sin(t * (isActive ? 5.2 : 1.9) + obj.phase) * 0.22;
+      ctx.strokeStyle = '#C98A52';
       ctx.lineWidth = r * 0.18;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(0, r * 0.42);
-      ctx.quadraticCurveTo(-r * 0.12, r * 1.1, r * 0.05, r * 1.75);
+      ctx.moveTo(r * 0.42, r * 0.46);
+      ctx.bezierCurveTo(r * 0.95, r * (0.48 + tailSway), r * 1.05, r * (0.04 + tailSway), r * 0.78, -r * (0.14 - tailSway));
       ctx.stroke();
-
-      // Two cheerful leaves
-      ctx.fillStyle = '#6BD479';
-      ctx.strokeStyle = '#338040';
-      ctx.lineWidth = 2.6;
-      ctx.beginPath();
-      ctx.ellipse(-r * 0.42, r * 0.95, r * 0.36, r * 0.17, -0.4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.ellipse(r * 0.42, r * 1.15, r * 0.36, r * 0.17, 0.4, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.strokeStyle = '#754822';
+      ctx.lineWidth = 2;
       ctx.stroke();
       ctx.restore();
 
-      // Radiant spinning bloom petals
-      const petalCount = 8;
-      const pRot = Math.sin(t * 1.6 + res.phase) * 0.08 + mouth * 0.12;
-      ctx.save();
-      ctx.rotate(pRot);
-      for (let i = 0; i < petalCount; i++) {
-        ctx.save();
-        ctx.rotate((i / petalCount) * Math.PI * 2);
-        ctx.fillStyle = i % 2 === 0 ? '#FFBE3B' : '#FF8DC7';
-        ctx.strokeStyle = '#B85D19';
-        ctx.lineWidth = 2.6;
+      // Seated feline body (realistic loaf/upright sitting silhouette!)
+      const bodyG = ctx.createRadialGradient(-r * 0.28, r * 0.04, r * 0.1, 0, r * 0.2, r * 0.88);
+      bodyG.addColorStop(0, '#E8B884');
+      bodyG.addColorStop(0.55, '#C98B52');
+      bodyG.addColorStop(1, '#8C582B');
+      ctx.fillStyle = bodyG;
+      ctx.strokeStyle = '#633C1B';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.58, r * 0.58);
+      ctx.bezierCurveTo(-r * 0.70, r * 0.05, -r * 0.44, -r * 0.26, 0, -r * 0.24);
+      ctx.bezierCurveTo(r * 0.56, -r * 0.22, r * 0.76, r * 0.18, r * 0.56, r * 0.58);
+      ctx.quadraticCurveTo(0, r * 0.70, -r * 0.58, r * 0.58);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Cream chest bib & neat tucked front paws
+      ctx.fillStyle = '#F7EAD8';
+      ctx.beginPath();
+      ctx.ellipse(-r * 0.08, r * 0.26, r * 0.28, r * 0.32, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#7A4F2B';
+      ctx.lineWidth = 1.6;
+      [-0.24, 0.08].forEach((px) => {
+        ctx.fillStyle = '#FAF0E2';
         ctx.beginPath();
-        ctx.ellipse(0, -r * 0.62, r * 0.28, r * 0.42, 0, 0, Math.PI * 2);
+        ctx.ellipse(px * r, r * 0.58, r * 0.14, r * 0.09, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-        ctx.restore();
-      }
-      ctx.restore();
-
-      // Warm sunny flower face center
-      ctx.fillStyle = '#FFF2A6';
-      ctx.strokeStyle = '#C77A14';
-      ctx.lineWidth = 3.2;
-      ctx.beginPath();
-      ctx.arc(0, 0, r * 0.54, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      this._drawSimpleFace(ctx, 0, r * 0.02, r * 0.54, mouth, blinking, res.lookX, res.lookY, res.recipe.size === 'tiny', res.wobbleVisual > 0.2);
-    }
-
-    _drawWhaleBody(ctx, r, t, mouth, blinking, res) {
-      const flap = Math.sin(t * 4 + res.phase) * 0.18;
-
-      // Cute spout splash on top of head!
-      ctx.strokeStyle = '#B5F6FF';
-      ctx.lineWidth = 4;
-      ctx.lineCap = 'round';
-      const spH = r * (0.45 + mouth * 0.25);
-      ctx.beginPath();
-      ctx.moveTo(0, -r * 0.55);
-      ctx.quadraticCurveTo(-r * 0.15, -r * 0.55 - spH, -r * 0.32, -r * 0.55 - spH * 0.72);
-      ctx.moveTo(0, -r * 0.55);
-      ctx.quadraticCurveTo(r * 0.15, -r * 0.55 - spH, r * 0.32, -r * 0.55 - spH * 0.72);
-      ctx.stroke();
-
-      // Flappy tail on right
-      ctx.fillStyle = '#38C7B2';
-      ctx.strokeStyle = '#197568';
-      ctx.lineWidth = 3;
-      ctx.save();
-      ctx.translate(r * 0.76, r * 0.12);
-      ctx.rotate(flap);
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.quadraticCurveTo(r * 0.35, -r * 0.35, r * 0.45, -r * 0.12);
-      ctx.quadraticCurveTo(r * 0.25, r * 0.05, r * 0.42, r * 0.25);
-      ctx.quadraticCurveTo(r * 0.15, r * 0.3, 0, 0);
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-
-      // Plump round aqua baby whale body
-      const wGrad = ctx.createRadialGradient(-r * 0.25, -r * 0.2, r * 0.1, 0, 0, r * 0.9);
-      wGrad.addColorStop(0, '#72F0DC');
-      wGrad.addColorStop(1, '#2BB8A4');
-      ctx.fillStyle = wGrad;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, r * 0.84, r * 0.62, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Cream scalloped belly
-      ctx.fillStyle = '#E6FFF9';
-      ctx.beginPath();
-      ctx.ellipse(-r * 0.08, r * 0.32, r * 0.58, r * 0.24, 0, 0, Math.PI);
-      ctx.fill();
-
-      // Tiny side flipper
-      ctx.save();
-      ctx.translate(-r * 0.35, r * 0.24);
-      ctx.rotate(-flap);
-      ctx.fillStyle = '#4ADBC5';
-      ctx.beginPath();
-      ctx.ellipse(0, 0, r * 0.22, r * 0.13, 0.4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-
-      this._drawSimpleFace(ctx, -r * 0.14, -r * 0.02, r * 0.58, mouth, blinking, res.lookX, res.lookY, res.recipe.size === 'tiny', res.wobbleVisual > 0.2);
-    }
-
-    _drawSimpleFace(ctx, x, y, scale, mouth, blinking, lookX, lookY, starEyes = false, dizzyCheeks = false) {
-      ctx.save();
-      ctx.translate(x, y);
-
-      const eyeSep = scale * 0.36;
-      const eyeY = -scale * 0.08;
-      const eyeR = scale * 0.13;
-
-      // Eyes
-      [-1, 1].forEach((side) => {
-        const ex = side * eyeSep;
-        if (blinking) {
-          ctx.strokeStyle = '#3B2838';
-          ctx.lineWidth = 3.2;
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.arc(ex, eyeY + 2, eyeR * 0.9, Math.PI * 1.15, Math.PI * 1.85);
-          ctx.stroke();
-        } else {
-          ctx.fillStyle = '#3B2838';
-          ctx.beginPath();
-          ctx.arc(ex + lookX * 3.5, eyeY + lookY * 3.5, eyeR, 0, Math.PI * 2);
-          ctx.fill();
-
-          // Cute eye sparkle (extra sparkly for tiny mode!)
-          ctx.fillStyle = '#FFFFFF';
-          if (starEyes) {
-            this._drawFourPointStar(ctx, ex + lookX * 3.5 - eyeR * 0.2, eyeY + lookY * 3.5 - eyeR * 0.25, eyeR * 0.72);
-          } else {
-            ctx.beginPath();
-            ctx.arc(ex + lookX * 3.5 - eyeR * 0.32, eyeY + lookY * 3.5 - eyeR * 0.32, eyeR * 0.36, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        }
       });
 
-      // Rosy cheeks (swirly when wobbly!)
-      [-1, 1].forEach((side) => {
-        const cx = side * (eyeSep + scale * 0.16);
-        const cy = eyeY + scale * 0.22;
-        if (dizzyCheeks) {
-          ctx.strokeStyle = '#FF6FA8';
-          ctx.lineWidth = 2.2;
-          ctx.beginPath();
-          for (let a = 0; a < Math.PI * 3.2; a += 0.35) {
-            const sr = (a / (Math.PI * 3.2)) * scale * 0.14;
-            const px = cx + Math.cos(a) * sr;
-            const py = cy + Math.sin(a) * sr;
-            if (a === 0) ctx.moveTo(px, py);
-            else ctx.lineTo(px, py);
-          }
-          ctx.stroke();
-        } else {
-          ctx.fillStyle = 'rgba(255, 130, 165, 0.55)';
-          ctx.beginPath();
-          ctx.ellipse(cx, cy, scale * 0.14, scale * 0.09, 0, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      });
-
-      // Mouth: gentle smile when idle, big joyful "O" / singing mouth when singing or expecting food!
-      const my = eyeY + scale * 0.26;
-      if (mouth > 0.12) {
-        const mw = scale * (0.14 + mouth * 0.18);
-        const mh = scale * (0.10 + mouth * 0.22);
-        ctx.fillStyle = '#D94B72';
-        ctx.strokeStyle = '#3B2838';
-        ctx.lineWidth = 2.6;
-        ctx.beginPath();
-        ctx.ellipse(0, my + mh * 0.2, mw, mh, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-
-        // Cute pink tongue
-        ctx.fillStyle = '#FF94B4';
-        ctx.beginPath();
-        ctx.ellipse(0, my + mh * 0.65, mw * 0.62, mh * 0.38, 0, 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        ctx.strokeStyle = '#3B2838';
-        ctx.lineWidth = 3;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.arc(0, my - scale * 0.04, scale * 0.15, 0.18 * Math.PI, 0.82 * Math.PI);
-        ctx.stroke();
-      }
-
-      ctx.restore();
-    }
-
-    _drawHarpMutationBack(ctx, r, t) {
+      // Head with subtle natural tilt when listening or meowing
       ctx.save();
-      ctx.rotate(t * 0.55);
-      for (let i = 0; i < 10; i++) {
+      ctx.translate(-r * 0.06, -r * 0.34);
+      ctx.rotate(obj.angle * 0.35);
+
+      // Realistic triangular feline ears (subtle twitch!)
+      [-1, 1].forEach((side) => {
+        const twitch = side === 1 ? obj.earTwitch * 0.16 : 0;
         ctx.save();
-        ctx.rotate((i / 10) * Math.PI * 2);
-        ctx.fillStyle = i % 2 === 0 ? '#FFD466' : '#FFA6D6';
-        ctx.strokeStyle = '#C97B18';
+        ctx.rotate(twitch);
+        ctx.fillStyle = '#C98A52';
+        ctx.strokeStyle = '#633C1B';
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.ellipse(0, -r * 0.92, r * 0.18, r * 0.28, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.restore();
-      }
-      ctx.restore();
-    }
-
-    // Visual costume/trait mutations on ANY Resident when transplanted with another voice!
-    _drawMutationsOverlay(ctx, res, r, t) {
-      const voices = res.recipe.voices;
-
-      // 1. Meow mutation -> bouncy pink cat ears + whiskers!
-      if (res.id !== 'cat' && voices.includes('meow')) {
-        ctx.save();
-        [-1, 1].forEach((side) => {
-          ctx.fillStyle = '#FF7EB6';
-          ctx.strokeStyle = '#9E2B61';
-          ctx.lineWidth = 2.8;
-          ctx.beginPath();
-          ctx.moveTo(side * r * 0.55, -r * 0.52);
-          ctx.lineTo(side * r * 0.68, -r * 1.12);
-          ctx.lineTo(side * r * 0.12, -r * 0.72);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-
-          ctx.fillStyle = '#FFE0EE';
-          ctx.beginPath();
-          ctx.moveTo(side * r * 0.48, -r * 0.60);
-          ctx.lineTo(side * r * 0.58, -r * 0.96);
-          ctx.lineTo(side * r * 0.24, -r * 0.70);
-          ctx.closePath();
-          ctx.fill();
-
-          // Twitching pink whiskers
-          ctx.strokeStyle = '#C94480';
-          ctx.lineWidth = 2.6;
-          ctx.beginPath();
-          ctx.moveTo(side * r * 0.56, r * 0.04);
-          ctx.lineTo(side * r * 1.04, -r * 0.04 + Math.sin(t * 8) * 3);
-          ctx.moveTo(side * r * 0.56, r * 0.16);
-          ctx.lineTo(side * r * 1.02, r * 0.24 - Math.sin(t * 8) * 3);
-          ctx.stroke();
-        });
-        ctx.restore();
-      }
-
-      // 2. Whistle mutation -> shiny brass kettle-spout hat + puffing steam ring!
-      if (res.id !== 'kettle' && voices.includes('whistle')) {
-        ctx.save();
-        ctx.translate(0, -r * 0.72);
-        ctx.fillStyle = '#FF785A';
-        ctx.strokeStyle = '#8F2D19';
-        ctx.lineWidth = 2.8;
-        ctx.beginPath();
-        ctx.moveTo(-r * 0.22, r * 0.12);
-        ctx.quadraticCurveTo(-r * 0.12, -r * 0.35, r * 0.24, -r * 0.52);
-        ctx.lineTo(r * 0.38, -r * 0.38);
-        ctx.quadraticCurveTo(r * 0.14, -r * 0.15, r * 0.2, r * 0.12);
+        ctx.moveTo(side * r * 0.42, -r * 0.12);
+        ctx.lineTo(side * r * 0.46, -r * 0.62);
+        ctx.lineTo(side * r * 0.10, -r * 0.34);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
-
-        // Brass lid rim
-        ctx.fillStyle = '#FFE066';
+        ctx.fillStyle = '#EBB0A4';
         ctx.beginPath();
-        ctx.ellipse(0, r * 0.1, r * 0.34, r * 0.1, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-
-        // Floating steam puff
-        const puff = (t * 1.2) % 1;
-        ctx.globalAlpha = (1 - puff) * 0.75;
-        ctx.fillStyle = '#FFFFFF';
-        ctx.beginPath();
-        ctx.arc(r * 0.38 + puff * r * 0.3, -r * 0.55 - puff * r * 0.45, r * (0.1 + puff * 0.16), 0, Math.PI * 2);
+        ctx.moveTo(side * r * 0.37, -r * 0.18);
+        ctx.lineTo(side * r * 0.40, -r * 0.50);
+        ctx.lineTo(side * r * 0.18, -r * 0.31);
+        ctx.closePath();
         ctx.fill();
         ctx.restore();
-      }
+      });
 
-      // 3. Rain mutation -> floating mini raincloud crown & hanging crystal drops!
-      if (res.id !== 'cloud' && voices.includes('rain')) {
-        ctx.save();
-        const hoverY = -r * 1.05 + Math.sin(t * 3.5) * 4;
-        ctx.translate(0, hoverY);
-        ctx.fillStyle = '#D9F4FF';
-        ctx.strokeStyle = '#3A94BF';
-        ctx.lineWidth = 2.5;
+      // Round natural tabby head
+      const headG = ctx.createRadialGradient(-r * 0.18, -r * 0.15, r * 0.06, 0, 0, r * 0.55);
+      headG.addColorStop(0, '#F0C493');
+      headG.addColorStop(0.65, '#C98A52');
+      headG.addColorStop(1, '#945D2E');
+      ctx.fillStyle = headG;
+      ctx.strokeStyle = '#633C1B';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r * 0.48, r * 0.40, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Natural tabby forehead stripes ("M" markings)
+      ctx.strokeStyle = '#73441D';
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = 'round';
+      [-0.12, 0, 0.12].forEach((ox) => {
         ctx.beginPath();
-        ctx.arc(-r * 0.28, 0, r * 0.2, 0, Math.PI * 2);
-        ctx.arc(0, -r * 0.08, r * 0.25, 0, Math.PI * 2);
-        ctx.arc(r * 0.28, 0, r * 0.2, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.moveTo(ox * r, -r * 0.36);
+        ctx.lineTo(ox * r * 0.85, -r * 0.22);
         ctx.stroke();
+      });
 
-        // Hanging glistening raindrops
-        ctx.fillStyle = '#5EC8F2';
-        [-0.22, 0, 0.22].forEach((ox, i) => {
-          const dropY = ((t * 1.5 + i * 0.33) % 1) * r * 0.4;
-          ctx.globalAlpha = 1 - (dropY / (r * 0.4));
-          ctx.beginPath();
-          ctx.arc(ox * r, r * 0.22 + dropY, r * 0.07, 0, Math.PI * 2);
-          ctx.fill();
-        });
-        ctx.restore();
-      }
+      // Cream muzzle pads
+      ctx.fillStyle = '#FAF0E2';
+      ctx.beginPath();
+      ctx.ellipse(-r * 0.08, r * 0.12, r * 0.13, r * 0.09, 0, 0, Math.PI * 2);
+      ctx.ellipse(r * 0.08, r * 0.12, r * 0.13, r * 0.09, 0, 0, Math.PI * 2);
+      ctx.fill();
 
-      // 4. Boing mutation -> twin bouncy colorful spring-coils!
-      if (res.id !== 'mushroom' && voices.includes('boing')) {
-        ctx.save();
-        [-1, 1].forEach((side) => {
-          const wag = Math.sin(t * 9 + side) * r * 0.12;
-          ctx.strokeStyle = '#7E4BE0';
-          ctx.lineWidth = 3.2;
+      // Realistic amber-green almond cat eyes:
+      // BEFORE window opens: peacefully dozing (eyes closed unless actively meowing or watching a dragged bubble!)
+      // AFTER window opens: wide awake & bright-eyed in the warm morning sunbeam!
+      const isDozing = !world.kitchen.windowOpened && !isActive && Math.abs(obj.lookX) < 0.05 && Math.abs(obj.lookY) < 0.05;
+      const blinking = obj.blinking > 0 || isDozing;
+      [-1, 1].forEach((side) => {
+        const ex = side * r * 0.18;
+        const ey = -r * 0.04;
+        if (blinking) {
+          ctx.strokeStyle = '#4A2D14';
+          ctx.lineWidth = 2.2;
           ctx.beginPath();
-          ctx.moveTo(side * r * 0.3, -r * 0.62);
-          ctx.quadraticCurveTo(side * r * 0.45 + wag, -r * 0.85, side * r * 0.22 + wag, -r * 0.95);
-          ctx.quadraticCurveTo(side * r * 0.55 + wag, -r * 1.05, side * r * 0.4 + wag, -r * 1.2);
+          ctx.arc(ex, ey + 2, r * 0.09, Math.PI * 1.1, Math.PI * 1.9);
           ctx.stroke();
-
-          ctx.fillStyle = '#7EF5B5';
-          ctx.strokeStyle = '#4B2896';
-          ctx.lineWidth = 2.4;
+        } else {
+          ctx.fillStyle = '#9BB85C';
+          ctx.strokeStyle = '#4A2D14';
+          ctx.lineWidth = 1.6;
           ctx.beginPath();
-          ctx.arc(side * r * 0.4 + wag, -r * 1.22, r * 0.13, 0, Math.PI * 2);
+          ctx.ellipse(ex, ey, r * 0.10, r * 0.085, side * -0.1, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
-        });
-        ctx.restore();
-      }
-
-      // 5. Bloop mutation -> iridescent clinging soap bubbles around the resident!
-      if (res.id !== 'whale' && voices.includes('bloop')) {
-        ctx.save();
-        for (let i = 0; i < 4; i++) {
-          const a = t * 1.5 + (i / 4) * Math.PI * 2;
-          const bx = Math.cos(a) * r * 0.92;
-          const by = Math.sin(a) * r * 0.72 - r * 0.1;
-          const br = r * (0.14 + (i % 2) * 0.05);
-          this._drawBubbleSphere(ctx, bx, by, br, 0.85);
+          // Vertical feline pupil tracking dragged bubble
+          ctx.fillStyle = '#23180E';
+          ctx.beginPath();
+          ctx.ellipse(ex + obj.lookX * 3, ey + obj.lookY * 2.5, r * 0.036, r * 0.068, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#FFFFFF';
+          ctx.beginPath();
+          ctx.arc(ex - r * 0.03, ey - r * 0.03, r * 0.024, 0, Math.PI * 2);
+          ctx.fill();
         }
-        ctx.restore();
+      });
+
+      // Tiny pink nose & natural feline mouth (opens gently when meowing!)
+      ctx.fillStyle = '#D98A82';
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.05, r * 0.05);
+      ctx.lineTo(r * 0.05, r * 0.05);
+      ctx.lineTo(0, r * 0.10);
+      ctx.closePath();
+      ctx.fill();
+
+      const mouth = Math.max(obj.mouthOpen, obj.activeTimer > 0 ? Math.sin((obj.activeTimer / obj.activeDur) * Math.PI) : 0);
+      if (mouth > 0.12) {
+        ctx.fillStyle = '#B8545E';
+        ctx.beginPath();
+        ctx.ellipse(0, r * 0.17, r * (0.06 + mouth * 0.06), r * (0.04 + mouth * 0.08), 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.strokeStyle = '#633C1B';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(0, r * 0.10);
+        ctx.quadraticCurveTo(-r * 0.06, r * 0.18, -r * 0.12, r * 0.14);
+        ctx.moveTo(0, r * 0.10);
+        ctx.quadraticCurveTo(r * 0.06, r * 0.18, r * 0.12, r * 0.14);
+        ctx.stroke();
       }
+
+      // Delicate fine cat whiskers
+      ctx.strokeStyle = 'rgba(255, 250, 242, 0.85)';
+      ctx.lineWidth = 1.4;
+      [-1, 1].forEach((side) => {
+        ctx.beginPath();
+        ctx.moveTo(side * r * 0.24, r * 0.08);
+        ctx.lineTo(side * r * 0.66, r * 0.04);
+        ctx.moveTo(side * r * 0.24, r * 0.14);
+        ctx.lineTo(side * r * 0.64, r * 0.17);
+        ctx.stroke();
+      });
+
+      ctx.restore();
+    }
+
+    _drawForegroundCounterAndResonators(ctx, world, w, h) {
+      const islandTopY = h * 0.765;
+
+      // Foreground Warm Oak Kitchen Island Surface
+      ctx.save();
+      ctx.fillStyle = this.woodPattern || '#B88450';
+      ctx.fillRect(0, islandTopY, w, h - islandTopY);
+      const fgGrad = ctx.createLinearGradient(0, islandTopY, 0, h);
+      fgGrad.addColorStop(0, 'rgba(255, 240, 212, 0.22)');
+      fgGrad.addColorStop(0.12, 'rgba(130, 82, 38, 0.08)');
+      fgGrad.addColorStop(1, 'rgba(62, 36, 14, 0.28)');
+      ctx.fillStyle = fgGrad;
+      ctx.fillRect(0, islandTopY, w, h - islandTopY);
+      // Crisp wooden front edge lip
+      ctx.fillStyle = '#E5BE8F';
+      ctx.fillRect(0, islandTopY, w, 4);
+      ctx.fillStyle = '#6E4622';
+      ctx.fillRect(0, islandTopY - 2, w, 2.5);
+      ctx.restore();
+
+      // 3 Real Acoustic Resonators resting on the foreground counter!
+      world.resonators.forEach((res) => {
+        const r = res.radius;
+        const vibX = res.vibrate > 0.01 ? Math.sin(world.time * 45) * res.vibrate * 3.5 : 0;
+        ctx.save();
+        ctx.translate(res.x + vibX, res.y);
+
+        // Directional cast shadow down-right on wood
+        ctx.fillStyle = 'rgba(55, 34, 14, 0.28)';
+        ctx.beginPath();
+        ctx.ellipse(9, r * 0.56, r * 0.98, r * 0.26, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Subtle acoustic glow when carrying a Sound-Bubble near this resonator
+        const glow = Math.max(res.hoverGlow, res.activeFlash);
+        if (glow > 0.02) {
+          ctx.save();
+          ctx.globalAlpha = glow * 0.5;
+          ctx.fillStyle = res.id === 'big' ? '#FFE2A8' : res.id === 'wobble' ? '#B8EEFF' : '#FFFDF2';
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 1.28, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+
+        if (res.id === 'big') {
+          this._drawBigMetalBowl(ctx, r);
+        } else if (res.id === 'wobble') {
+          this._drawGlassWaterBowl(ctx, r, world.time, res.ripple);
+        } else if (res.id === 'tiny') {
+          this._drawTinyPorcelainCup(ctx, r);
+        }
+
+        ctx.restore();
+      });
+    }
+
+    // Resonator 1: Big Deep Hollow Brushed Stainless Mixing Bowl (deep resonant boom!)
+    _drawBigMetalBowl(ctx, r) {
+      const bGrad = ctx.createLinearGradient(-r * 1.05, 0, r * 1.05, 0);
+      bGrad.addColorStop(0, '#8A95A0');
+      bGrad.addColorStop(0.24, '#EDF3F7');
+      bGrad.addColorStop(0.55, '#B2BDC7');
+      bGrad.addColorStop(0.84, '#6E7985');
+      bGrad.addColorStop(1, '#9BA6B0');
+      ctx.fillStyle = bGrad;
+      ctx.strokeStyle = '#4B545E';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-r * 1.06, -r * 0.36);
+      ctx.bezierCurveTo(-r * 0.98, r * 0.68, r * 0.98, r * 0.68, r * 1.06, -r * 0.36);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Deep hollow dark interior rim
+      const inG = ctx.createLinearGradient(0, -r * 0.62, 0, -r * 0.12);
+      inG.addColorStop(0, '#4E5863');
+      inG.addColorStop(1, '#8A96A3');
+      ctx.fillStyle = inG;
+      ctx.beginPath();
+      ctx.ellipse(0, -r * 0.36, r * 1.06, r * 0.28, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Rolled stainless lip highlight
+      ctx.strokeStyle = '#F5F9FC';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.ellipse(0, -r * 0.36, r * 1.04, r * 0.26, 0, Math.PI * 0.08, Math.PI * 0.92);
+      ctx.stroke();
+    }
+
+    // Resonator 2: Clear Glass Bowl filled with rippling water (watery echo!)
+    _drawGlassWaterBowl(ctx, r, t, ripple) {
+      // Clear water body inside bowl
+      const wG = ctx.createRadialGradient(-r * 0.25, -r * 0.15, r * 0.1, 0, r * 0.1, r * 0.95);
+      wG.addColorStop(0, 'rgba(205, 245, 255, 0.72)');
+      wG.addColorStop(0.6, 'rgba(116, 206, 232, 0.56)');
+      wG.addColorStop(1, 'rgba(64, 152, 186, 0.68)');
+      ctx.fillStyle = wG;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.88, -r * 0.20);
+      ctx.bezierCurveTo(-r * 0.78, r * 0.62, r * 0.78, r * 0.62, r * 0.88, -r * 0.20);
+      ctx.closePath();
+      ctx.fill();
+
+      // Shimmering water surface & active concentric ripples!
+      ctx.fillStyle = 'rgba(210, 248, 255, 0.65)';
+      ctx.beginPath();
+      ctx.ellipse(0, -r * 0.20, r * 0.87, r * 0.21, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.82)';
+      ctx.lineWidth = 1.8;
+      for (let i = 0; i < 2; i++) {
+        const p = (((t * (0.55 + ripple * 1.8) + i * 0.5) % 1) + 1) % 1;
+        ctx.globalAlpha = (1 - p) * (0.5 + ripple * 0.5);
+        ctx.beginPath();
+        ctx.ellipse(0, -r * 0.20, Math.max(1, r * 0.76 * p), Math.max(1, r * 0.18 * p), 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+
+      // Clear thick glass bowl exterior
+      ctx.strokeStyle = 'rgba(130, 178, 198, 0.9)';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.96, -r * 0.30);
+      ctx.bezierCurveTo(-r * 0.88, r * 0.68, r * 0.88, r * 0.68, r * 0.96, -r * 0.30);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(0, -r * 0.30, r * 0.96, r * 0.24, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Curved glass specular highlight
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+      ctx.beginPath();
+      ctx.ellipse(-r * 0.48, r * 0.06, r * 0.12, r * 0.24, 0.35, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Resonator 3: Tiny White Porcelain Espresso Cup & Saucer (crisp high pitch!)
+    _drawTinyPorcelainCup(ctx, r) {
+      // Delicate white porcelain saucer
+      const sG = ctx.createLinearGradient(-r * 0.72, r * 0.32, r * 0.72, r * 0.56);
+      sG.addColorStop(0, '#FFFFFF');
+      sG.addColorStop(1, '#CFD5DC');
+      ctx.fillStyle = sG;
+      ctx.strokeStyle = '#9AA3AD';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.ellipse(0, r * 0.42, r * 0.74, r * 0.20, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Petite cup handle
+      ctx.strokeStyle = '#D8DEE6';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(r * 0.46, r * 0.04, r * 0.19, -Math.PI * 0.45, Math.PI * 0.45);
+      ctx.stroke();
+      ctx.strokeStyle = '#9AA3AD';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Glossy small white porcelain cup body
+      const cG = ctx.createLinearGradient(-r * 0.48, -r * 0.25, r * 0.48, r * 0.38);
+      cG.addColorStop(0, '#FFFFFF');
+      cG.addColorStop(0.55, '#F2F5F8');
+      cG.addColorStop(1, '#C5CDD6');
+      ctx.fillStyle = cG;
+      ctx.strokeStyle = '#8F99A3';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.48, -r * 0.24);
+      ctx.quadraticCurveTo(-r * 0.44, r * 0.42, 0, r * 0.42);
+      ctx.quadraticCurveTo(r * 0.44, r * 0.42, r * 0.48, -r * 0.24);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Gold rim accent & cup interior
+      ctx.fillStyle = '#E4E9EF';
+      ctx.beginPath();
+      ctx.ellipse(0, -r * 0.24, r * 0.48, r * 0.13, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#CFA148';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+
+    // Minimal clean acoustic icon inside Sound-Bubbles & Sound-Tags (ZERO cartoon eyes!)
+    _drawVoiceEmblem(ctx, voiceId, x, y, s) {
+      ctx.save();
+      ctx.translate(x, y);
+      const v = VOICES[voiceId] || VOICES.chime;
+      ctx.fillStyle = v.dark;
+      ctx.strokeStyle = v.dark;
+      ctx.lineWidth = 2;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      if (voiceId === 'chime') {
+        // Mini glass wind chime silhouette
+        ctx.beginPath();
+        ctx.arc(0, -s * 0.15, s * 0.5, Math.PI, 0);
+        ctx.lineTo(s * 0.45, s * 0.2);
+        ctx.lineTo(-s * 0.45, s * 0.2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillRect(-s * 0.14, s * 0.34, s * 0.28, s * 0.42);
+      } else if (voiceId === 'kettle') {
+        // Mini kettle silhouette
+        ctx.beginPath();
+        ctx.arc(0, s * 0.1, s * 0.48, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(0, -s * 0.15, s * 0.46, Math.PI * 1.1, Math.PI * 1.9);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(s * 0.35, s * 0.15);
+        ctx.lineTo(s * 0.72, -s * 0.25);
+        ctx.stroke();
+      } else if (voiceId === 'pot') {
+        // Mini pot silhouette
+        ctx.fillRect(-s * 0.52, -s * 0.25, s * 1.04, s * 0.72);
+        ctx.beginPath();
+        ctx.moveTo(-s * 0.64, -s * 0.28);
+        ctx.lineTo(s * 0.64, -s * 0.28);
+        ctx.stroke();
+      } else if (voiceId === 'glass') {
+        // Mini 3 water glasses silhouette
+        [-0.48, 0, 0.48].forEach((ox, i) => {
+          ctx.strokeRect(ox * s - s * 0.15, -s * 0.42, s * 0.30, s * 0.82);
+          ctx.fillRect(ox * s - s * 0.13, s * (0.14 - i * 0.16), s * 0.26, s * (0.24 + i * 0.16));
+        });
+      } else if (voiceId === 'faucet') {
+        // Clean water droplet silhouette
+        ctx.beginPath();
+        ctx.moveTo(0, -s * 0.68);
+        ctx.quadraticCurveTo(s * 0.56, s * 0.15, 0, s * 0.62);
+        ctx.quadraticCurveTo(-s * 0.56, s * 0.15, 0, -s * 0.68);
+        ctx.fill();
+      } else if (voiceId === 'meow') {
+        // Clean minimal cat-head silhouette
+        ctx.beginPath();
+        ctx.arc(0, s * 0.12, s * 0.46, 0, Math.PI * 2);
+        ctx.fill();
+        [-1, 1].forEach((side) => {
+          ctx.beginPath();
+          ctx.moveTo(side * s * 0.40, -s * 0.08);
+          ctx.lineTo(side * s * 0.46, -s * 0.62);
+          ctx.lineTo(side * s * 0.08, -s * 0.30);
+          ctx.closePath();
+          ctx.fill();
+        });
+      }
+      ctx.restore();
+    }
+
+    // Translucent iridescent acoustic Sound-Bubble (real soap-bubble optics + concentric acoustic ring + object silhouette!)
+    _drawAcousticTag(ctx, recipe, x, y, r, t) {
+      const v1 = VOICES[recipe.voices[0]] || VOICES.chime;
+      const v2 = recipe.voices[1] ? VOICES[recipe.voices[1]] : null;
+      const sc = recipe.size === 'big' ? 1.24 : recipe.size === 'tiny' ? 0.78 : 1.0;
+      const rad = r * sc;
+
+      ctx.save();
+      ctx.translate(x, y + Math.sin(t * 3.4 + x) * 3);
+
+      // Glossy translucent iridescent bubble sphere
+      const g = ctx.createRadialGradient(-rad * 0.3, -rad * 0.3, rad * 0.1, 0, 0, rad);
+      g.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
+      g.addColorStop(0.55, v1.light);
+      g.addColorStop(0.92, v2 ? v2.color : v1.color);
+      g.addColorStop(1, 'rgba(255, 255, 255, 0.95)');
+      ctx.fillStyle = g;
+      ctx.globalAlpha = 0.86;
+      ctx.beginPath();
+      if (recipe.wobble) {
+        for (let i = 0; i <= 24; i++) {
+          const a = (i / 24) * Math.PI * 2;
+          const dr = rad + Math.sin(a * 5 + t * 11) * rad * 0.09;
+          const px = Math.cos(a) * dr;
+          const py = Math.sin(a) * dr;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+      } else {
+        ctx.arc(0, 0, rad, 0, Math.PI * 2);
+      }
+      ctx.fill();
+
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+
+      // Inner emblem(s)
+      if (v2) {
+        this._drawVoiceEmblem(ctx, recipe.voices[0], -rad * 0.30, 0, rad * 0.44);
+        this._drawVoiceEmblem(ctx, recipe.voices[1], rad * 0.30, 0, rad * 0.44);
+      } else {
+        this._drawVoiceEmblem(ctx, recipe.voices[0], 0, 0, rad * 0.62);
+      }
+
+      // Specular crescent reflection
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.beginPath();
+      ctx.ellipse(-rad * 0.34, -rad * 0.36, rad * 0.24, rad * 0.11, -0.65, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    _drawSoundOrbs(ctx, world) {
+      world.orbs.forEach((orb) => {
+        const sizeMult = orb.recipe.size === 'big' ? 1.32 : orb.recipe.size === 'tiny' ? 0.76 : 1.0;
+        const r = orb.radius * sizeMult * (orb.dragging ? 1.12 : 1.0) * orb.spawnScale;
+
+        // Soft trail while dragging
+        if (orb.trail && orb.trail.length > 1) {
+          ctx.save();
+          orb.trail.forEach((pt, idx) => {
+            const f = idx / orb.trail.length;
+            ctx.globalAlpha = f * 0.35;
+            ctx.fillStyle = '#FFFFFF';
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, r * 0.28 * f, 0, Math.PI * 2);
+            ctx.fill();
+          });
+          ctx.restore();
+        }
+
+        // Subtle vibrating acoustic wave halo around Sound-Bubble
+        const v1 = VOICES[orb.recipe.voices[0]] || VOICES.chime;
+        ctx.save();
+        const pulse = (world.time * 1.4 + orb.phase) % 1;
+        ctx.globalAlpha = (1 - pulse) * 0.42;
+        ctx.strokeStyle = v1.color;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(orb.x, orb.y, r * (1.02 + pulse * 0.45), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+
+        this._drawAcousticTag(ctx, orb.recipe, orb.x, orb.y, r, world.time);
+      });
     }
 
     _drawDragTethers(ctx, world) {
-      world.blobs.forEach((blob) => {
-        if (!blob.dragging || !blob.snapTarget) return;
-        const target = blob.snapTarget;
+      world.orbs.forEach((orb) => {
+        if (!orb.dragging || !orb.snapTarget) return;
+        const target = orb.snapTarget;
         ctx.save();
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
-        ctx.lineWidth = 5;
-        ctx.setLineDash([10, 10]);
-        ctx.lineDashOffset = -world.time * 42;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.lineWidth = 3.5;
+        ctx.setLineDash([7, 8]);
+        ctx.lineDashOffset = -world.time * 34;
         ctx.beginPath();
-        ctx.moveTo(blob.x, blob.y);
+        ctx.moveTo(orb.x, orb.y);
         ctx.lineTo(target.x, target.y);
         ctx.stroke();
         ctx.setLineDash([]);
@@ -1570,836 +1800,200 @@
       });
     }
 
-    _drawBlobs(ctx, world) {
-      world.blobs.forEach((blob) => {
-        const v1 = VOICES[blob.recipe.voices[0]] || VOICES.meow;
-        const v2 = blob.recipe.voices[1] ? VOICES[blob.recipe.voices[1]] : null;
-        const sizeMult = blob.recipe.size === 'big' ? 1.38 : blob.recipe.size === 'tiny' ? 0.74 : 1.0;
-        const r = blob.radius * sizeMult * (blob.dragging ? 1.15 : 1.0) * blob.spawnScale;
-        const t = world.time;
-
-        // Draw sparkly trail behind dragged blob
-        if (blob.trail && blob.trail.length > 1) {
-          ctx.save();
-          blob.trail.forEach((pt, idx) => {
-            const frac = idx / blob.trail.length;
-            ctx.globalAlpha = frac * 0.45;
-            ctx.fillStyle = idx % 2 === 0 ? v1.light : (v2 ? v2.light : v1.accent);
-            ctx.beginPath();
-            ctx.arc(pt.x, pt.y, r * 0.35 * frac, 0, Math.PI * 2);
-            ctx.fill();
-          });
-          ctx.restore();
-        }
-
+    _drawAutoDrifts(ctx, world) {
+      world.autoDrifts.forEach((ad) => {
         ctx.save();
-        const bobY = blob.dragging ? 0 : Math.sin(t * 4.2 + blob.phase) * 6;
-        ctx.translate(blob.x, blob.y + bobY);
-
-        // Wobbly jelly transform
-        if (blob.recipe.wobble) {
-          const sh = Math.sin(t * 14 + blob.phase) * 0.2;
-          ctx.transform(1 + sh * 0.3, 0, sh, 1 - sh * 0.2, 0, 0);
-        }
-
-        // Outer soft luminous halo
-        ctx.fillStyle = v1.light;
-        ctx.globalAlpha = blob.dragging ? 0.55 : 0.35;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash([6, 8]);
         ctx.beginPath();
-        ctx.arc(0, 0, r * 1.35, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.globalAlpha = 1;
-
-        // Marshmallow-droplet jelly body (split gradient if fused!)
-        const bodyGrad = ctx.createLinearGradient(-r, -r, r, r);
-        if (v2) {
-          bodyGrad.addColorStop(0, v1.color);
-          bodyGrad.addColorStop(0.48, v1.color);
-          bodyGrad.addColorStop(0.52, v2.color);
-          bodyGrad.addColorStop(1, v2.color);
-        } else {
-          bodyGrad.addColorStop(0, v1.light);
-          bodyGrad.addColorStop(0.35, v1.color);
-          bodyGrad.addColorStop(1, v1.dark);
-        }
-
-        ctx.fillStyle = bodyGrad;
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 3.5;
-
-        // Cute organic sound-note blob silhouette (slightly pinched top like a cheerful droplet!)
-        ctx.beginPath();
-        const pts = 24;
-        for (let i = 0; i <= pts; i++) {
-          const a = (i / pts) * Math.PI * 2;
-          const wob = blob.recipe.wobble ? Math.sin(a * 5 + t * 12) * r * 0.09 : Math.sin(a * 3 + t * 4 + blob.phase) * r * 0.03;
-          const rad = r + wob;
-          const px = Math.cos(a) * rad * 1.06;
-          const py = Math.sin(a) * rad * 0.96;
-          if (i === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
-        ctx.closePath();
-        ctx.fill();
+        ctx.moveTo(ad.sx, ad.sy);
+        ctx.quadraticCurveTo(ad.mx, ad.my, ad.tx, ad.ty);
         ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+        this._drawAcousticTag(ctx, ad.recipe, ad.x, ad.y, 26, world.time);
+      });
+    }
 
-        // Glossy specular bubble shine
-        ctx.fillStyle = 'rgba(255,255,255,0.48)';
+    _drawSteam(ctx, world) {
+      world.steam.forEach((s) => {
+        const frac = s.life / s.maxLife;
+        const alpha = Math.sin(frac * Math.PI) * s.opacity;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, alpha);
+        const g = ctx.createRadialGradient(s.x, s.y, s.r * 0.1, s.x, s.y, s.r);
+        g.addColorStop(0, 'rgba(255, 255, 255, 0.85)');
+        g.addColorStop(0.6, 'rgba(248, 250, 255, 0.35)');
+        g.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        ctx.fillStyle = g;
         ctx.beginPath();
-        ctx.ellipse(-r * 0.3, -r * 0.32, r * 0.28, r * 0.14, -0.5, 0, Math.PI * 2);
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
         ctx.fill();
-
-        // Draw mini iconic traits for each voice in this Sound-Blob!
-        blob.recipe.voices.forEach((vid, idx) => {
-          const offsetX = blob.recipe.voices.length > 1 ? (idx === 0 ? -r * 0.32 : r * 0.32) : 0;
-          this._drawBlobMiniTrait(ctx, vid, offsetX, -r * 0.92, r * 0.42, t);
-        });
-
-        // Expressive cute face on Sound-Blob
-        const isBig = blob.recipe.size === 'big';
-        const isTiny = blob.recipe.size === 'tiny';
-        this._drawSimpleFace(ctx, 0, r * 0.08, r * 0.85, blob.dragging ? 0.55 : 0.15, isBig && Math.sin(t * 2 + blob.phase) > 0.7, 0, 0, isTiny, blob.recipe.wobble);
-
         ctx.restore();
       });
     }
 
-    _drawBlobMiniTrait(ctx, voiceId, x, y, s, t) {
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.lineWidth = 2.2;
-
-      if (voiceId === 'meow') {
-        // Mini pink cat ears
-        ctx.fillStyle = '#FF7EB6';
-        ctx.strokeStyle = '#FFFFFF';
-        [-1, 1].forEach((side) => {
-          ctx.beginPath();
-          ctx.moveTo(side * s * 0.2, s * 0.35);
-          ctx.lineTo(side * s * 0.75, -s * 0.45);
-          ctx.lineTo(side * s * 0.95, s * 0.4);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-        });
-      } else if (voiceId === 'whistle') {
-        // Mini kettle spout
-        ctx.fillStyle = '#FFE066';
-        ctx.strokeStyle = '#A6541C';
+    _drawDroplets(ctx, world) {
+      world.droplets.forEach((d) => {
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, d.life * 2.5);
+        ctx.fillStyle = 'rgba(180, 232, 252, 0.88)';
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.lineWidth = 1.2;
         ctx.beginPath();
-        ctx.moveTo(-s * 0.35, s * 0.4);
-        ctx.lineTo(s * 0.35, -s * 0.55);
-        ctx.lineTo(s * 0.65, -s * 0.25);
-        ctx.lineTo(s * 0.25, s * 0.4);
-        ctx.closePath();
+        ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-      } else if (voiceId === 'rain') {
-        // Mini raindrop crown
-        ctx.fillStyle = '#C5EEFF';
-        ctx.strokeStyle = '#2D8CB8';
-        ctx.beginPath();
-        ctx.moveTo(0, -s * 0.65);
-        ctx.quadraticCurveTo(s * 0.55, s * 0.1, 0, s * 0.42);
-        ctx.quadraticCurveTo(-s * 0.55, s * 0.1, 0, -s * 0.65);
-        ctx.fill();
-        ctx.stroke();
-      } else if (voiceId === 'boing') {
-        // Mini spring curl
-        ctx.strokeStyle = '#FFF4A3';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.moveTo(0, s * 0.4);
-        ctx.quadraticCurveTo(s * 0.5, 0, 0, -s * 0.2);
-        ctx.quadraticCurveTo(-s * 0.5, -s * 0.4, Math.sin(t * 10) * s * 0.2, -s * 0.65);
-        ctx.stroke();
-        ctx.fillStyle = '#7EF5B5';
-        ctx.beginPath();
-        ctx.arc(Math.sin(t * 10) * s * 0.2, -s * 0.65, s * 0.26, 0, Math.PI * 2);
-        ctx.fill();
-      } else if (voiceId === 'harp') {
-        // Mini blooming flower crown
-        ctx.fillStyle = '#FFF4A3';
-        for (let i = 0; i < 5; i++) {
-          const a = (i / 5) * Math.PI * 2 + t;
-          ctx.beginPath();
-          ctx.arc(Math.cos(a) * s * 0.36, -s * 0.1 + Math.sin(a) * s * 0.36, s * 0.26, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.fillStyle = '#FF85C0';
-        ctx.beginPath();
-        ctx.arc(0, -s * 0.1, s * 0.22, 0, Math.PI * 2);
-        ctx.fill();
-      } else if (voiceId === 'bloop') {
-        // Mini sparkling bubble cluster
-        this._drawBubbleSphere(ctx, -s * 0.25, -s * 0.1, s * 0.38, 0.95);
-        this._drawBubbleSphere(ctx, s * 0.3, -s * 0.32, s * 0.28, 0.95);
-      }
-
-      ctx.restore();
+        ctx.restore();
+      });
     }
 
-    _drawBubbleSphere(ctx, x, y, r, alpha = 0.9) {
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      const g = ctx.createRadialGradient(x - r * 0.3, y - r * 0.3, r * 0.1, x, y, r);
-      g.addColorStop(0, 'rgba(255, 255, 255, 0.85)');
-      g.addColorStop(0.55, 'rgba(170, 240, 255, 0.32)');
-      g.addColorStop(0.85, 'rgba(255, 175, 235, 0.45)');
-      g.addColorStop(1, 'rgba(255, 255, 255, 0.88)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-      ctx.lineWidth = 1.8;
-      ctx.stroke();
-
-      // Specular crescent
-      ctx.fillStyle = 'rgba(255,255,255,0.9)';
-      ctx.beginPath();
-      ctx.ellipse(x - r * 0.35, y - r * 0.35, r * 0.22, r * 0.11, -0.7, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-
-    _drawBubbles(ctx, world) {
+    _drawSoapBubbles(ctx, world) {
       world.bubbles.forEach((b) => {
-        const wobX = Math.sin(world.time * 3 + b.phase) * 0.06;
+        const wob = Math.sin(world.time * 3.4 + b.phase) * 0.06;
         ctx.save();
         ctx.translate(b.x, b.y);
-        ctx.scale(1 + wobX, 1 - wobX);
-        this._drawBubbleSphere(ctx, 0, 0, b.r, Math.min(1, b.life * 1.5));
+        ctx.scale(1 + wob, 1 - wob);
+        ctx.globalAlpha = Math.min(0.92, b.life * 1.4);
+
+        const g = ctx.createRadialGradient(-b.r * 0.3, -b.r * 0.3, b.r * 0.1, 0, 0, b.r);
+        g.addColorStop(0, 'rgba(255, 255, 255, 0.72)');
+        g.addColorStop(0.55, 'rgba(185, 238, 255, 0.18)');
+        g.addColorStop(0.84, 'rgba(255, 200, 238, 0.38)');
+        g.addColorStop(1, 'rgba(255, 255, 255, 0.86)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(0, 0, b.r, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // Crisp curved window reflection on soap bubble
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+        ctx.beginPath();
+        ctx.ellipse(-b.r * 0.34, -b.r * 0.34, b.r * 0.22, b.r * 0.11, -0.68, 0, Math.PI * 2);
+        ctx.fill();
         ctx.restore();
       });
     }
 
-    _drawShockwaves(ctx, world) {
-      world.shockwaves.forEach((sw) => {
+    _drawRipples(ctx, world) {
+      world.ripples.forEach((rp) => {
         ctx.save();
-        ctx.globalAlpha = sw.life * 0.65;
-        ctx.strokeStyle = sw.color;
-        ctx.lineWidth = 5 * sw.life;
+        ctx.globalAlpha = rp.life * 0.55;
+        ctx.strokeStyle = rp.color;
+        ctx.lineWidth = 3 * rp.life;
         ctx.beginPath();
-        ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
+        ctx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2);
         ctx.stroke();
         ctx.restore();
       });
     }
 
-    _drawParticles(ctx, world) {
-      world.particles.forEach((p) => {
-        ctx.save();
-        ctx.globalAlpha = Math.max(0, Math.min(1, p.life / p.maxLife));
-        ctx.translate(p.x, p.y);
-        ctx.rotate(p.rot);
-
-        if (p.kind === 'note') {
-          ctx.fillStyle = p.color;
-          ctx.strokeStyle = '#FFFFFF';
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.ellipse(0, 0, p.size * 0.75, p.size * 0.55, -0.35, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          ctx.beginPath();
-          ctx.moveTo(p.size * 0.6, 0);
-          ctx.lineTo(p.size * 0.6, -p.size * 1.9);
-          ctx.quadraticCurveTo(p.size * 1.35, -p.size * 1.6, p.size * 1.15, -p.size * 0.95);
-          ctx.strokeStyle = p.color;
-          ctx.lineWidth = 3.2;
-          ctx.stroke();
-        } else if (p.kind === 'star') {
-          ctx.fillStyle = p.color;
-          this._drawFourPointStar(ctx, 0, 0, p.size);
-        } else if (p.kind === 'heart') {
-          ctx.fillStyle = p.color;
-          const s = p.size * 0.65;
-          ctx.beginPath();
-          ctx.moveTo(0, s * 0.7);
-          ctx.bezierCurveTo(-s * 1.3, -s * 0.2, -s * 0.7, -s * 1.2, 0, -s * 0.4);
-          ctx.bezierCurveTo(s * 0.7, -s * 1.2, s * 1.3, -s * 0.2, 0, s * 0.7);
-          ctx.fill();
-        } else if (p.kind === 'steam') {
-          ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-          ctx.lineWidth = 3.5;
-          ctx.beginPath();
-          ctx.arc(0, 0, p.size, 0, Math.PI * 2);
-          ctx.stroke();
-        } else if (p.kind === 'drop') {
-          ctx.fillStyle = p.color;
-          const s = p.size;
-          ctx.beginPath();
-          ctx.moveTo(0, -s);
-          ctx.quadraticCurveTo(s * 0.75, s * 0.2, 0, s * 0.7);
-          ctx.quadraticCurveTo(-s * 0.75, s * 0.2, 0, -s);
-          ctx.fill();
-        } else if (p.kind === 'petal') {
-          ctx.fillStyle = p.color;
-          ctx.beginPath();
-          ctx.ellipse(0, 0, p.size * 0.55, p.size, 0, 0, Math.PI * 2);
-          ctx.fill();
-        } else {
-          ctx.fillStyle = p.color;
-          ctx.beginPath();
-          ctx.arc(0, 0, p.size * 0.6, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.restore();
-      });
-    }
-
-    _drawComet(ctx, world) {
-      if (world.celebrationTimer <= 0) return;
-      const cx = world.cometX * world.width;
-      const cy = world.height * 0.22 + Math.sin(world.cometX * Math.PI * 2) * world.height * 0.08;
-      const r = world.unit * 0.048;
-
+    _drawDustMotes(ctx, world, w, h) {
+      const sun = world.kitchen.sunlight;
+      if (sun < 0.1) return;
+      const wind = world.kitchen.wind;
       ctx.save();
-      // Rainbow ribbon tail behind comet
-      const colors = ['#FF7EB6', '#FFB833', '#FFE05C', '#7CE6A2', '#5EC8F2', '#A26BFF'];
-      colors.forEach((c, i) => {
-        ctx.strokeStyle = c;
-        ctx.lineWidth = 7;
-        ctx.lineCap = 'round';
+      world.dustMotes.forEach((m) => {
+        const mx = ((m.nx + world.time * 0.01 * (0.4 + wind * 2.0) * m.speed) % 1) * w;
+        const my = (m.ny + Math.sin(world.time * m.speed + m.phase) * 0.018) * h;
+        const tw = 0.35 + 0.65 * Math.sin(world.time * 2.0 + m.phase);
+        ctx.globalAlpha = tw * 0.42 * sun;
+        ctx.fillStyle = '#FFFCE0';
         ctx.beginPath();
-        ctx.moveTo(cx, cy + (i - 2.5) * 6);
-        ctx.quadraticCurveTo(cx - 110, cy + (i - 2.5) * 8 + Math.sin(world.time * 10 + i) * 14, cx - 240, cy + (i - 2.5) * 10);
-        ctx.stroke();
+        ctx.arc(mx, my, m.r, 0, Math.PI * 2);
+        ctx.fill();
       });
-
-      // Smiling rainbow star comet head
-      ctx.fillStyle = '#FFF58C';
-      ctx.strokeStyle = '#FF9F1C';
-      ctx.lineWidth = 3;
-      this._drawFourPointStar(ctx, cx, cy, r * 1.4);
-      ctx.beginPath();
-      ctx.arc(cx, cy, r * 0.68, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      this._drawSimpleFace(ctx, cx, cy + 2, r * 0.6, 0.55, false, 0.5, 0);
       ctx.restore();
     }
 
-    // Gentle non-verbal dotted arc hint ONLY if the child hasn't dragged a Sound-Blob yet after tapping
     _drawIdleHint(ctx, world) {
-      if (!world.started || world.hasDraggedOnce || world.blobs.length === 0 || world.idleHintTimer < 3.5) return;
-      const blob = world.blobs[0];
-      if (blob.dragging) return;
-
-      // Pick a friendly neighboring resident different from the blob's native source
-      const target = world.residents.find((r) => r.id !== blob.sourceResidentId) || world.residents[0];
+      if (!world.started || world.hasDraggedOnce || world.orbs.length === 0 || world.idleHintTimer < 3.6) return;
+      const orb = world.orbs[0];
+      if (orb.dragging) return;
+      const target = world.objects.find((o) => o.id !== orb.sourceId) || world.objects[0];
       if (!target) return;
 
-      const prog = (world.time * 0.55) % 1;
-      const midX = (blob.x + target.x) * 0.5;
-      const midY = Math.min(blob.y, target.y) - world.unit * 0.14;
+      const prog = (world.time * 0.5) % 1;
+      const midX = (orb.x + target.x) * 0.5;
+      const midY = Math.min(orb.y, target.y) - world.unit * 0.12;
       const inv = 1 - prog;
-      const hx = inv * inv * blob.x + 2 * inv * prog * midX + prog * prog * target.x;
-      const hy = inv * inv * blob.y + 2 * inv * prog * midY + prog * prog * target.y;
+      const hx = inv * inv * orb.x + 2 * inv * prog * midX + prog * prog * target.x;
+      const hy = inv * inv * orb.y + 2 * inv * prog * midY + prog * prog * target.y;
 
       ctx.save();
-      const fade = Math.min(1, (world.idleHintTimer - 3.5) * 0.8);
+      const fade = Math.min(1, (world.idleHintTimer - 3.6) * 0.7);
       ctx.globalAlpha = fade * 0.65;
       ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 4;
-      ctx.setLineDash([8, 10]);
+      ctx.lineWidth = 3;
+      ctx.setLineDash([6, 8]);
       ctx.beginPath();
-      ctx.moveTo(blob.x, blob.y);
+      ctx.moveTo(orb.x, orb.y);
       ctx.quadraticCurveTo(midX, midY, target.x, target.y);
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Glowing sparkle orb gliding along the path (no scary pointer arrow, just a magical firefly!)
       ctx.globalAlpha = fade * Math.sin(prog * Math.PI);
-      ctx.fillStyle = '#FFFCE0';
+      ctx.fillStyle = '#FFFFFF';
       ctx.beginPath();
-      ctx.arc(hx, hy, 14, 0, Math.PI * 2);
+      ctx.arc(hx, hy, 10, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#FF9AD5';
-      this._drawFourPointStar(ctx, hx, hy, 11);
       ctx.restore();
     }
 
-    // Zero-text welcoming opening screen: glowing smiling golden bell inviting one tap!
-    _drawOpeningBell(ctx, world, w, h) {
-      const open = world.curtainProgress;
-      const alpha = Math.max(0, 1 - open);
-      const bell = world.wakeBell;
-      const r = bell.radius * (1 + open * 0.5);
+    // Zero-text welcoming morning overlay: real glistening Glass Wind Chime inviting one tap!
+    _drawOpeningOverlay(ctx, world, w, h) {
+      const alpha = Math.max(0, 1 - world.openProgress);
+      const wc = world.wakeChime;
+      const r = wc.radius * (1 + world.openProgress * 0.35);
       const t = world.time;
 
       ctx.save();
       ctx.globalAlpha = alpha;
-
-      // Cozy dreamy twilight veil letting the colorful hills peek through
-      ctx.fillStyle = 'rgba(38, 34, 88, 0.52)';
+      ctx.fillStyle = 'rgba(42, 34, 26, 0.42)';
       ctx.fillRect(0, 0, w, h);
 
-      ctx.translate(bell.x, bell.y);
+      ctx.translate(wc.x, wc.y);
 
-      // Pulsing welcoming sound rings
+      // Gentle sunlit acoustic ripple rings
       for (let i = 0; i < 3; i++) {
-        const ring = (t * 0.55 + i / 3) % 1;
-        ctx.strokeStyle = `rgba(255, 240, 150, ${(1 - ring) * 0.72})`;
-        ctx.lineWidth = 4.5;
+        const ring = (t * 0.5 + i / 3) % 1;
+        ctx.strokeStyle = `rgba(255, 248, 224, ${(1 - ring) * 0.72})`;
+        ctx.lineWidth = 3.5;
         ctx.beginPath();
-        ctx.arc(0, 0, r * (0.95 + ring * 1.25), 0, Math.PI * 2);
+        ctx.arc(0, 0, r * (0.9 + ring * 1.2), 0, Math.PI * 2);
         ctx.stroke();
       }
 
-      // Gentle joyful sway
-      const sway = Math.sin(t * 2.6) * 0.14;
-      const pulse = 1 + Math.sin(t * 4.0) * 0.05;
-      ctx.scale(pulse, pulse);
-      ctx.rotate(sway);
-
-      // Soft warm glow behind bell
-      const g = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r * 1.45);
-      g.addColorStop(0, 'rgba(255, 236, 130, 0.85)');
-      g.addColorStop(1, 'rgba(255, 180, 220, 0)');
+      // Soft morning light halo
+      const g = ctx.createRadialGradient(0, 0, r * 0.2, 0, 0, r * 1.4);
+      g.addColorStop(0, 'rgba(255, 250, 228, 0.75)');
+      g.addColorStop(1, 'rgba(255, 250, 228, 0)');
       ctx.fillStyle = g;
       ctx.beginPath();
-      ctx.arc(0, 0, r * 1.45, 0, Math.PI * 2);
+      ctx.arc(0, 0, r * 1.4, 0, Math.PI * 2);
       ctx.fill();
 
-      // Cute floating musical notes orbiting the bell
-      ['#FF7EB6', '#5EC8F2', '#7CE6A2'].forEach((c, i) => {
-        const a = t * 1.4 + i * 2.1;
-        const nx = Math.cos(a) * r * 1.2;
-        const ny = Math.sin(a) * r * 0.9;
-        ctx.fillStyle = c;
-        ctx.beginPath();
-        ctx.arc(nx, ny, 9, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = c;
-        ctx.lineWidth = 3.5;
-        ctx.beginPath();
-        ctx.moveTo(nx + 7, ny);
-        ctx.lineTo(nx + 7, ny - 22);
-        ctx.lineTo(nx + 18, ny - 16);
-        ctx.stroke();
-      });
-
-      // Big friendly golden bell dome
-      const bGrad = ctx.createLinearGradient(-r * 0.6, -r * 0.8, r * 0.6, r * 0.7);
-      bGrad.addColorStop(0, '#FFF4A3');
-      bGrad.addColorStop(0.55, '#FFD046');
-      bGrad.addColorStop(1, '#FFA424');
-      ctx.fillStyle = bGrad;
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 5;
-      ctx.beginPath();
-      ctx.moveTo(-r * 0.82, r * 0.5);
-      ctx.bezierCurveTo(-r * 0.72, -r * 0.78, r * 0.72, -r * 0.78, r * 0.82, r * 0.5);
-      ctx.quadraticCurveTo(0, r * 0.72, -r * 0.82, r * 0.5);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Top ribbon loop
-      ctx.fillStyle = '#FF7EB6';
-      ctx.beginPath();
-      ctx.arc(0, -r * 0.66, r * 0.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Clapper sphere
-      ctx.fillStyle = '#FF8FA3';
-      ctx.beginPath();
-      ctx.arc(0, r * 0.68, r * 0.24, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Happy inviting smiling face!
-      this._drawSimpleFace(ctx, 0, r * 0.04, r * 0.76, 0.25 + Math.max(0, Math.sin(t * 2.6)) * 0.2, false, 0, 0);
-
+      // Swaying real glass wind chime centerpiece
+      ctx.rotate(Math.sin(t * 2.4) * 0.14);
+      const fakeObj = { angle: Math.sin(t * 2.4) * 0.12 };
+      this._drawGlassWindChime(ctx, fakeObj, r * 0.95, t, world);
       ctx.restore();
     }
 
-    _drawFourPointStar(ctx, x, y, r) {
+    _roundRect(ctx, x, y, w, h, rad) {
+      const rr = Math.min(rad, w * 0.5, h * 0.5);
       ctx.beginPath();
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * Math.PI * 2;
-        const rad = i % 2 === 0 ? r : r * 0.36;
-        const px = x + Math.cos(a) * rad;
-        const py = y + Math.sin(a) * rad;
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
+      ctx.moveTo(x + rr, y);
+      ctx.arcTo(x + w, y, x + w, y + h, rr);
+      ctx.arcTo(x + w, y + h, x, y + h, rr);
+      ctx.arcTo(x, y + h, x, y, rr);
+      ctx.arcTo(x, y, x + w, y, rr);
       ctx.closePath();
-      ctx.fill();
-    }
-
-    // --- GIANT SLEEPING HILL -> COSMIC SOUND-TITAN RENDERING ---
-
-    _drawHillSpiritOrTitan(ctx, world, w, h) {
-      const hill = world.hill;
-      if (!hill) return;
-      const t = world.time;
-      const lift = hill.liftProgress;
-
-      // 1. Before full liftoff: cute Sleeping Hill Face & 3 Glowing Awakening Heart-Buds on the green hill!
-      if (lift < 0.92) {
-        ctx.save();
-        ctx.globalAlpha = Math.max(0, 1 - lift * 1.4);
-        const hx = hill.sleepX;
-        const hy = hill.sleepY - lift * h * 0.15;
-        const r = Math.min(w, h) * 0.088;
-        const breathe = Math.sin(t * 2.1) * 3.5;
-
-        ctx.translate(hx, hy + breathe);
-
-        // Warm awakening aura behind the sleeping hill as energy builds!
-        const energyRatio = Math.min(1, hill.energy / 10);
-        if (energyRatio > 0.05) {
-          const glowR = r * (1.2 + energyRatio * 1.0);
-          const g = ctx.createRadialGradient(0, -r * 0.1, r * 0.2, 0, -r * 0.1, glowR);
-          g.addColorStop(0, `rgba(255, 245, 160, ${0.22 + energyRatio * 0.45})`);
-          g.addColorStop(1, 'rgba(255, 200, 240, 0)');
-          ctx.fillStyle = g;
-          ctx.beginPath();
-          ctx.arc(0, -r * 0.1, glowR, 0, Math.PI * 2);
-          ctx.fill();
-        }
-
-        // 3 Glowing Awakening Heart-Buds arching above the hill's eyes (1 -> 2 -> 3 = LIFTOFF!)
-        const budThresholds = [3.2, 6.5, 9.8];
-        [-0.75, 0, 0.75].forEach((ox, i) => {
-          const bx = ox * r * 0.85;
-          const by = -r * (0.72 + (i === 1 ? 0.18 : 0));
-          const lit = hill.energy >= budThresholds[i];
-          const fillFrac = i === 0
-            ? Math.min(1, hill.energy / 3.2)
-            : i === 1
-            ? Math.max(0, Math.min(1, (hill.energy - 3.2) / 3.3))
-            : Math.max(0, Math.min(1, (hill.energy - 6.5) / 3.5));
-          const pop = 1 + (hill.budAnims[i] || 0) * 0.45;
-
-          ctx.save();
-          ctx.translate(bx, by);
-          ctx.scale(pop, pop);
-
-          // Soft socket ring
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-          ctx.lineWidth = 2.4;
-          ctx.beginPath();
-          ctx.arc(0, 0, r * 0.22, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-
-          if (fillFrac > 0.02) {
-            ctx.fillStyle = lit ? (i === 0 ? '#FF85C0' : i === 1 ? '#FFE05C' : '#6FFFE9') : '#FFF4A3';
-            ctx.beginPath();
-            ctx.arc(0, 0, r * 0.2 * (0.35 + fillFrac * 0.65), 0, Math.PI * 2);
-            ctx.fill();
-          }
-          if (lit) {
-            ctx.fillStyle = '#FFFFFF';
-            this._drawFourPointStar(ctx, 0, 0, r * 0.24);
-          }
-          ctx.restore();
-        });
-
-        // Hill Eyes: Stage 0 = both peacefully sleeping; Stage 1 = left eye peeks open!; Stage 2 = BOTH eyes pop wide open!
-        const eyeSep = r * 0.48;
-        const eyeR = r * 0.16;
-        [-1, 1].forEach((side) => {
-          const ex = side * eyeSep;
-          const isOpen = (hill.stage === 1 && side === -1) || hill.stage >= 2;
-          if (isOpen) {
-            ctx.fillStyle = '#2F5E3F';
-            ctx.beginPath();
-            ctx.arc(ex + hill.lookX * 4, 0 + hill.lookY * 4, eyeR, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.fillStyle = '#FFFFFF';
-            this._drawFourPointStar(ctx, ex + hill.lookX * 4 - eyeR * 0.2, -eyeR * 0.25, eyeR * 0.65);
-          } else {
-            ctx.strokeStyle = '#3B784A';
-            ctx.lineWidth = 4;
-            ctx.lineCap = 'round';
-            ctx.beginPath();
-            ctx.arc(ex, 4, eyeR * 1.15, Math.PI * 0.15, Math.PI * 0.85);
-            ctx.stroke();
-          }
-        });
-
-        // Rosy hill cheeks
-        ctx.fillStyle = hill.stage >= 2 ? 'rgba(255, 130, 185, 0.72)' : 'rgba(255, 150, 180, 0.42)';
-        ctx.beginPath();
-        ctx.ellipse(-r * 0.85, r * 0.14, r * 0.22, r * 0.13, 0, 0, Math.PI * 2);
-        ctx.ellipse(r * 0.85, r * 0.14, r * 0.22, r * 0.13, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Cozy smile (or wide excited grin in Stage 2!)
-        if (hill.stage >= 2) {
-          ctx.fillStyle = '#E05286';
-          ctx.strokeStyle = '#2F5E3F';
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.arc(0, r * 0.14, r * 0.24, 0, Math.PI);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-        } else {
-          ctx.strokeStyle = '#3B784A';
-          ctx.lineWidth = 3.5;
-          ctx.lineCap = 'round';
-          ctx.beginPath();
-          ctx.arc(0, r * 0.08, r * 0.18, 0.18 * Math.PI, 0.82 * Math.PI);
-          ctx.stroke();
-
-          // Cute floating snoring sound-bubble when peacefully asleep (Stage 0)
-          if (hill.stage === 0) {
-            const p = (t * 0.5) % 1;
-            ctx.globalAlpha = Math.sin(p * Math.PI) * 0.65;
-            ctx.fillStyle = '#FFFFFF';
-            ctx.beginPath();
-            ctx.arc(r * 0.3 + p * r * 0.4, r * 0.05 - p * r * 0.65, r * (0.08 + p * 0.08), 0, Math.PI * 2);
-            ctx.fill();
-          }
-        }
-
-        ctx.restore();
-      }
-
-      // 2. COSMIC SOUND-TITAN (rises majestically into center sky during & after Stage 3 Liftoff!)
-      if (lift > 0.04) {
-        const r = hill.radius;
-        const primaryVoice = VOICES[hill.recipe.voices[0]] || VOICES.harp;
-        const secondVoice = hill.recipe.voices[1] ? VOICES[hill.recipe.voices[1]] : null;
-        const singProg = hill.singTimer > 0 ? Math.sin((hill.singTimer / hill.singDuration) * Math.PI) : 0;
-        const mouthAmt = Math.max(hill.mouthOpen, singProg);
-        const floatY = Math.sin(t * 2.1) * 10;
-
-        ctx.save();
-        ctx.globalAlpha = Math.min(1, lift * 1.35);
-        ctx.translate(hill.x, hill.y + floatY);
-
-        const popScale = (0.55 + lift * 0.45) * (1 + hill.hoverGlow * 0.08);
-        const sx = popScale * (1 - hill.squash * 0.16);
-        const sy = popScale * (1 + hill.squash * 0.16);
-        ctx.scale(sx, sy);
-
-        if (hill.recipe.wobble) {
-          const sh = Math.sin(t * 11) * 0.12;
-          ctx.transform(1, 0, sh, 1, 0, 0);
-        }
-
-        // Radiant cosmic halo behind the Giant Titan
-        const haloR = r * (1.85 + singProg * 0.35 + hill.hoverGlow * 0.25);
-        const hGrad = ctx.createRadialGradient(0, 0, r * 0.4, 0, 0, haloR);
-        hGrad.addColorStop(0, primaryVoice.light);
-        hGrad.addColorStop(0.55, 'rgba(255, 220, 255, 0.28)');
-        hGrad.addColorStop(1, 'rgba(180, 220, 255, 0)');
-        ctx.fillStyle = hGrad;
-        ctx.beginPath();
-        ctx.arc(0, 0, haloR, 0, Math.PI * 2);
-        ctx.fill();
-
-        // GIANT PASTEL RAINBOW WINGS flapping gracefully on both sides!
-        const flapAngle = Math.sin(t * 3.2 + hill.wingFlap) * 0.22 + singProg * 0.28;
-        const wingColors = ['#FF8EC7', '#FFE066', '#7EF5B5', '#7CE8FF'];
-        [-1, 1].forEach((side) => {
-          ctx.save();
-          ctx.translate(side * r * 0.85, r * 0.05);
-          ctx.scale(side, 1);
-          ctx.rotate(-0.18 + flapAngle);
-          for (let f = 0; f < 4; f++) {
-            ctx.save();
-            ctx.rotate(f * 0.24 - 0.32);
-            ctx.fillStyle = wingColors[f];
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
-            ctx.lineWidth = 3;
-            ctx.beginPath();
-            ctx.ellipse(r * (0.68 - f * 0.08), 0, r * (0.66 - f * 0.08), r * 0.22, 0, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.stroke();
-            ctx.restore();
-          }
-          ctx.restore();
-        });
-
-        // Harp giant cosmic petal ring BEHIND Titan when wearing Harp!
-        if (hill.recipe.voices.includes('harp')) {
-          this._drawHarpMutationBack(ctx, r * 1.15, t * 0.8);
-        }
-
-        // Giant Fluffy Pastel Cloud-Hill Titan Body (clean seamless silhouette!)
-        const bodyPuffs = [
-          [-r * 0.62, r * 0.18, r * 0.52],
-          [-r * 0.26, -r * 0.32, r * 0.56],
-          [r * 0.26, -r * 0.32, r * 0.56],
-          [r * 0.62, r * 0.18, r * 0.52],
-          [0, r * 0.14, r * 0.72],
-        ];
-        ctx.fillStyle = '#FFFFFF';
-        bodyPuffs.forEach(([px, py, pr]) => {
-          ctx.beginPath();
-          ctx.arc(px, py, pr + 4.5, 0, Math.PI * 2);
-          ctx.fill();
-        });
-
-        const bodyGrad = ctx.createLinearGradient(-r, -r, r, r);
-        bodyGrad.addColorStop(0, primaryVoice.light);
-        bodyGrad.addColorStop(0.55, secondVoice ? secondVoice.light : '#E8FFF6');
-        bodyGrad.addColorStop(1, primaryVoice.color);
-        ctx.fillStyle = bodyGrad;
-        bodyPuffs.forEach(([px, py, pr]) => {
-          ctx.beginPath();
-          ctx.arc(px, py, pr, 0, Math.PI * 2);
-          ctx.fill();
-        });
-
-        // Soft belly shimmer highlight
-        ctx.fillStyle = 'rgba(255,255,255,0.45)';
-        ctx.beginPath();
-        ctx.ellipse(0, -r * 0.38, r * 0.42, r * 0.18, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        // GIANT TITAN COSTUME MUTATIONS matching its current voice(s)!
-        const titanFakeRes = { id: 'titan', recipe: hill.recipe };
-        this._drawMutationsOverlay(ctx, titanFakeRes, r * 0.98, t);
-
-        // Giant joyful face with big twinkling star eyes & wide magnetic singing mouth!
-        this._drawSimpleFace(
-          ctx,
-          0,
-          r * 0.08,
-          r * 0.78,
-          Math.max(0.22, mouthAmt),
-          hill.blinking > 0,
-          hill.lookX,
-          hill.lookY,
-          true,
-          hill.recipe.wobble
-        );
-
-        ctx.restore();
-      }
-    }
-
-    // Sky-wide Universe Weather objects spawned by the Giant Cosmic Titan!
-    _drawCosmicWeatherBack(ctx, world, w, h) {
-      if (!world.cosmicEffects || world.cosmicEffects.length === 0) return;
-      world.cosmicEffects.forEach((ef) => {
-        const alpha = Math.min(1, ef.life / 0.6) * Math.min(1, (ef.maxLife - ef.life) * 3.5);
-        ctx.save();
-        ctx.globalAlpha = Math.max(0, alpha);
-        ctx.translate(ef.x, ef.y);
-        ctx.rotate(ef.rot);
-
-        if (ef.kind === 'catConstellation') {
-          const s = ef.size;
-          ctx.strokeStyle = '#FF9CE0';
-          ctx.fillStyle = 'rgba(255, 130, 210, 0.25)';
-          ctx.lineWidth = 3.5;
-          ctx.beginPath();
-          ctx.arc(0, 0, s, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          // Glowing cat ears
-          [-1, 1].forEach((side) => {
-            ctx.beginPath();
-            ctx.moveTo(side * s * 0.85, -s * 0.45);
-            ctx.lineTo(side * s * 0.95, -s * 1.45);
-            ctx.lineTo(side * s * 0.2, -s * 0.92);
-            ctx.closePath();
-            ctx.fill();
-            ctx.stroke();
-          });
-          ctx.fillStyle = '#FFFCE0';
-          this._drawFourPointStar(ctx, -s * 0.35, -s * 0.1, s * 0.22);
-          this._drawFourPointStar(ctx, s * 0.35, -s * 0.1, s * 0.22);
-        } else if (ef.kind === 'steamRing') {
-          ctx.strokeStyle = ef.color;
-          ctx.lineWidth = 6 * (ef.life / ef.maxLife);
-          ctx.beginPath();
-          ctx.arc(0, 0, ef.size, 0, Math.PI * 2);
-          ctx.stroke();
-        } else if (ef.kind === 'auroraDrop') {
-          const s = ef.size;
-          ctx.fillStyle = ef.color;
-          ctx.beginPath();
-          ctx.moveTo(0, -s * 1.4);
-          ctx.quadraticCurveTo(s * 0.9, s * 0.2, 0, s * 0.9);
-          ctx.quadraticCurveTo(-s * 0.9, s * 0.2, 0, -s * 1.4);
-          ctx.fill();
-          ctx.fillStyle = '#FFFFFF';
-          ctx.beginPath();
-          ctx.arc(-s * 0.18, -s * 0.1, s * 0.22, 0, Math.PI * 2);
-          ctx.fill();
-        } else if (ef.kind === 'starFlower') {
-          const s = ef.size;
-          for (let p = 0; p < 6; p++) {
-            ctx.save();
-            ctx.rotate((p / 6) * Math.PI * 2);
-            ctx.fillStyle = p % 2 === 0 ? '#FFE066' : '#FF9AD5';
-            ctx.beginPath();
-            ctx.ellipse(0, -s * 0.65, s * 0.28, s * 0.55, 0, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.restore();
-          }
-          ctx.fillStyle = '#FFFFFF';
-          ctx.beginPath();
-          ctx.arc(0, 0, s * 0.34, 0, Math.PI * 2);
-          ctx.fill();
-        }
-
-        ctx.restore();
-      });
-    }
-
-    // Glowing golden orbs flying from every player tap into the Sleeping Hill!
-    _drawEnergySparks(ctx, world) {
-      if (!world.energySparks || world.energySparks.length === 0) return;
-      world.energySparks.forEach((sp) => {
-        ctx.save();
-        ctx.fillStyle = 'rgba(255, 240, 140, 0.42)';
-        ctx.beginPath();
-        ctx.arc(sp.x, sp.y, 16, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#FFFCE0';
-        this._drawFourPointStar(ctx, sp.x, sp.y, 11);
-        ctx.restore();
-      });
-    }
-
-    // Playful visible arcing Sound-Blob tossed by the Hill in Stages 1 & 2 (show-don't-tell!)
-    _drawAutoSwaps(ctx, world) {
-      if (!world.autoSwaps || world.autoSwaps.length === 0) return;
-      world.autoSwaps.forEach((sw) => {
-        const v = VOICES[sw.recipe.voices[0]] || VOICES.meow;
-        ctx.save();
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
-        ctx.lineWidth = 4;
-        ctx.setLineDash([8, 8]);
-        ctx.beginPath();
-        ctx.moveTo(sw.sx, sw.sy);
-        ctx.quadraticCurveTo(sw.mx, sw.my, sw.tx, sw.ty);
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        ctx.translate(sw.x, sw.y);
-        ctx.fillStyle = v.light;
-        ctx.globalAlpha = 0.45;
-        ctx.beginPath();
-        ctx.arc(0, 0, 34, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.globalAlpha = 1;
-        ctx.fillStyle = v.color;
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 3.5;
-        ctx.beginPath();
-        ctx.arc(0, 0, 24, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        this._drawBlobMiniTrait(ctx, sw.recipe.voices[0], 0, -24, 11, world.time);
-        this._drawSimpleFace(ctx, 0, 2, 20, 0.45, false, 0, 0);
-        ctx.restore();
-      });
     }
   }
 
