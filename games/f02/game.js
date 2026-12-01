@@ -85,10 +85,31 @@
       this.worldFade = 0;
       this.emptyTapIdx = 0;
 
+      // Under-60s Plot Twist: Zero-G Rainbow Wonderland!
+      this.startRealTime = performance.now();
+      this.magicCharge = 0; // 0..100
+      this.chargeReadySince = null;
+      this.chargeReadyRealAt = null;
+      this.wonderUnlocked = false;
+      this.wonderMode = false;
+      this.wonderBlend = 0;
+      this.wonderLaunching = false;
+      this.wonderLaunchT = 0;
+      this.wonderLaunchFrom = 0;
+      this.wonderLaunchTo = 0;
+      this.wonderBurstDone = false;
+      this.chargeSparks = [];
+      this.ribbon = [];
+      this.ribbonNoteAccum = 0;
+      this.ribbonNoteIdx = 0;
+      this.paintingRibbon = false;
+      this.sunMoon = { angle: 0, spinVel: 0, pop: 0, giggleTimer: 0 };
+
       this.bindUI();
       this.bindPointer();
       this.resize();
       this.updateWorldButtons();
+      this.updateChargeRing();
 
       window.addEventListener('resize', () => this.resize());
       window.addEventListener('orientationchange', () => setTimeout(() => this.resize(), 120));
@@ -171,7 +192,26 @@
       flipBtn.addEventListener('pointerdown', e => {
         e.stopPropagation();
         this.audio.ensure();
-        this.triggerFlip();
+        if (this.wonderMode) {
+          this.triggerWonderPinwheel();
+        } else if (this.magicCharge >= 100) {
+          this.enterWonderMode();
+        } else {
+          this.triggerFlip();
+        }
+      });
+
+      // Unlockable Zero-G Rainbow Wonderland toggle button
+      const wonderBtn = document.getElementById('btn-wonder');
+      wonderBtn.addEventListener('pointerdown', e => {
+        e.stopPropagation();
+        this.audio.ensure();
+        if (this.wonderLaunching) return;
+        if (this.wonderMode) {
+          this.exitWonderMode();
+        } else {
+          this.enterWonderMode();
+        }
       });
 
       // Sound toggle button
@@ -232,14 +272,27 @@
           return;
         }
 
+        // 2.5 In Zero-G Wonder Mode, check Giant Center Sun-Moon & start Rainbow Ribbon painting!
+        if (this.wonderMode && this.wonderBlend > 0.5) {
+          if (Math.hypot(wpt.x, wpt.y + 8) < 96) {
+            this.tapSunMoon();
+            return;
+          }
+          this.paintingRibbon = true;
+          this.addRibbonPoint(wpt.x, wpt.y);
+          return;
+        }
+
         // 3. Check world interactive extras (like Star-Clovers in Meadow Side B!)
         if (this.currentWorld.onWorldTap && this.currentWorld.onWorldTap(wpt.x, wpt.y, this)) {
+          this.addMagicCharge(18, wpt.x, wpt.y);
           return;
         }
 
         // 4. Empty tap -> joyful gentle musical sparkle so no tap ever feels dead!
         this.audio.tap(this.emptyTapIdx++);
         this.spawnBurst(wpt.x, wpt.y, ['#FFF3B0', '#FF9EBB', '#72EFDD', '#FFFFFF'], 7, 'sparkle');
+        this.addMagicCharge(10, wpt.x, wpt.y);
       }, { passive: false });
 
       c.addEventListener('pointermove', e => {
@@ -261,17 +314,29 @@
             this.tassel.lastTickStep = step;
             this.audio.tasselTick(pull / 95);
           }
-          if (pull >= 78 && !this.isFlipping) {
+          if (pull >= 78 && !this.isFlipping && !this.wonderLaunching) {
             this.tassel.dragging = false;
             this.tassel.pullVel = -480;
             this.tassel.swingVel = 4.2;
             this.audio.tasselBell();
-            this.triggerFlip();
+            if (this.wonderMode) {
+              this.triggerWonderPinwheel();
+            } else if (this.magicCharge >= 100) {
+              this.enterWonderMode();
+            } else {
+              this.triggerFlip();
+            }
           }
           return;
         }
 
-        if (this.dragActor && this.dragActor.draggable && this.pointerMoved) {
+        if (this.paintingRibbon && this.wonderMode) {
+          const wpt = this.screenToWorld(sx, sy);
+          this.addRibbonPoint(wpt.x, wpt.y);
+          return;
+        }
+
+        if (this.dragActor && (this.dragActor.draggable || this.wonderMode) && this.pointerMoved) {
           // If dragging a rider out of a vehicle, unmount smoothly!
           if (this.dragActor.ridingId) {
             const v = this.currentWorld.getActor(this.dragActor.ridingId);
@@ -285,6 +350,18 @@
           this.dragActor.y = U.lerp(this.dragActor.y, targetY, 0.45);
           this.dragActor.vx = 0;
           this.dragActor.vy = 0;
+          if (this.wonderMode && Math.random() < 0.45) {
+            this.spawnParticle({
+              x: this.dragActor.x + (Math.random() - 0.5) * 34,
+              y: this.dragActor.y + (Math.random() - 0.5) * 34,
+              vx: (Math.random() - 0.5) * 40,
+              vy: (Math.random() - 0.5) * 40,
+              size: 7 + Math.random() * 5,
+              color: RAINBOW[Math.floor(Math.random() * RAINBOW.length)],
+              kind: 'star',
+              life: 0.7
+            });
+          }
           if (this.dragActor.onDrag) {
             this.dragActor.onDrag(this.dragActor, this.currentWorld, this);
           }
@@ -304,8 +381,19 @@
             this.tassel.pullVel = -420;
             this.tassel.swingVel = 4.5;
             this.audio.tasselBell();
-            this.triggerFlip();
+            if (this.wonderMode) {
+              this.triggerWonderPinwheel();
+            } else if (this.magicCharge >= 100) {
+              this.enterWonderMode();
+            } else {
+              this.triggerFlip();
+            }
           }
+          return;
+        }
+
+        if (this.paintingRibbon) {
+          this.paintingRibbon = false;
           return;
         }
 
@@ -313,18 +401,33 @@
           const actor = this.dragActor;
           this.dragActor = null;
           if (!this.pointerMoved) {
+            if (this.wonderMode) {
+              // In Zero-G Wonderland, tapping any floating friend does a joyful 360° somersault!
+              actor.somersaultVel = (actor.somersaultVel || 0) + 12.5;
+              actor.squashVel += 4.2;
+              actor.mood = 'giggle';
+              actor.moodTimer = 2.0;
+              actor.vx += (Math.random() - 0.5) * 140;
+              actor.vy += (Math.random() - 0.5) * 140;
+              this.audio.somersault();
+              this.spawnBurst(actor.x, actor.y, RAINBOW, 16, 'star');
+            }
             if (actor.onTap) actor.onTap(actor, this.currentWorld, this);
+            this.addMagicCharge(16, actor.x, actor.y);
           } else {
             // Check generous drop targets!
+            let combined = false;
             for (const other of this.currentWorld.actors) {
               if (other === actor) continue;
               const d = Math.hypot(actor.x - other.x, actor.y - other.y);
               if (d < actor.radius + other.radius + 26) {
                 if (actor.onDropOn && actor.onDropOn(actor, other, this.currentWorld, this)) {
+                  combined = true;
                   break;
                 }
               }
             }
+            this.addMagicCharge(combined ? 22 : 12, actor.x, actor.y);
           }
         }
       };
@@ -350,7 +453,7 @@
     }
 
     triggerFlip() {
-      if (this.isFlipping) return;
+      if (this.isFlipping || this.wonderLaunching) return;
       this.hasEverFlipped = true;
       this.isFlipping = true;
       this.flipMidTriggered = false;
@@ -366,6 +469,7 @@
       flipBtn.classList.toggle('flipped', this.side === 1);
 
       this.audio.flip(this.side === 1);
+      this.addMagicCharge(34, 0, 0);
       // Celebration sparkles along edges during flip
       for (let i = 0; i < 16; i++) {
         this.screenParticles.push({
@@ -378,6 +482,184 @@
           kind: 'sparkle',
           life: 0.9,
           maxLife: 0.9
+        });
+      }
+    }
+
+    // =========================================================================
+    // ZERO-G RAINBOW WONDERLAND (Guaranteed Under-60s Big Plot Twist!)
+    // =========================================================================
+    addMagicCharge(amount, wx = 0, wy = 0, silent = false) {
+      if (this.wonderMode || this.wonderLaunching) return;
+      const prev = this.magicCharge;
+      this.magicCharge = U.clamp(this.magicCharge + amount, 0, 100);
+      this.updateChargeRing();
+
+      if (!silent) {
+        const from = this.worldToScreen(wx, wy);
+        const flipBtn = document.getElementById('btn-flip');
+        const rect = flipBtn.getBoundingClientRect();
+        const tx = rect.left + rect.width / 2;
+        const ty = rect.top + rect.height / 2;
+        const sparkCount = amount >= 20 ? 3 : 2;
+        for (let i = 0; i < sparkCount; i++) {
+          this.chargeSparks.push({
+            sx: from.x + (Math.random() - 0.5) * 28,
+            sy: from.y + (Math.random() - 0.5) * 28,
+            tx,
+            ty,
+            t: -i * 0.08,
+            color: RAINBOW[Math.floor(Math.random() * RAINBOW.length)]
+          });
+        }
+        if (this.magicCharge < 100) {
+          this.audio.chargeSpark(this.magicCharge / 100);
+        }
+      }
+
+      if (prev < 100 && this.magicCharge >= 100) {
+        this.chargeReadySince = this.time;
+        this.chargeReadyRealAt = performance.now();
+        this.audio.chargeReady();
+        const flipBtn = document.getElementById('btn-flip');
+        flipBtn.classList.add('super-ready');
+        this.tassel.swingVel += 3.5;
+      }
+    }
+
+    updateChargeRing() {
+      const arc = document.getElementById('charge-arc');
+      if (!arc) return;
+      const circumference = 320.44;
+      const ratio = this.wonderMode ? 1 : U.clamp(this.magicCharge / 100, 0, 1);
+      arc.setAttribute('stroke-dashoffset', (circumference * (1 - ratio)).toFixed(2));
+    }
+
+    enterWonderMode() {
+      if (this.wonderLaunching) return;
+      this.hasEverFlipped = true;
+      this.isFlipping = false;
+      this.wonderMode = true;
+      this.wonderUnlocked = true;
+      this.wonderLaunching = true;
+      this.wonderLaunchT = 0;
+      this.wonderLaunchFrom = this.worldAngle;
+      this.wonderLaunchTo = this.worldAngle + PI * 4; // 2 joyful full pinwheel turns!
+      this.wonderBurstDone = false;
+      this.magicCharge = 100;
+      this.chargeReadySince = null;
+      this.lastInteractTime = this.time;
+      this.ribbon = [];
+      this.sunMoon.spinVel = 8;
+      this.sunMoon.pop = 1;
+      this.sunMoon.giggleTimer = 2.6;
+
+      // Update UI buttons
+      const flipBtn = document.getElementById('btn-flip');
+      flipBtn.classList.remove('hint-pulse', 'super-ready');
+      const wonderBtn = document.getElementById('btn-wonder');
+      wonderBtn.classList.add('unlocked', 'active-wonder');
+      this.updateChargeRing();
+
+      // Unmount riders so EVERY friend floats freely!
+      for (const a of this.currentWorld.actors) {
+        a.riderId = null;
+        a.ridingId = null;
+        a.mood = 'giggle';
+        a.moodTimer = 3.2;
+        a.somersaultAngle = 0;
+        a.somersaultVel = (Math.random() > 0.5 ? 1 : -1) * (8 + Math.random() * 4);
+      }
+
+      this.audio.wonderLaunch();
+    }
+
+    exitWonderMode() {
+      if (!this.wonderMode || this.wonderLaunching) return;
+      this.wonderMode = false;
+      this.magicCharge = 0;
+      this.chargeReadySince = null;
+      this.ribbon = [];
+      this.paintingRibbon = false;
+      this.worldAngle = this.side === 0 ? 0 : PI;
+      this.lastInteractTime = this.time;
+
+      for (const a of this.currentWorld.actors) {
+        a.somersaultAngle = 0;
+        a.somersaultVel = 0;
+      }
+
+      document.getElementById('btn-wonder').classList.remove('active-wonder');
+      document.getElementById('btn-flip').classList.remove('super-ready');
+      this.updateChargeRing();
+      this.audio.wonderExit();
+    }
+
+    triggerWonderPinwheel() {
+      if (this.wonderLaunching) return;
+      this.wonderLaunching = true;
+      this.wonderLaunchT = 0;
+      this.wonderLaunchFrom = this.worldAngle;
+      this.side = this.side === 0 ? 1 : 0;
+      this.wonderLaunchTo = this.worldAngle + PI * 3; // 1.5 joyful turns -> flips everyone mid-air!
+      this.wonderBurstDone = false;
+      document.getElementById('btn-flip').classList.toggle('flipped', this.side === 1);
+      this.sunMoon.spinVel += 10;
+      this.sunMoon.pop = 1;
+      this.sunMoon.giggleTimer = 2.2;
+      for (const a of this.currentWorld.actors) {
+        a.somersaultVel = (a.somersaultVel || 0) + 11;
+        a.squashVel += 4;
+        a.mood = 'giggle';
+        a.moodTimer = 2.0;
+      }
+      this.audio.sunMoonBoom();
+    }
+
+    tapSunMoon() {
+      this.sunMoon.spinVel += 11;
+      this.sunMoon.pop = 1;
+      this.sunMoon.giggleTimer = 2.2;
+      this.audio.sunMoonBoom();
+      this.spawnBurst(0, -8, RAINBOW, 28, 'star');
+      this.spawnBurst(0, -8, ['#FF9EBB', '#FFD166', '#72EFDD', '#D5B8FF'], 14, 'heart');
+      for (const a of this.currentWorld.actors) {
+        a.somersaultVel = (a.somersaultVel || 0) + 10;
+        a.squashVel += 3.8;
+        a.mood = 'giggle';
+        a.moodTimer = 2.0;
+        const ang = Math.atan2(a.y, a.x);
+        a.vx += Math.cos(ang) * 120;
+        a.vy += Math.sin(ang) * 120;
+      }
+    }
+
+    addRibbonPoint(wx, wy) {
+      const last = this.ribbon[this.ribbon.length - 1];
+      if (last) {
+        const d = Math.hypot(wx - last.x, wy - last.y);
+        if (d < 8) return;
+        this.ribbonNoteAccum += d;
+        if (this.ribbonNoteAccum > 58) {
+          this.ribbonNoteAccum = 0;
+          this.audio.ribbonNote(this.ribbonNoteIdx++);
+        }
+      } else {
+        this.audio.ribbonNote(this.ribbonNoteIdx++);
+      }
+      this.ribbon.push({ x: wx, y: wy, life: 1.25, maxLife: 1.25 });
+      if (this.ribbon.length > 52) this.ribbon.shift();
+
+      if (Math.random() < 0.6) {
+        this.spawnParticle({
+          x: wx + (Math.random() - 0.5) * 18,
+          y: wy + (Math.random() - 0.5) * 18,
+          vx: (Math.random() - 0.5) * 55,
+          vy: (Math.random() - 0.5) * 55,
+          size: 6 + Math.random() * 6,
+          color: RAINBOW[Math.floor(Math.random() * RAINBOW.length)],
+          kind: Math.random() < 0.5 ? 'sparkle' : 'star',
+          life: 0.75
         });
       }
     }
@@ -404,6 +686,19 @@
       this.flipBlend = 0;
       this.morph = 0;
       this.isFlipping = false;
+      this.ribbon = [];
+      this.paintingRibbon = false;
+      if (this.wonderMode) {
+        // Place actors nicely around the Giant Sun-Moon in Zero-G!
+        const list = this.currentWorld.actors;
+        list.forEach((a, i) => {
+          const ang = (i / list.length) * PI * 2 - PI / 2;
+          a.x = Math.cos(ang) * 310;
+          a.y = Math.sin(ang) * 175;
+          a.somersaultAngle = 0;
+          a.somersaultVel = 6;
+        });
+      }
       document.getElementById('btn-flip').classList.remove('flipped');
       this.updateWorldButtons();
     }
@@ -425,8 +720,17 @@
       this.flipBlend = 0;
       this.morph = 0;
       this.isFlipping = false;
+      this.wonderMode = false;
+      this.wonderBlend = 0;
+      this.wonderLaunching = false;
+      this.ribbon = [];
+      this.paintingRibbon = false;
+      this.magicCharge = 0;
+      this.chargeReadySince = null;
       this.worldFade = 0.85;
-      document.getElementById('btn-flip').classList.remove('flipped');
+      document.getElementById('btn-flip').classList.remove('flipped', 'super-ready');
+      document.getElementById('btn-wonder').classList.remove('active-wonder');
+      this.updateChargeRing();
       this.audio.worldSwitch();
       this.updateWorldButtons();
     }
@@ -436,6 +740,7 @@
       this.currentWorld.miracles[idx] = true;
       this.audio.miracle();
       this.spawnBurst(wx, wy, RAINBOW, 22, 'star');
+      this.addMagicCharge(25, wx, wy, true);
 
       const from = this.worldToScreen(wx, wy);
       const target = this.getStarSlotPos(idx);
@@ -564,6 +869,88 @@
         document.getElementById('btn-flip').classList.add('hint-pulse');
       }
 
+      // Real wall-clock passive charge & auto-trigger BEFORE first Wonder unlock -> 100% guaranteed < 60s!
+      if (!this.wonderUnlocked && !this.wonderMode && !this.wonderLaunching) {
+        const nowMs = performance.now();
+        const realElapsed = (nowMs - this.startRealTime) / 1000;
+        const passiveFloor = U.clamp((realElapsed / 34) * 100, 0, 100);
+        if (this.magicCharge < passiveFloor) {
+          this.addMagicCharge(passiveFloor - this.magicCharge, 0, 0, true);
+        }
+        const readyWaitSec = this.chargeReadyRealAt ? (nowMs - this.chargeReadyRealAt) / 1000 : 0;
+        if ((this.magicCharge >= 100 && readyWaitSec >= 4.0 && !this.isFlipping) || (realElapsed >= 40 && !this.isFlipping)) {
+          // Playful auto-tug on the Star-Bell Tassel so even a shy observer experiences the big twist!
+          this.tassel.pull = 54;
+          this.tassel.pullVel = -420;
+          this.tassel.swingVel = 5;
+          this.audio.tasselBell();
+          this.enterWonderMode();
+        }
+      }
+
+      // Smooth Wonder Mode visual blend
+      const targetWonder = this.wonderMode ? 1 : 0;
+      this.wonderBlend = U.lerp(this.wonderBlend, targetWonder, Math.min(1, dt * 3.4));
+
+      // Update Wonder Launch Pinwheel Spin
+      if (this.wonderLaunching) {
+        const dur = (this.wonderLaunchTo - this.wonderLaunchFrom) > PI * 2.5 ? 1.35 : 0.88;
+        this.wonderLaunchT += dt / dur;
+        if (this.wonderLaunchT >= 0.44 && !this.wonderBurstDone) {
+          this.wonderBurstDone = true;
+          // Giant joyful rainbow eruption!
+          for (let i = 0; i < 48; i++) {
+            const ang = (i / 48) * PI * 2;
+            const sp = 160 + Math.random() * 280;
+            this.screenParticles.push({
+              x: this.cx,
+              y: this.cy,
+              vx: Math.cos(ang) * sp,
+              vy: Math.sin(ang) * sp,
+              size: 10 + Math.random() * 11,
+              color: RAINBOW[i % RAINBOW.length],
+              kind: i % 4 === 0 ? 'heart' : (i % 4 === 1 ? 'note' : (i % 4 === 2 ? 'bubble' : 'star')),
+              life: 1.8 + Math.random() * 0.9,
+              maxLife: 2.7
+            });
+          }
+          // Arrange floating characters nicely around the Giant Sun-Moon!
+          const list = this.currentWorld.actors;
+          list.forEach((a, i) => {
+            const ang = (i / list.length) * PI * 2 - PI / 2;
+            a.vx = Math.cos(ang) * 190;
+            a.vy = Math.sin(ang) * 140;
+          });
+        }
+        if (this.wonderLaunchT >= 1) {
+          this.wonderLaunchT = 1;
+          this.wonderLaunching = false;
+          this.worldAngle = this.side === 0 ? 0 : PI;
+        } else {
+          const e = easeFlip(this.wonderLaunchT);
+          this.worldAngle = U.lerp(this.wonderLaunchFrom, this.wonderLaunchTo, e);
+        }
+      }
+
+      // Giant Center Sun-Moon animation
+      this.sunMoon.angle += dt * (0.35 + this.sunMoon.spinVel);
+      this.sunMoon.spinVel *= Math.pow(0.18, dt);
+      this.sunMoon.pop = Math.max(0, this.sunMoon.pop - dt * 2.6);
+      this.sunMoon.giggleTimer = Math.max(0, this.sunMoon.giggleTimer - dt);
+
+      // Update Charge Sparks flying to the Flip Medallion
+      for (let i = this.chargeSparks.length - 1; i >= 0; i--) {
+        const sp = this.chargeSparks[i];
+        sp.t += dt * 1.9;
+        if (sp.t >= 1) this.chargeSparks.splice(i, 1);
+      }
+
+      // Update Rainbow Gravity Ribbon points
+      for (let i = this.ribbon.length - 1; i >= 0; i--) {
+        this.ribbon[i].life -= dt;
+        if (this.ribbon[i].life <= 0) this.ribbon.splice(i, 1);
+      }
+
       // 1. Update 180-degree world flip animation
       if (this.isFlipping) {
         this.flipProgress += dt / this.flipDuration;
@@ -607,8 +994,27 @@
       // 3. Update world custom logic & actor spring physics
       this.currentWorld.update(dt, this);
 
-      for (const a of this.currentWorld.actors) {
+      const actors = this.currentWorld.actors;
+      const latestRibbon = this.ribbon.length ? this.ribbon[this.ribbon.length - 1] : null;
+
+      for (let idx = 0; idx < actors.length; idx++) {
+        const a = actors[idx];
         if (a.moodTimer > 0) a.moodTimer -= dt;
+
+        // Somersault rotation decay in Wonder Mode
+        if (a.somersaultVel) {
+          a.somersaultAngle = (a.somersaultAngle || 0) + a.somersaultVel * dt;
+          a.somersaultVel *= Math.pow(0.14, dt);
+          if (Math.abs(a.somersaultVel) < 0.12) {
+            a.somersaultVel = 0;
+          }
+        }
+        if (!a.somersaultVel && a.somersaultAngle) {
+          // Smoothly unwind to nearest upright 2*PI multiple!
+          const nearest = Math.round(a.somersaultAngle / (PI * 2)) * (PI * 2);
+          a.somersaultAngle = U.lerp(a.somersaultAngle, nearest, Math.min(1, dt * 6));
+          if (Math.abs(a.somersaultAngle - nearest) < 0.01) a.somersaultAngle = 0;
+        }
 
         // Harmonic squash-and-stretch spring
         const sqDiff = 1 - a.scaleY;
@@ -619,6 +1025,49 @@
         // Gentle wobble spring
         a.wobbleVel += (-a.wobble * 90 - a.wobbleVel * 8) * dt;
         a.wobble = U.clamp(a.wobble + a.wobbleVel * dt, -0.35, 0.35);
+
+        // ZERO-GRAVITY FLOATING PHYSICS IN WONDER MODE!
+        if (this.wonderMode && this.dragActor !== a) {
+          // Gentle orbital breeze around the Giant Center Sun-Moon
+          const orbitAng = (idx / actors.length) * PI * 2 + this.time * 0.38;
+          const targetX = latestRibbon ? latestRibbon.x + Math.cos(orbitAng) * 145 : Math.cos(orbitAng) * 335;
+          const targetY = latestRibbon ? latestRibbon.y + Math.sin(orbitAng) * 125 : Math.sin(orbitAng) * 185;
+          a.vx += (targetX - a.x) * (latestRibbon ? 3.2 : 1.45) * dt;
+          a.vy += (targetY - a.y) * (latestRibbon ? 3.2 : 1.45) * dt;
+
+          // Keep a clean bubble cushion around the Giant Center Sun-Moon so its smiling face is always clear!
+          const dCenter = Math.hypot(a.x, a.y + 8);
+          if (dCenter < 215 && dCenter > 0.1) {
+            const push = (215 - dCenter) * 7.5;
+            a.vx += (a.x / dCenter) * push * dt;
+            a.vy += ((a.y + 8) / dCenter) * push * dt;
+          }
+
+          // Plush balloon soft bounce between floating friends
+          for (let j = idx + 1; j < actors.length; j++) {
+            const b = actors[j];
+            const dx = a.x - b.x;
+            const dy = a.y - b.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist < 142 && dist > 0.1) {
+              const rep = (142 - dist) * 3.8 * dt;
+              const nx = dx / dist;
+              const ny = dy / dist;
+              a.vx += nx * rep;
+              a.vy += ny * rep;
+              b.vx -= nx * rep;
+              b.vy -= ny * rep;
+            }
+          }
+
+          a.x += a.vx * dt;
+          a.y += a.vy * dt;
+          a.vx *= Math.pow(0.22, dt);
+          a.vy *= Math.pow(0.22, dt);
+          a.x = U.clamp(a.x, -485, 485);
+          a.y = U.clamp(a.y, -245, 245);
+          continue;
+        }
 
         // Position settling toward Side A or Side B resting homes (unless dragged or riding!)
         if (this.dragActor !== a && !a.ridingId) {
@@ -718,6 +1167,9 @@
       ctx.save();
       ctx.translate(this.cx, this.cy);
       this.currentWorld.drawBackground(ctx, this.width, this.height, this);
+      if (this.wonderBlend > 0.01) {
+        this.drawWonderAurora(ctx, this.width, this.height);
+      }
       ctx.restore();
 
       // 2. Rotated World Layer (hills, ground, actors, particles)
@@ -726,10 +1178,24 @@
       ctx.scale(this.viewScale, this.viewScale);
       ctx.rotate(this.worldAngle + this.getTasselTilt());
 
+      // In Zero-G Wonderland, soften normal ground so the entire screen becomes weightless dream-space!
+      ctx.save();
+      ctx.globalAlpha = 1 - this.wonderBlend * 0.68;
       this.currentWorld.drawWorldDecor(ctx, this);
+      ctx.restore();
+
+      // Giant Smiling Sun-Moon right in the center during Zero-G Wonderland!
+      if (this.wonderBlend > 0.02) {
+        this.drawGiantSunMoon(ctx);
+      }
+
+      // Finger-paint glowing Rainbow Gravity Ribbon!
+      if (this.ribbon.length > 1) {
+        this.drawRainbowRibbon(ctx);
+      }
 
       // Magnetic drop-target glow rings while dragging!
-      if (this.dragActor) {
+      if (this.dragActor && !this.wonderMode) {
         this.drawCompatibleTargets(ctx, this.dragActor);
       }
 
@@ -743,11 +1209,36 @@
       });
 
       for (const a of sorted) {
-        this.drawActorShadow(ctx, a);
+        if (this.wonderBlend < 0.4) {
+          this.drawActorShadow(ctx, a);
+        }
         ctx.save();
         ctx.translate(a.x, a.y);
-        ctx.rotate(a.wobble);
-        ctx.scale(a.scaleX, a.scaleY);
+        const wFloatTilt = this.wonderBlend * Math.sin(this.time * 2.2 + a.bobPhase) * 0.16;
+        ctx.rotate(a.wobble + (a.somersaultAngle || 0) + wFloatTilt);
+        const wScale = 1 + this.wonderBlend * 0.1;
+        ctx.scale(a.scaleX * wScale, a.scaleY * wScale);
+
+        // Luminous pastel Zero-G bubble halo around every floating character!
+        if (this.wonderBlend > 0.08) {
+          ctx.save();
+          ctx.globalAlpha = this.wonderBlend * 0.46;
+          const haloG = ctx.createRadialGradient(0, 0, 26, 0, 0, 92);
+          haloG.addColorStop(0, 'rgba(255, 250, 220, 0.85)');
+          haloG.addColorStop(0.65, 'rgba(255, 175, 215, 0.35)');
+          haloG.addColorStop(1, 'rgba(255, 255, 255, 0)');
+          ctx.fillStyle = haloG;
+          ctx.beginPath();
+          ctx.arc(0, 0, 92, 0, PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(0, 0, 76, 0, PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+
         a.draw(ctx, a, this.currentWorld, this);
         ctx.restore();
       }
@@ -756,7 +1247,9 @@
       this.drawParticles(ctx, this.particles);
 
       // Gentle wordless thought-bubble hint (drawn upright in screen orientation!)
-      this.drawActiveHint(ctx);
+      if (!this.wonderMode) {
+        this.drawActiveHint(ctx);
+      }
 
       ctx.restore();
 
@@ -771,6 +1264,7 @@
       // 4. Screen-space UI elements (Top-center 5 Stars + Dangling Pull-Tassel + Celebration)
       this.drawStarMedallions(ctx);
       this.drawPullTassel(ctx);
+      this.drawChargeSparks(ctx);
       this.drawParticles(ctx, this.screenParticles);
       this.drawFlyingStars(ctx);
 
@@ -928,14 +1422,21 @@
       ctx.translate(tip.x, tip.y);
       ctx.rotate(-this.tassel.swing * 0.7);
 
-      // Gentle welcoming sparkle ring before first flip
-      if (!this.hasEverFlipped) {
-        const p = 1 + Math.sin(this.time * 4.2) * 0.16;
-        ctx.strokeStyle = 'rgba(255, 209, 102, 0.72)';
-        ctx.lineWidth = 3.5;
+      // Gentle welcoming sparkle ring before first flip, OR vibrant rainbow halo when Super-Ready!
+      const isSuper = this.magicCharge >= 100 || this.wonderMode;
+      if (!this.hasEverFlipped || isSuper) {
+        const p = 1 + Math.sin(this.time * (isSuper ? 6.5 : 4.2)) * 0.18;
+        ctx.strokeStyle = isSuper ? RAINBOW[Math.floor(this.time * 6) % RAINBOW.length] : 'rgba(255, 209, 102, 0.72)';
+        ctx.lineWidth = isSuper ? 5 : 3.5;
         ctx.beginPath();
-        ctx.arc(0, 0, 34 * p, 0, PI * 2);
+        ctx.arc(0, 0, (isSuper ? 37 : 34) * p, 0, PI * 2);
         ctx.stroke();
+        if (isSuper) {
+          for (let i = 0; i < 4; i++) {
+            const ang = this.time * 2.8 + (i * PI) / 2;
+            U.drawSparkle(ctx, Math.cos(ang) * 40, Math.sin(ang) * 40, 7, RAINBOW[i], 0.95);
+          }
+        }
       }
 
       // Soft tassel fringes below bell
@@ -1005,6 +1506,186 @@
           U.drawSparkle(ctx, p.x, p.y, p.size, p.color, 1);
         }
         ctx.restore();
+      }
+    }
+
+    drawWonderAurora(ctx, w, h) {
+      const wb = this.wonderBlend;
+      ctx.save();
+      ctx.globalAlpha = wb * 0.94;
+      // Luminous pastel aurora twilight base (Day + Night fused!)
+      const bg = ctx.createRadialGradient(0, 0, 40, 0, 0, Math.max(w, h) * 0.72);
+      bg.addColorStop(0, '#FFF0C9');
+      bg.addColorStop(0.35, '#FFB8D9');
+      bg.addColorStop(0.7, '#7B66C2');
+      bg.addColorStop(1, '#362E75');
+      ctx.fillStyle = bg;
+      ctx.fillRect(-w / 2, -h / 2, w, h);
+
+      // Slow-turning pastel rainbow kaleidoscope pinwheel rays!
+      ctx.save();
+      ctx.rotate(this.time * 0.22);
+      const rayCount = 12;
+      const rad = Math.hypot(w, h) * 0.65;
+      for (let i = 0; i < rayCount; i++) {
+        ctx.fillStyle = RAINBOW[i % RAINBOW.length];
+        ctx.globalAlpha = wb * 0.16;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        const a0 = (i / rayCount) * PI * 2;
+        const a1 = ((i + 0.52) / rayCount) * PI * 2;
+        ctx.arc(0, 0, rad, a0, a1);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Floating dreamy rainbow bokeh orbs & twinkling stars
+      ctx.globalAlpha = wb * 0.5;
+      for (let i = 0; i < 24; i++) {
+        const bx = Math.sin(i * 5.7 + this.time * 0.28) * (w * 0.46);
+        const by = Math.cos(i * 4.3 + this.time * 0.22) * (h * 0.44);
+        const br = 12 + (i % 4) * 9;
+        ctx.fillStyle = RAINBOW[i % RAINBOW.length];
+        ctx.globalAlpha = wb * 0.22;
+        ctx.beginPath();
+        ctx.arc(bx, by, br, 0, PI * 2);
+        ctx.fill();
+        U.drawSparkle(ctx, bx * 0.9, by * 0.9, 5 + (i % 3) * 2.5, '#FFFDF5', wb * 0.85);
+      }
+      ctx.restore();
+    }
+
+    drawGiantSunMoon(ctx) {
+      const wb = this.wonderBlend;
+      const popScale = wb * (1 + Math.sin(this.sunMoon.pop * PI) * 0.24);
+      ctx.save();
+      ctx.translate(0, -8);
+      // Counter-rotate gently so face stays friendly & legible while rays spin!
+      ctx.rotate(-(this.worldAngle + this.getTasselTilt()));
+      ctx.scale(popScale, popScale);
+
+      // Rotating outer rainbow sun-rays ring
+      ctx.save();
+      ctx.rotate(this.sunMoon.angle);
+      for (let i = 0; i < 16; i++) {
+        ctx.save();
+        ctx.rotate((i * PI * 2) / 16);
+        ctx.fillStyle = i % 2 === 0 ? '#FFD166' : RAINBOW[i % RAINBOW.length];
+        ctx.globalAlpha = 0.85;
+        ctx.beginPath();
+        ctx.moveTo(-11, -74);
+        ctx.lineTo(0, -108 - Math.sin(this.time * 5 + i) * 5);
+        ctx.lineTo(11, -74);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+
+      // Soft warm outer glow
+      const glow = ctx.createRadialGradient(0, 0, 50, 0, 0, 128);
+      glow.addColorStop(0, 'rgba(255, 240, 165, 0.72)');
+      glow.addColorStop(1, 'rgba(255, 255, 255, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, 0, 128, 0, PI * 2);
+      ctx.fill();
+
+      // Left half: Golden Sun; Right half: Dreamy Starry Moon
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(0, 0, 74, 0, PI * 2);
+      ctx.clip();
+      ctx.fillStyle = '#FFE066';
+      ctx.fillRect(-80, -80, 80, 160);
+      ctx.fillStyle = '#5F529E';
+      ctx.fillRect(0, -80, 80, 160);
+      // Little crescent & stars on moon half
+      ctx.fillStyle = '#FFF3B0';
+      U.drawSparkle(ctx, 42, -26, 9, '#FFF3B0');
+      U.drawSparkle(ctx, 48, 22, 7, '#FF9EBB');
+      U.drawSparkle(ctx, 26, -44, 6, '#72EFDD');
+      ctx.restore();
+
+      // Crisp cream storybook rim
+      ctx.strokeStyle = '#FFFDF7';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.arc(0, 0, 74, 0, PI * 2);
+      ctx.stroke();
+
+      // Cute golden 3-point Party Crown on top!
+      ctx.save();
+      ctx.translate(0, -76);
+      ctx.fillStyle = '#FFD166';
+      ctx.strokeStyle = '#E09F3E';
+      ctx.lineWidth = 3.5;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-28, 8);
+      ctx.lineTo(-34, -20);
+      ctx.lineTo(-12, -4);
+      ctx.lineTo(0, -28);
+      ctx.lineTo(12, -4);
+      ctx.lineTo(34, -20);
+      ctx.lineTo(28, 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      [-28, 0, 28].forEach((gx, i) => {
+        ctx.fillStyle = RAINBOW[i * 2];
+        ctx.beginPath();
+        ctx.arc(gx === 0 ? 0 : (gx < 0 ? -34 : 34), gx === 0 ? -28 : -20, 5.5, 0, PI * 2);
+        ctx.fill();
+      });
+      ctx.restore();
+
+      // Big joyful smiling face right in the center!
+      U.drawCuteFace(ctx, {
+        x: 0,
+        y: 6,
+        scale: 1.5,
+        mood: this.sunMoon.giggleTimer > 0 ? 'giggle' : 'happy',
+        eyeColor: '#3D2C56',
+        cheekColor: 'rgba(255, 130, 170, 0.72)'
+      });
+
+      ctx.restore();
+    }
+
+    drawRainbowRibbon(ctx) {
+      const pts = this.ribbon;
+      if (pts.length < 2) return;
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      for (let b = 0; b < RAINBOW.length; b++) {
+        const offset = (b - 2.5) * 6;
+        for (let i = 1; i < pts.length; i++) {
+          const p0 = pts[i - 1];
+          const p1 = pts[i];
+          const a = U.clamp(p1.life / p1.maxLife, 0, 1);
+          ctx.strokeStyle = RAINBOW[b];
+          ctx.globalAlpha = a * 0.85;
+          ctx.lineWidth = 7.5 * a + 2;
+          ctx.beginPath();
+          ctx.moveTo(p0.x, p0.y + offset);
+          ctx.lineTo(p1.x, p1.y + offset);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    drawChargeSparks(ctx) {
+      for (const sp of this.chargeSparks) {
+        if (sp.t < 0) continue;
+        const t = U.smoothstep(0, 1, sp.t);
+        const arc = Math.sin(t * PI) * -70;
+        const x = U.lerp(sp.sx, sp.tx, t);
+        const y = U.lerp(sp.sy, sp.ty, t) + arc;
+        U.drawSparkle(ctx, x, y, 10 - t * 3, sp.color, 1 - t * 0.2);
       }
     }
 
