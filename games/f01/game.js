@@ -66,6 +66,14 @@
   const PEEL_DISTANCE = 112;
   const STAGE_SCALE = 1.18;
 
+  // Magic Eclipse ("かげの だいへんしん") pacing — guaranteed well under 60s!
+  const ECLIPSE_MAX_STARS = 6;
+  const ECLIPSE_CHARGE_COOLDOWN = 0.32;
+  const ECLIPSE_AUTO_INTERVAL = 6.5;
+  const ECLIPSE_ENTER_DUR = 1.15;
+  const ECLIPSE_ACTIVE_DUR = 13.0;
+  const ECLIPSE_EXIT_DUR = 1.25;
+
   function clamp(v, lo, hi) {
     return v < lo ? lo : v > hi ? hi : v;
   }
@@ -132,6 +140,22 @@
       // Dance party state
       this.partyActive = false;
       this.partyBeatPulse = 0;
+
+      // Magic Eclipse ("にじの にっしょく・かげの だいへんしん") state
+      this.eclipse = {
+        state: 'idle', // 'idle' | 'entering' | 'active' | 'exiting'
+        timer: 0,
+        veil: 0,
+        charge: 0,
+        pendingStars: 0,
+        chargeCooldown: 0,
+        autoTimer: 0,
+        beatPulse: 0,
+        count: 0
+      };
+      this.flyingStars = [];
+      this.giantFriends = [];
+      this.candyStars = [];
 
       // Subtle paper grain pattern
       this.grainPattern = this._createGrainPattern();
@@ -381,6 +405,7 @@
       this.modeButtons.forEach((b) => {
         b.classList.toggle('is-active', b.dataset.mode === mode);
       });
+      this._emitChargeStar(this.sun.x, this.sun.y);
 
       // Celebratory sparkles around the light source
       const colors = mode === 'prism'
@@ -419,6 +444,12 @@
 
     _onToyDockTap(typeId, idx) {
       const existing = this.objects.find((o) => o.typeId === typeId);
+      if (this.eclipse.state !== 'idle') {
+        // During Eclipse, tapping a toy dock button makes a matching giant friend leap & firework!
+        const gf = this.giantFriends.find((g) => g.originTypeId === typeId) || this.giantFriends[0];
+        if (gf) this._bounceGiantFriend(gf);
+        return;
+      }
       if (existing) {
         // Make it jump & giggle!
         existing.jumpVy = -290;
@@ -458,6 +489,7 @@
       this._syncDockButtons();
       Audio.playToyDrop(idx);
       this._spawnSparkleBurst(spot.x, spot.y - 25, '#ffd966', 10);
+      this._emitChargeStar(spot.x, spot.y - 25);
     }
 
     _findOpenSpot() {
@@ -483,6 +515,13 @@
     }
 
     triggerDanceParty() {
+      if (this.eclipse.state !== 'idle') {
+        // During Eclipse Carnival, every Giant Shadow-Friend leaps & bursts fireworks!
+        for (const gf of this.giantFriends) {
+          this._bounceGiantFriend(gf);
+        }
+        return;
+      }
       this.partyActive = true;
       this.partyBtn.classList.add('is-dancing');
       for (const obj of this.objects) {
@@ -525,6 +564,10 @@
     }
 
     triggerBreeze() {
+      // If in Eclipse, gracefully exit Eclipse with the breeze!
+      if (this.eclipse.state === 'entering' || this.eclipse.state === 'active') {
+        this._beginEclipseExit();
+      }
       Audio.playBreeze();
       // Create pretty swirling breeze ribbons across the screen
       for (let i = 0; i < 6; i++) {
@@ -591,6 +634,7 @@
       const cy = obj.shadowCenter.y;
       this._spawnSparkleBurst(cx, cy, '#ffe066', 18);
       this._spawnEmoteParticles(cx, cy, mysteryId, 8);
+      this._emitChargeStar(cx, cy);
     }
 
     _peelShadowOff(obj, px, py, pointerId) {
@@ -648,6 +692,261 @@
         pState.offsetX = 0;
         pState.offsetY = 0;
       }
+      this._emitChargeStar(px, py);
+    }
+
+    // ==========================================================
+    // MAGIC ECLIPSE ("にじの にっしょく・かげの だいへんしん")
+    // ==========================================================
+    _sunStarSlotPos(idx) {
+      const a = -Math.PI * 0.5 + (idx / ECLIPSE_MAX_STARS) * Math.PI * 2 + this.sun.spin * 0.28;
+      const r = this.sun.radius + 28;
+      return {
+        x: this.sun.x + Math.cos(a) * r,
+        y: this.sun.y + Math.sin(a) * r
+      };
+    }
+
+    _emitChargeStar(fromX, fromY, bypassCooldown) {
+      const ec = this.eclipse;
+      if (ec.state !== 'idle') return;
+      if (ec.charge + ec.pendingStars >= ECLIPSE_MAX_STARS) return;
+      if (!bypassCooldown && ec.chargeCooldown > 0) return;
+
+      const slotIdx = ec.charge + ec.pendingStars;
+      ec.pendingStars++;
+      ec.chargeCooldown = ECLIPSE_CHARGE_COOLDOWN;
+      ec.autoTimer = 0;
+
+      const target = this._sunStarSlotPos(slotIdx);
+      const midX = (fromX + target.x) * 0.5 + (fromX < this.W * 0.5 ? -55 : 55);
+      const midY = Math.min(fromY, target.y) - 65;
+
+      this.flyingStars.push({
+        sx: fromX,
+        sy: fromY,
+        cx: midX,
+        cy: midY,
+        slotIdx,
+        t: 0,
+        dur: 0.48
+      });
+    }
+
+    _startEclipse() {
+      const ec = this.eclipse;
+      ec.state = 'entering';
+      ec.timer = 0;
+      ec.beatPulse = 0;
+      ec.count++;
+      this.flyingStars = [];
+      ec.pendingStars = 0;
+
+      // Clear any active drags cleanly
+      this.activePointers.clear();
+      this.sun.dragPointerId = null;
+      for (const o of this.objects) {
+        o.dragPointerId = null;
+        o.shadowDragPointerId = null;
+        o.pullX = 0;
+        o.pullY = 0;
+      }
+      for (const fs of this.freedShadows) fs.dragPointerId = null;
+
+      // Stop regular dance party if running
+      if (this.partyActive) {
+        Audio.stopParty();
+        this.partyActive = false;
+        this.partyBtn.classList.remove('is-dancing');
+      }
+
+      Audio.playEclipseStart();
+      this.sun.pulse = 1.4;
+
+      // Big rainbow sunburst from the Eclipse!
+      const rainbow = ['#5ef2ff', '#ff8ad4', '#ffe46b', '#78f5b5', '#c49bff', '#ffaa6b'];
+      for (let i = 0; i < 32; i++) {
+        const a = (i / 32) * Math.PI * 2;
+        const sp = 140 + Math.random() * 210;
+        this._addParticle({
+          x: this.sun.x,
+          y: this.sun.y,
+          vx: Math.cos(a) * sp,
+          vy: Math.sin(a) * sp,
+          size: 8 + Math.random() * 8,
+          color: rainbow[i % rainbow.length],
+          kind: 'star',
+          life: 1.0 + Math.random() * 0.4
+        });
+      }
+
+      // Build Giant Glowing Aurora Shadow-Friends & float objects up like surprised balloons!
+      this.giantFriends = [];
+      this.candyStars = [];
+      const count = Math.max(1, this.objects.length);
+      const floorYBase = clamp(this.H * 0.74, this.horizonY + 220, this.H - 120);
+
+      this.objects.forEach((obj, i) => {
+        obj.returnX = obj.x;
+        obj.returnY = obj.y;
+        // Balloon hover spot in the upper-mid sky!
+        obj.balloonTargetX = clamp(this.W * ((i + 1) / (count + 1)), 96, this.W - 96);
+        obj.balloonTargetY = this.horizonY + 46 + (i % 2 === 0 ? -10 : 22);
+        obj.balloonSpin = 0;
+        obj.balloonSpinVel = 0;
+        obj.jumpY = 0;
+        obj.jumpVy = 0;
+
+        const shapeId = obj.shadowless ? this._nextMysteryShape() : obj.shadowShape;
+        const startX = obj.shadowless ? obj.x : obj.shadowCenter.x;
+        const startY = obj.shadowless ? obj.y + 40 : obj.shadowCenter.y;
+        const targetX = clamp(this.W * ((i + 1) / (count + 1)), 120, this.W - 120);
+        const targetY = floorYBase + (i % 2 === 0 ? 18 : -16);
+
+        this.giantFriends.push({
+          uid: this.nextId++,
+          ownerObj: obj,
+          originTypeId: obj.typeId,
+          shapeId,
+          colorIdx: (i + ec.count) % Shapes.AURORA_PALETTES.length,
+          x: startX,
+          y: startY,
+          startX,
+          startY,
+          targetX,
+          targetY,
+          giantScale: 0.25,
+          scaleX: 1,
+          scaleY: 1,
+          hopY: 0,
+          hopVy: -220,
+          dancePhase: i * 1.1,
+          facing: i % 2 === 0 ? 1 : -1,
+          mood: 'starry',
+          moodTimer: 2.0,
+          bumpCooldown: 0,
+          dragPointerId: null
+        });
+      });
+
+      // Also include up to 2 freed shadows so nobody is left out!
+      const extraFreed = this.freedShadows.slice(0, Math.max(0, 6 - this.giantFriends.length));
+      extraFreed.forEach((fs, idx) => {
+        this.giantFriends.push({
+          uid: this.nextId++,
+          ownerObj: null,
+          originTypeId: fs.originTypeId,
+          shapeId: fs.shapeId,
+          colorIdx: (this.objects.length + idx + ec.count) % Shapes.AURORA_PALETTES.length,
+          x: fs.x,
+          y: fs.y,
+          startX: fs.x,
+          startY: fs.y,
+          targetX: clamp(fs.x, 120, this.W - 120),
+          targetY: clamp(floorYBase + 24, this.horizonY + 210, this.H - 115),
+          giantScale: 0.35,
+          scaleX: 1,
+          scaleY: 1,
+          hopY: 0,
+          hopVy: -240,
+          dancePhase: idx * 1.6,
+          facing: fs.facing || 1,
+          mood: 'giggle',
+          moodTimer: 2.0,
+          bumpCooldown: 0,
+          dragPointerId: null
+        });
+      });
+      this.freedShadows = [];
+    }
+
+    _beginEclipseExit() {
+      const ec = this.eclipse;
+      if (ec.state === 'exiting' || ec.state === 'idle') return;
+      ec.state = 'exiting';
+      ec.timer = 0;
+      this.activePointers.clear();
+      this.sun.dragPointerId = null;
+      for (const gf of this.giantFriends) {
+        gf.dragPointerId = null;
+        gf.exitStartX = gf.x;
+        gf.exitStartY = gf.y;
+      }
+      for (const obj of this.objects) {
+        obj.exitStartX = obj.x;
+        obj.exitStartY = obj.y;
+      }
+      Audio.playEclipseEnd();
+    }
+
+    _finishEclipse() {
+      const ec = this.eclipse;
+      ec.state = 'idle';
+      ec.timer = 0;
+      ec.veil = 0;
+      ec.charge = 0;
+      ec.pendingStars = 0;
+      ec.autoTimer = 0;
+      ec.chargeCooldown = 1.0;
+
+      // Magical souvenir: EVERY object lands with a brand-new Mystery Fantasy Shadow!
+      for (const obj of this.objects) {
+        obj.x = clamp(obj.returnX || obj.x, 86, this.W - 86);
+        obj.y = clamp(obj.returnY || obj.y, this.horizonY + 66, this.H - 150);
+        obj.balloonSpin = 0;
+        obj.balloonSpinVel = 0;
+        obj.shadowless = false;
+        obj.shadowShape = this._nextMysteryShape();
+        obj.shadowIsMystery = true;
+        obj.shadowIsSwapped = true;
+        obj.shadowAwake = true;
+        obj.shadowMood = 'starry';
+        obj.shadowMoodTimer = 3.2;
+        obj.shadowBounce = 1.1;
+        obj.happyTimer = 2.2;
+        obj.scaleX = 1.24;
+        obj.scaleY = 0.78;
+        this._updateShadowGeometry(obj);
+        this._spawnSparkleBurst(obj.shadowCenter.x, obj.shadowCenter.y, '#ffe066', 12);
+      }
+      this.giantFriends = [];
+      this.candyStars = [];
+    }
+
+    _bounceGiantFriend(gf) {
+      gf.hopVy = -380;
+      gf.scaleX = 1.28;
+      gf.scaleY = 0.76;
+      gf.colorIdx = (gf.colorIdx + 1) % Shapes.AURORA_PALETTES.length;
+      gf.mood = 'giggle';
+      gf.moodTimer = 1.6;
+      Audio.playGiantBounce(gf.colorIdx);
+      const pal = Shapes.AURORA_PALETTES[gf.colorIdx];
+      this._spawnSparkleBurst(gf.x, gf.y - 82, pal.top, 18);
+      this._spawnEmoteParticles(gf.x, gf.y - 90, gf.shapeId, 8);
+    }
+
+    _tapBalloonObject(obj) {
+      obj.balloonSpinVel = 13.5;
+      obj.scaleX = 1.25;
+      obj.scaleY = 0.8;
+      Audio.playBalloonPop();
+      this._spawnSparkleBurst(obj.x, obj.y - 34, '#fff29c', 12);
+      // Rain down 5 glowing Candy-Stars for the Giant Shadow-Friends below!
+      const colors = ['#5ef2ff', '#ff8ad4', '#ffe46b', '#78f5b5', '#c49bff'];
+      for (let i = 0; i < 5; i++) {
+        this.candyStars.push({
+          x: obj.x + (Math.random() - 0.5) * 44,
+          y: obj.y - 12,
+          vx: (Math.random() - 0.5) * 140,
+          vy: -110 - Math.random() * 80,
+          size: 11 + Math.random() * 5,
+          color: colors[i % colors.length],
+          rot: Math.random() * Math.PI * 2,
+          vrot: (Math.random() - 0.5) * 8,
+          floorY: clamp(this.H * 0.75 + (Math.random() - 0.5) * 70, this.horizonY + 200, this.H - 105)
+        });
+      }
     }
 
     _bindEvents() {
@@ -678,6 +977,70 @@
       const { x, y } = this._canvasPos(e);
       this.lastTapPos = { x, y, age: 0 };
 
+      // ---- ECLIPSE CARNIVAL INTERACTIONS ----
+      if (this.eclipse.state !== 'idle') {
+        if (this.eclipse.state !== 'active') return;
+
+        // 1. Grab the Rainbow Eclipse to swirl the Aurora Borealis!
+        if (dist(x, y, this.sun.x, this.sun.y) <= 82 && this.sun.dragPointerId === null) {
+          this.sun.dragPointerId = e.pointerId;
+          this.sun.pulse = 0.9;
+          this.activePointers.set(e.pointerId, {
+            kind: 'sun',
+            startX: x, startY: y, lastX: x, lastY: y, moved: 0,
+            offsetX: this.sun.x - x, offsetY: this.sun.y - y
+          });
+          return;
+        }
+
+        // 2. Hit-test Giant Glowing Shadow-Friends (front-to-back)
+        const sortedGiants = [...this.giantFriends].sort((a, b) => b.y - a.y);
+        for (const gf of sortedGiants) {
+          if (gf.dragPointerId !== null) continue;
+          const dx = (x - gf.x) / 96;
+          const dy = (y - (gf.y - 84)) / 108;
+          if (dx * dx + dy * dy <= 1.0) {
+            gf.dragPointerId = e.pointerId;
+            gf.scaleX = 1.22;
+            gf.scaleY = 0.82;
+            gf.mood = 'giggle';
+            gf.moodTimer = 1.4;
+            Audio.playGiantBounce(gf.colorIdx);
+            this._spawnEmoteParticles(x, y, gf.shapeId, 8);
+            this.activePointers.set(e.pointerId, {
+              kind: 'giant',
+              target: gf,
+              startX: x, startY: y, lastX: x, lastY: y, moved: 0,
+              offsetX: gf.x - x, offsetY: gf.y - y
+            });
+            return;
+          }
+        }
+
+        // 3. Hit-test Floating Balloon-Objects up in the sky!
+        for (const obj of this.objects) {
+          if (dist(x, y, obj.x, obj.y - 36) <= 68) {
+            this._tapBalloonObject(obj);
+            return;
+          }
+        }
+
+        // 4. Open space tap during Eclipse -> Big Rainbow Firework + Giant Friends trot over!
+        const pal = Shapes.AURORA_PALETTES[Math.floor(Math.random() * Shapes.AURORA_PALETTES.length)];
+        this._spawnSparkleBurst(x, y, pal.top, 20);
+        this.ripples.push({ x, y, r: 10, maxR: 110, life: 0.65 });
+        Audio.playGiantBounce(Math.floor(Math.random() * 5));
+        for (const gf of this.giantFriends) {
+          if (gf.dragPointerId === null) {
+            gf.targetX = clamp(x + (Math.random() - 0.5) * 220, 110, this.W - 110);
+            gf.targetY = clamp(Math.max(this.horizonY + 210, y + (Math.random() - 0.5) * 70), this.horizonY + 210, this.H - 115);
+            gf.hopVy = -230;
+          }
+        }
+        return;
+      }
+
+      // ---- NORMAL SUNLIT PLAY INTERACTIONS ----
       // 1. Hit-test Sun / Light Source
       if (dist(x, y, this.sun.x, this.sun.y) <= 74 && this.sun.dragPointerId === null) {
         this.sun.dragPointerId = e.pointerId;
@@ -767,6 +1130,7 @@
           obj.shadowBounce = 0.85;
           Audio.playShadowGiggle(obj.shadowStretch, obj.seed);
           this._spawnEmoteParticles(x, y, obj.shadowShape, 6);
+          this._emitChargeStar(x, y);
           this.activePointers.set(e.pointerId, {
             kind: 'shadow',
             target: obj,
@@ -783,6 +1147,7 @@
       // 5. Open stage tap -> playful sunbeam ripple + curious shadows peek!
       this.ripples.push({ x, y, r: 8, maxR: 72, life: 0.55 });
       Audio.playSunShimmer(x / Math.max(1, this.W), y / Math.max(1, this.H));
+      this._emitChargeStar(x, y);
       for (let i = 0; i < 6; i++) {
         const a = Math.random() * Math.PI * 2;
         const sp = 50 + Math.random() * 80;
@@ -827,6 +1192,9 @@
         this.sun.y = ny;
         this.sun.spin += dx * 0.012;
         Audio.playSunShimmer(nx / Math.max(1, this.W), ny / Math.max(1, this.horizonY));
+        if (this.eclipse.state === 'idle' && p.moved > 95) {
+          this._emitChargeStar(nx, ny);
+        }
 
         // Whipping sun quickly makes awake shadows playfully dizzy!
         if (speed > 24) {
@@ -884,6 +1252,46 @@
         fs.x = clamp(x + p.offsetX, 54, this.W - 54);
         fs.y = clamp(y + p.offsetY, this.horizonY + 26, this.H - 96);
         if (Math.abs(dx) > 1.5) fs.facing = dx > 0 ? 1 : -1;
+      } else if (p.kind === 'giant') {
+        const gf = p.target;
+        gf.x = clamp(x + p.offsetX, 92, this.W - 92);
+        gf.y = clamp(y + p.offsetY, this.horizonY + 140, this.H - 86);
+        gf.targetX = gf.x;
+        gf.targetY = gf.y;
+        if (Math.abs(dx) > 1.5) gf.facing = dx > 0 ? 1 : -1;
+
+        // Rainbow comet star trail!
+        if (Math.hypot(dx, dy) > 4 && Math.random() < 0.72) {
+          const pal = Shapes.AURORA_PALETTES[gf.colorIdx % Shapes.AURORA_PALETTES.length];
+          this._addParticle({
+            x: gf.x + (Math.random() - 0.5) * 48,
+            y: gf.y - 68 + (Math.random() - 0.5) * 48,
+            vx: -dx * 2 + (Math.random() - 0.5) * 40,
+            vy: -25 - Math.random() * 45,
+            size: 7 + Math.random() * 6,
+            color: Math.random() > 0.5 ? pal.top : '#fff5a8',
+            kind: 'star',
+            life: 0.65
+          });
+        }
+
+        // High-Five Boom when bumping into another Giant Shadow-Friend!
+        for (const other of this.giantFriends) {
+          if (other === gf || other.bumpCooldown > 0 || gf.bumpCooldown > 0) continue;
+          if (dist(gf.x, gf.y - 75, other.x, other.y - 75) < 118) {
+            gf.bumpCooldown = 0.7;
+            other.bumpCooldown = 0.7;
+            other.hopVy = -340;
+            other.colorIdx = (other.colorIdx + 1) % Shapes.AURORA_PALETTES.length;
+            other.mood = 'giggle';
+            other.moodTimer = 1.6;
+            const mx = (gf.x + other.x) * 0.5;
+            const my = (gf.y + other.y) * 0.5 - 82;
+            Audio.playHighFiveBoom();
+            this._spawnSparkleBurst(mx, my, '#ff9de2', 22);
+            this._spawnEmoteParticles(mx, my, 'rabbit', 8);
+          }
+        }
       }
     }
 
@@ -894,10 +1302,25 @@
 
       if (p.kind === 'sun') {
         this.sun.dragPointerId = null;
-        // Short tap on Sun -> cycle Light Mode!
-        if (p.moved < 16) {
+        if (this.eclipse.state === 'active') {
+          if (p.moved < 16) {
+            // Tapping the Rainbow Eclipse sends down a joyful rainbow firework burst!
+            this.sun.pulse = 1.1;
+            this._spawnSparkleBurst(this.sun.x, this.sun.y, '#5ef2ff', 22);
+            Audio.playHighFiveBoom();
+          }
+        } else if (p.moved < 16) {
+          // Short tap on Sun -> cycle Light Mode!
           const nextIdx = (MODES.indexOf(this.mode) + 1) % MODES.length;
           this.setMode(MODES[nextIdx]);
+        }
+      } else if (p.kind === 'giant') {
+        const gf = p.target;
+        gf.dragPointerId = null;
+        if (p.moved < 20) {
+          this._bounceGiantFriend(gf);
+        } else {
+          gf.hopVy = -200;
         }
       } else if (p.kind === 'object') {
         const obj = p.target;
@@ -914,7 +1337,10 @@
             obj.shadowMoodTimer = 1.2;
             obj.shadowBounce = 0.85;
             this._spawnEmoteParticles(obj.shadowCenter.x, obj.shadowCenter.y, obj.shadowShape, 5);
+            this._emitChargeStar(obj.x, obj.y - 30);
           }
+        } else {
+          this._emitChargeStar(obj.x, obj.y - 30);
         }
       } else if (p.kind === 'shadow') {
         const obj = p.target;
@@ -1175,9 +1601,233 @@
       this.lastTapPos.age += dt;
       this.sun.pulse = Math.max(0, this.sun.pulse - dt * 2.2);
       this.sun.whipEnergy = Math.max(0, this.sun.whipEnergy - dt * 1.4);
-      this.sun.spin += dt * (this.mode === 'prism' ? 0.9 : 0.25);
+      this.sun.spin += dt * (this.mode === 'prism' || this.eclipse.state !== 'idle' ? 0.9 : 0.25);
       this.partyBeatPulse = Math.max(0, this.partyBeatPulse - dt * 3.5);
 
+      const ec = this.eclipse;
+      ec.chargeCooldown = Math.max(0, ec.chargeCooldown - dt);
+      ec.beatPulse = Math.max(0, ec.beatPulse - dt * 3.2);
+
+      // Update flying magic star orbs arcing toward the Sun!
+      for (let i = this.flyingStars.length - 1; i >= 0; i--) {
+        const st = this.flyingStars[i];
+        st.t += dt / st.dur;
+        if (st.t >= 1) {
+          this.flyingStars.splice(i, 1);
+          ec.pendingStars = Math.max(0, ec.pendingStars - 1);
+          if (ec.state === 'idle' && ec.charge < ECLIPSE_MAX_STARS) {
+            ec.charge++;
+            this.sun.pulse = Math.max(this.sun.pulse, 0.78);
+            const slot = this._sunStarSlotPos(st.slotIdx);
+            this._spawnSparkleBurst(slot.x, slot.y, '#ffe46b', 10);
+            Audio.playStarCharge(ec.charge);
+            if (ec.charge >= ECLIPSE_MAX_STARS) {
+              this._startEclipse();
+            }
+          }
+        }
+      }
+
+      // Auto-charge fallback so even a gentle/passive player ALWAYS sees the Eclipse within ~40s (< 60s)!
+      if (ec.state === 'idle' && ec.charge + ec.pendingStars < ECLIPSE_MAX_STARS) {
+        ec.autoTimer += dt;
+        if (ec.autoTimer >= ECLIPSE_AUTO_INTERVAL) {
+          const donor = this.objects.find((o) => !o.shadowless && o.shadowAwake) || this.objects[0];
+          const fx = donor ? (donor.shadowless ? donor.x : donor.shadowCenter.x) : this.W * 0.5;
+          const fy = donor ? (donor.shadowless ? donor.y : donor.shadowCenter.y) : this.H * 0.6;
+          if (donor && !donor.shadowless) {
+            donor.shadowAwake = true;
+            donor.shadowBounce = 0.7;
+          }
+          this._emitChargeStar(fx, fy, true);
+        }
+      }
+
+      // ---- ECLIPSE STATE MACHINE UPDATE ----
+      if (ec.state !== 'idle') {
+        ec.timer += dt;
+
+        if (ec.state === 'entering') {
+          const p = clamp(ec.timer / ECLIPSE_ENTER_DUR, 0, 1);
+          const ease = 1 - Math.pow(1 - p, 3);
+          ec.veil = ease;
+
+          // Objects float up into the sky like surprised balloons!
+          for (const obj of this.objects) {
+            obj.x = lerp(obj.returnX, obj.balloonTargetX, ease);
+            obj.y = lerp(obj.returnY, obj.balloonTargetY, ease);
+            obj.scaleX = lerp(obj.scaleX, 1, Math.min(1, dt * 10));
+            obj.scaleY = lerp(obj.scaleY, 1, Math.min(1, dt * 10));
+          }
+          // Shadows rise and inflate into Giant Glowing Aurora Friends!
+          for (const gf of this.giantFriends) {
+            gf.x = lerp(gf.startX, gf.targetX, ease);
+            gf.y = lerp(gf.startY, gf.targetY, ease);
+            gf.giantScale = lerp(0.25, 1.0, ease);
+            gf.dancePhase += dt * 7;
+          }
+
+          if (p >= 1) {
+            ec.state = 'active';
+            ec.timer = 0;
+            ec.veil = 1;
+            Audio.startEclipseMusic((beatIdx) => {
+              ec.beatPulse = 1;
+              this.giantFriends.forEach((gf, idx) => {
+                if (gf.dragPointerId === null && (idx + beatIdx) % 2 === 0) {
+                  gf.hopVy = -240;
+                  gf.scaleX = 1.18;
+                  gf.scaleY = 0.85;
+                }
+              });
+            });
+          }
+        } else if (ec.state === 'active') {
+          ec.veil = 1;
+
+          // Gentle floating balloon bob + spin for objects up in the sky
+          for (const obj of this.objects) {
+            obj.scaleX = lerp(obj.scaleX, 1, Math.min(1, dt * 10));
+            obj.scaleY = lerp(obj.scaleY, 1, Math.min(1, dt * 10));
+            obj.balloonSpin += (obj.balloonSpinVel || 0) * dt;
+            obj.balloonSpinVel = lerp(obj.balloonSpinVel || 0, 0, Math.min(1, dt * 5));
+            obj.x = lerp(obj.x, obj.balloonTargetX + Math.sin(this.time * 1.4 + obj.uid) * 18, Math.min(1, dt * 4));
+            obj.y = lerp(obj.y, obj.balloonTargetY + Math.cos(this.time * 1.9 + obj.uid * 1.3) * 10, Math.min(1, dt * 4));
+          }
+
+          // Update Giant Glowing Shadow-Friends
+          for (const gf of this.giantFriends) {
+            gf.giantScale = lerp(gf.giantScale, 1.0, Math.min(1, dt * 8));
+            gf.scaleX = lerp(gf.scaleX, 1, Math.min(1, dt * 10));
+            gf.scaleY = lerp(gf.scaleY, 1, Math.min(1, dt * 10));
+            gf.bumpCooldown = Math.max(0, gf.bumpCooldown - dt);
+            gf.dancePhase += dt * 8.5;
+            if (gf.moodTimer > 0) {
+              gf.moodTimer -= dt;
+              if (gf.moodTimer <= 0) gf.mood = 'starry';
+            }
+            if (gf.hopY < 0 || gf.hopVy !== 0) {
+              gf.hopVy += 960 * dt;
+              gf.hopY += gf.hopVy * dt;
+              if (gf.hopY >= 0) {
+                gf.hopY = 0;
+                gf.hopVy = 0;
+                gf.scaleX = 1.18;
+                gf.scaleY = 0.84;
+              }
+            }
+            if (gf.dragPointerId === null) {
+              const dx = gf.targetX - gf.x;
+              const dy = gf.targetY - gf.y;
+              const d = Math.hypot(dx, dy);
+              if (d > 10) {
+                gf.x += (dx / d) * 115 * dt;
+                gf.y += (dy / d) * 115 * dt;
+                if (Math.abs(dx) > 4) gf.facing = dx > 0 ? 1 : -1;
+              }
+            }
+          }
+
+          // Update falling Candy-Stars from tapped balloon-objects!
+          for (let i = this.candyStars.length - 1; i >= 0; i--) {
+            const cs = this.candyStars[i];
+            cs.vy += 520 * dt;
+            cs.x += cs.vx * dt;
+            cs.y += cs.vy * dt;
+            cs.rot += cs.vrot * dt;
+
+            // Check if caught by a Giant Shadow-Friend or hits floor
+            let caught = null;
+            for (const gf of this.giantFriends) {
+              if (dist(cs.x, cs.y, gf.x, gf.y - 80) < 92) {
+                caught = gf;
+                break;
+              }
+            }
+            if (caught || cs.y >= cs.floorY) {
+              this._spawnSparkleBurst(cs.x, cs.y, cs.color, 9);
+              if (caught) {
+                caught.hopVy = Math.min(caught.hopVy, -240);
+                caught.mood = 'giggle';
+                caught.moodTimer = 1.2;
+                caught.scaleX = 1.22;
+                caught.scaleY = 0.8;
+              }
+              this.candyStars.splice(i, 1);
+            }
+          }
+
+          // Gentle celebratory sparkle snowfall
+          if (Math.random() < dt * 8) {
+            const rainbow = ['#5ef2ff', '#ff8ad4', '#ffe46b', '#78f5b5', '#c49bff'];
+            this._addParticle({
+              x: Math.random() * this.W,
+              y: this.horizonY + Math.random() * (this.H - this.horizonY - 90),
+              vx: (Math.random() - 0.5) * 30,
+              vy: -30 - Math.random() * 40,
+              size: 5 + Math.random() * 5,
+              color: rainbow[Math.floor(Math.random() * rainbow.length)],
+              kind: 'star',
+              life: 0.9
+            });
+          }
+
+          if (ec.timer >= ECLIPSE_ACTIVE_DUR) {
+            this._beginEclipseExit();
+          }
+        } else if (ec.state === 'exiting') {
+          const p = clamp(ec.timer / ECLIPSE_EXIT_DUR, 0, 1);
+          const ease = p * p * (3 - 2 * p);
+          ec.veil = 1 - ease;
+
+          for (const obj of this.objects) {
+            obj.x = lerp(obj.exitStartX, obj.returnX, ease);
+            obj.y = lerp(obj.exitStartY, obj.returnY, ease);
+            obj.balloonSpin = lerp(obj.balloonSpin || 0, 0, ease);
+          }
+          for (const gf of this.giantFriends) {
+            const tx = gf.ownerObj ? gf.ownerObj.returnX : gf.exitStartX;
+            const ty = gf.ownerObj ? gf.ownerObj.returnY + 46 : gf.exitStartY;
+            gf.x = lerp(gf.exitStartX, tx, ease);
+            gf.y = lerp(gf.exitStartY, ty, ease);
+            gf.giantScale = lerp(1.0, 0.18, ease);
+            gf.hopY = lerp(gf.hopY, 0, ease);
+          }
+
+          if (p >= 1) {
+            this._finishEclipse();
+          }
+        }
+
+        // Still update particles, ripples & breeze ribbons during Eclipse!
+        for (let i = this.particles.length - 1; i >= 0; i--) {
+          const pt = this.particles[i];
+          pt.age += dt;
+          if (pt.age >= pt.life) {
+            this.particles.splice(i, 1);
+            continue;
+          }
+          pt.vy += pt.gravity * dt;
+          pt.x += pt.vx * dt;
+          pt.y += pt.vy * dt;
+          pt.rot += pt.vrot * dt;
+        }
+        for (let i = this.ripples.length - 1; i >= 0; i--) {
+          const rp = this.ripples[i];
+          rp.life -= dt;
+          rp.r += 145 * dt;
+          if (rp.life <= 0) this.ripples.splice(i, 1);
+        }
+        for (let i = this.breezeLines.length - 1; i >= 0; i--) {
+          const bl = this.breezeLines[i];
+          bl.x += bl.vx * dt;
+          bl.life -= dt;
+          if (bl.life <= 0) this.breezeLines.splice(i, 1);
+        }
+        return;
+      }
+
+      // ---- NORMAL SUNLIT UPDATE ----
       // Update objects & attached shadows
       for (const obj of this.objects) {
         // Spring scale back to 1
@@ -1394,13 +2044,20 @@
       // 3. Soft Volumetric Sunbeam Cones radiating from Light Source
       this._renderLightBeams(ctx, theme);
 
+      // 3b. Magic Eclipse Aurora Borealis Wonderland Overlay!
+      if (this.eclipse.veil > 0.01) {
+        this._renderEclipseBackdrop(ctx, this.eclipse.veil);
+      }
+
       // 4. Tap ripples on the floor
       for (const rp of this.ripples) {
         const a = Math.max(0, rp.life / 0.55);
         ctx.save();
-        ctx.strokeStyle = this.mode === 'night'
-          ? `rgba(255, 236, 150, ${a * 0.65})`
-          : `rgba(255, 165, 110, ${a * 0.6})`;
+        ctx.strokeStyle = this.eclipse.veil > 0.3
+          ? `rgba(142, 245, 255, ${a * 0.78})`
+          : this.mode === 'night'
+            ? `rgba(255, 236, 150, ${a * 0.65})`
+            : `rgba(255, 165, 110, ${a * 0.6})`;
         ctx.lineWidth = 3.5;
         ctx.beginPath();
         ctx.ellipse(rp.x, rp.y, rp.r, rp.r * 0.58, 0, 0, Math.PI * 2);
@@ -1408,20 +2065,50 @@
         ctx.restore();
       }
 
-      // 5. Fusion Aura & Gooey Metaball Bridges + Attached Shadows
-      this._renderAllShadows(ctx, theme);
-
-      // 6. Freed Shadow Pets (scampering around on the floor!)
-      this._renderFreedShadows(ctx, theme);
-
-      // 7. Objects (sorted back-to-front by Y)
-      const sortedObjs = [...this.objects].sort((a, b) => a.y - b.y);
-      for (const obj of sortedObjs) {
-        this._renderObject(ctx, obj);
+      // 5 & 6. Shadows OR Giant Glowing Aurora Shadow-Friends!
+      if (this.eclipse.state === 'idle') {
+        this._renderAllShadows(ctx, theme);
+        this._renderFreedShadows(ctx, theme);
+      } else {
+        // Objects float in the sky behind the giant friends
+        const sortedObjs = [...this.objects].sort((a, b) => a.y - b.y);
+        for (const obj of sortedObjs) {
+          this._renderObject(ctx, obj);
+        }
+        // Giant Glowing Aurora Shadow-Friends take over the floor!
+        const sortedGiants = [...this.giantFriends].sort((a, b) => a.y - b.y);
+        for (const gf of sortedGiants) {
+          const look = this._computeEyeLook(gf.x, gf.y - 80);
+          Shapes.drawGiantShadowFriend(ctx, gf, this.time, look);
+        }
+        // Falling Candy-Stars from tapped balloon-objects
+        for (const cs of this.candyStars) {
+          ctx.save();
+          ctx.translate(cs.x, cs.y);
+          ctx.rotate(cs.rot);
+          Shapes.drawStar(ctx, 0, 0, cs.size, cs.size * 0.45, 5);
+          ctx.fillStyle = cs.color;
+          ctx.fill();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2;
+          ctx.stroke();
+          ctx.restore();
+        }
       }
 
-      // 8. Draggable Sun / Sunset / Prism / Moon-Lantern in the Sky
+      // 7. Objects in normal sunlit mode (sorted back-to-front by Y)
+      if (this.eclipse.state === 'idle') {
+        const sortedObjs = [...this.objects].sort((a, b) => a.y - b.y);
+        for (const obj of sortedObjs) {
+          this._renderObject(ctx, obj);
+        }
+      }
+
+      // 8. Draggable Sun / Sunset / Prism / Moon-Lantern / Rainbow Eclipse in the Sky
       this._renderLightOrb(ctx, theme);
+
+      // 8b. Flying magic star orbs arcing up into the Sun's 6-star halo!
+      this._renderFlyingStars(ctx);
 
       // 9. Breeze Ribbons
       for (const bl of this.breezeLines) {
@@ -1784,6 +2471,7 @@
     }
 
     _renderObject(ctx, obj) {
+      const isBalloon = this.eclipse.state !== 'idle';
       const wiggleAngle = Math.sin(this.time * 28) * obj.wiggle * 0.14;
       const sneezeShake = obj.sneezeTimer > 0 ? Math.sin(this.time * 65) * 4.5 : 0;
       const sneezeSquash = obj.sneezeTimer > 0 ? (1 - obj.sneezeTimer / 0.38) : 0;
@@ -1792,8 +2480,30 @@
       ctx.save();
       ctx.translate(obj.x + sneezeShake, obj.y + obj.jumpY);
 
-      // Soft warm contact shadow directly underneath the object base (disappears if shadowless!)
-      if (!obj.shadowless) {
+      if (isBalloon) {
+        // Floating balloon aura + cute wavy balloon string!
+        const bGlow = ctx.createRadialGradient(0, -34, 8, 0, -34, 58);
+        bGlow.addColorStop(0, 'rgba(255, 245, 200, 0.42)');
+        bGlow.addColorStop(1, 'rgba(255, 245, 200, 0)');
+        ctx.fillStyle = bGlow;
+        ctx.beginPath();
+        ctx.arc(0, -34, 58, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Wavy floating ribbon tether beneath floating balloon-object
+        ctx.strokeStyle = 'rgba(255, 232, 180, 0.55)';
+        ctx.lineWidth = 2.4;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(0, 2);
+        ctx.quadraticCurveTo(Math.sin(this.time * 4 + obj.uid) * 10, 22, Math.cos(this.time * 3 + obj.uid) * 8, 42);
+        ctx.stroke();
+
+        ctx.translate(0, -34);
+        ctx.rotate((obj.balloonSpin || 0) + Math.sin(this.time * 2.5 + obj.uid) * 0.12);
+        ctx.translate(0, 34);
+      } else if (!obj.shadowless) {
+        // Soft warm contact shadow directly underneath the object base (disappears if shadowless!)
         ctx.fillStyle = this.mode === 'night'
           ? 'rgba(8, 8, 28, 0.42)'
           : 'rgba(82, 54, 34, 0.18)';
@@ -1814,28 +2524,170 @@
         ctx.restore();
       }
 
-      ctx.rotate(wiggleAngle);
-      const sx = obj.scaleX * STAGE_SCALE * (1 + idleBreath + sneezeSquash * 0.18);
-      const sy = obj.scaleY * STAGE_SCALE * (1 - idleBreath - sneezeSquash * 0.22);
+      if (!isBalloon) ctx.rotate(wiggleAngle);
+      const bScale = isBalloon ? 0.88 : 1.0;
+      const sx = obj.scaleX * STAGE_SCALE * bScale * (1 + idleBreath + sneezeSquash * 0.18);
+      const sy = obj.scaleY * STAGE_SCALE * bScale * (1 - idleBreath - sneezeSquash * 0.22);
       ctx.scale(sx, sy);
 
       Shapes.drawObject(ctx, obj.typeId, this.time + obj.uid, {
-        shadowless: obj.shadowless,
-        sneezeProgress: sneezeSquash,
+        shadowless: obj.shadowless || isBalloon,
+        sneezeProgress: isBalloon ? 0 : sneezeSquash,
         happyTimer: obj.happyTimer
       });
 
       ctx.restore();
     }
 
+    _renderEclipseBackdrop(ctx, veil) {
+      ctx.save();
+      ctx.globalAlpha = veil;
+
+      // Deep velvety twilight-lavender dream sky & glowing stage floor
+      const skyGrad = ctx.createLinearGradient(0, 0, 0, this.H);
+      skyGrad.addColorStop(0, '#121038');
+      skyGrad.addColorStop(0.32, '#281d5c');
+      skyGrad.addColorStop(0.33, '#221a52');
+      skyGrad.addColorStop(1, '#12123a');
+      ctx.fillStyle = skyGrad;
+      ctx.fillRect(0, 0, this.W, this.H);
+
+      // Flowing Rainbow Aurora Borealis Curtains swayed by the Eclipse position!
+      const swayX = (this.sun.x / Math.max(1, this.W) - 0.5) * 160;
+      const auroraColors = [
+        ['rgba(94, 242, 255, 0.34)', 'rgba(94, 242, 255, 0)'],
+        ['rgba(255, 138, 212, 0.30)', 'rgba(255, 138, 212, 0)'],
+        ['rgba(120, 245, 181, 0.28)', 'rgba(120, 245, 181, 0)']
+      ];
+      auroraColors.forEach(([c0, c1], band) => {
+        ctx.save();
+        ctx.beginPath();
+        const baseY = this.horizonY * (0.35 + band * 0.26);
+        ctx.moveTo(0, baseY + 95);
+        for (let x = 0; x <= this.W; x += 44) {
+          const wave = Math.sin(x * 0.007 + this.time * (1.2 + band * 0.3) + band * 2.1) * 28
+            + Math.cos((x - swayX) * 0.011 - this.time * 0.8) * 16;
+          ctx.lineTo(x, baseY + wave);
+        }
+        ctx.lineTo(this.W, baseY + 135);
+        ctx.lineTo(0, baseY + 135);
+        ctx.closePath();
+        const ag = ctx.createLinearGradient(0, baseY - 30, 0, baseY + 125);
+        ag.addColorStop(0, c0);
+        ag.addColorStop(1, c1);
+        ctx.fillStyle = ag;
+        ctx.fill();
+        ctx.restore();
+      });
+
+      // Twinkling sky stars
+      for (const d of this.ambientDots) {
+        const sx = d.x * this.W;
+        const sy = d.y * (this.horizonY + 80);
+        const tw = 0.4 + 0.6 * Math.abs(Math.sin(this.time * d.speed * 3 + d.phase));
+        ctx.fillStyle = `rgba(255, 246, 200, ${tw})`;
+        Shapes.drawStar(ctx, sx, sy, d.r * 1.9, d.r * 0.7, 4);
+        ctx.fill();
+      }
+
+      // Luminous horizon ribbon
+      const hGlow = ctx.createLinearGradient(0, this.horizonY - 6, this.W, this.horizonY + 4);
+      hGlow.addColorStop(0, '#5ef2ff');
+      hGlow.addColorStop(0.5, '#ff8ad4');
+      hGlow.addColorStop(1, '#ffe46b');
+      ctx.fillStyle = hGlow;
+      ctx.globalAlpha = veil * 0.65;
+      ctx.fillRect(0, this.horizonY - 4, this.W, 6);
+
+      ctx.restore();
+    }
+
+    _renderFlyingStars(ctx) {
+      for (const st of this.flyingStars) {
+        const target = this._sunStarSlotPos(st.slotIdx);
+        const u = clamp(st.t, 0, 1);
+        const inv = 1 - u;
+        const x = inv * inv * st.sx + 2 * inv * u * st.cx + u * u * target.x;
+        const y = inv * inv * st.sy + 2 * inv * u * st.cy + u * u * target.y;
+
+        ctx.save();
+        // Glowing trail
+        const g = ctx.createRadialGradient(x, y, 2, x, y, 22);
+        g.addColorStop(0, 'rgba(255, 244, 150, 0.9)');
+        g.addColorStop(1, 'rgba(255, 196, 120, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(x, y, 22, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.translate(x, y);
+        ctx.rotate(this.time * 10);
+        Shapes.drawStar(ctx, 0, 0, 12, 5.2, 5);
+        ctx.fillStyle = '#fff394';
+        ctx.fill();
+        ctx.strokeStyle = '#ff9838';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
     _renderLightOrb(ctx, theme) {
       const { x, y, radius, spin, pulse } = this.sun;
       const bob = Math.sin(this.time * 2.1) * 3.5;
-      const scale = 1 + pulse * 0.22;
+      const scale = 1 + pulse * 0.22 + (this.eclipse.beatPulse || 0) * 0.12;
 
       ctx.save();
       ctx.translate(x, y + bob);
       ctx.scale(scale, scale);
+
+      if (this.eclipse.veil > 0.35) {
+        // SMILING RAINBOW MAGIC ECLIPSE!
+        const corona = ctx.createRadialGradient(0, 0, radius * 0.72, 0, 0, radius * 2.4);
+        corona.addColorStop(0, 'rgba(255, 235, 130, 0.92)');
+        corona.addColorStop(0.32, 'rgba(255, 130, 212, 0.65)');
+        corona.addColorStop(0.62, 'rgba(94, 242, 255, 0.34)');
+        corona.addColorStop(1, 'rgba(94, 242, 255, 0)');
+        ctx.fillStyle = corona;
+        ctx.beginPath();
+        ctx.arc(0, 0, radius * 2.4, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Rotating sparkling aurora crown rays
+        ctx.save();
+        ctx.rotate(spin * 1.1);
+        const rayColors = ['#5ef2ff', '#ff8ad4', '#ffe46b', '#78f5b5', '#c49bff', '#ffaa6b'];
+        for (let i = 0; i < 12; i++) {
+          const a = (i / 12) * Math.PI * 2;
+          ctx.strokeStyle = rayColors[i % rayColors.length];
+          ctx.lineWidth = 5.5;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * (radius * 1.02), Math.sin(a) * (radius * 1.02));
+          ctx.lineTo(Math.cos(a) * (radius * (i % 2 === 0 ? 1.52 : 1.32)), Math.sin(a) * (radius * (i % 2 === 0 ? 1.52 : 1.32)));
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // Blazing golden-rainbow diamond ring
+        ctx.beginPath();
+        ctx.arc(0, 0, radius * 0.94, 0, Math.PI * 2);
+        ctx.fillStyle = '#21194a';
+        ctx.fill();
+        ctx.lineWidth = 6;
+        ctx.strokeStyle = '#ffe875';
+        ctx.stroke();
+
+        // Smiling happy Eclipse face!
+        Shapes.drawShadowFace(ctx, 0, 2, {
+          scale: 0.95,
+          mood: 'giggle',
+          time: this.time,
+          isNight: true
+        });
+        ctx.restore();
+        return;
+      }
 
       // Soft outer halo
       const halo = ctx.createRadialGradient(0, 0, radius * 0.4, 0, 0, radius * 2.2);
@@ -1992,6 +2844,39 @@
       }
 
       ctx.restore();
+
+      // Draw the 6 Magic Star Slots orbiting around the Light Orb (visual buildup to Magic Eclipse!)
+      if (this.eclipse.state === 'idle') {
+        const starColors = ['#ffe46b', '#ff9ad5', '#5ef2ff', '#78f5b5', '#c49bff', '#ffba66'];
+        for (let i = 0; i < ECLIPSE_MAX_STARS; i++) {
+          const pos = this._sunStarSlotPos(i);
+          const lit = i < this.eclipse.charge;
+          ctx.save();
+          ctx.translate(pos.x, pos.y + bob);
+          if (lit) {
+            const p = 1 + Math.sin(this.time * 6 + i) * 0.14 + (this.eclipse.charge === ECLIPSE_MAX_STARS - 1 ? 0.12 : 0);
+            ctx.scale(p, p);
+            Shapes.drawStar(ctx, 0, 0, 10.5, 4.6, 5);
+            ctx.fillStyle = starColors[i % starColors.length];
+            ctx.fill();
+            ctx.strokeStyle = this.mode === 'night' ? '#ffffff' : '#9c5c1e';
+            ctx.lineWidth = 1.8;
+            ctx.stroke();
+          } else {
+            Shapes.drawStar(ctx, 0, 0, 8.2, 3.8, 5);
+            ctx.fillStyle = this.mode === 'night'
+              ? 'rgba(255, 255, 255, 0.12)'
+              : 'rgba(255, 255, 255, 0.46)';
+            ctx.fill();
+            ctx.strokeStyle = this.mode === 'night'
+              ? 'rgba(255, 240, 175, 0.42)'
+              : 'rgba(210, 145, 70, 0.45)';
+            ctx.lineWidth = 1.6;
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      }
     }
 
     _renderAmbientMotes(ctx) {
