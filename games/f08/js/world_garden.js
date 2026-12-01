@@ -17,24 +17,104 @@
 
   // ONE clear, unmistakable real-world event at a time!
   const focalEvents = [
-    { id: 'petals',        focusX: 360, focusY: 440, focusR: 370, dur: 3.4, shiftsBase: null },
+    { id: 'petals',        focusX: 480, focusY: 460, focusR: 480, dur: 3.4, shiftsBase: null },
     { id: 'dandelion',     focusX: 585, focusY: 465, focusR: 260, dur: 3.1, shiftsBase: null },
     { id: 'nightfall',     focusX: 600, focusY: 380, focusR: 680, dur: 3.2, shiftsBase: 'night' },
     { id: 'morning_reset', focusX: 600, focusY: 380, focusR: 680, dur: 2.6, shiftsBase: 'noon', resetsCompleted: true }
   ];
 
-  // Deterministic fallen sakura petal carpet positions on the green lawn
-  const CARPET_PETALS = [];
-  for (let i = 0; i < 92; i++) {
-    const t0 = i / 92;
-    CARPET_PETALS.push({
-      x: 52 + ((i * 137) % 1080),
-      y: 472 + ((i * 83) % 245),
-      size: 6.2 + (i % 4) * 1.4,
-      rot: (i * 1.1) % (Math.PI * 2),
-      col: i % 3 === 0 ? '#f7b8ca' : i % 3 === 1 ? '#fad2df' : '#f2c4d4',
-      arriveAt: t0 * 0.85
+  // Cached offscreen canvases for a rich, unmistakable, 60fps real sakura petal carpet!
+  const carpetCache = {};
+  function getPetalCarpetCanvas(W, H, theme) {
+    const key = W + 'x' + H + ':' + theme;
+    if (carpetCache[key]) return carpetCache[key];
+
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const g = c.getContext('2d');
+    const lawnTop = H * 0.60;
+    const isNight = theme === 'night';
+    const isEvening = theme === 'evening';
+
+    // 1. Thick organic wind-blown sakura petal blanket covering the lawn!
+    g.save();
+    g.beginPath();
+    g.moveTo(0, lawnTop + 6);
+    g.bezierCurveTo(W * 0.22, lawnTop - 4, W * 0.50, lawnTop + 14, W * 0.78, lawnTop + 4);
+    g.quadraticCurveTo(W * 0.90, lawnTop + 10, W, lawnTop + 16);
+    g.lineTo(W, H);
+    g.lineTo(0, H);
+    g.closePath();
+
+    const baseGrad = g.createLinearGradient(0, lawnTop, 0, H);
+    if (isNight) {
+      baseGrad.addColorStop(0, 'rgba(132, 114, 148, 0.78)');
+      baseGrad.addColorStop(0.45, 'rgba(148, 128, 164, 0.88)');
+      baseGrad.addColorStop(1, 'rgba(120, 102, 138, 0.92)');
+    } else if (isEvening) {
+      baseGrad.addColorStop(0, 'rgba(240, 168, 162, 0.80)');
+      baseGrad.addColorStop(0.45, 'rgba(246, 182, 174, 0.90)');
+      baseGrad.addColorStop(1, 'rgba(232, 152, 150, 0.94)');
+    } else {
+      baseGrad.addColorStop(0, 'rgba(248, 198, 214, 0.82)');
+      baseGrad.addColorStop(0.45, 'rgba(252, 210, 224, 0.92)');
+      baseGrad.addColorStop(1, 'rgba(244, 186, 206, 0.95)');
+    }
+    g.fillStyle = baseGrad;
+    g.fill();
+
+    // 2. Soft contoured wind-drift mounds & gentle shadowed troughs for real physical depth
+    const drifts = [
+      [190, 520, 240, 56], [480, 560, 280, 62], [820, 535, 250, 54],
+      [290, 650, 310, 68], [720, 665, 330, 72], [1040, 610, 220, 58]
+    ];
+    drifts.forEach(([dx, dy, rx, ry], i) => {
+      g.fillStyle = isNight
+        ? (i % 2 === 0 ? 'rgba(166, 148, 182, 0.42)' : 'rgba(104, 88, 122, 0.36)')
+        : isEvening
+        ? (i % 2 === 0 ? 'rgba(255, 210, 196, 0.48)' : 'rgba(216, 134, 134, 0.34)')
+        : (i % 2 === 0 ? 'rgba(255, 236, 242, 0.56)' : 'rgba(232, 158, 184, 0.34)');
+      g.beginPath();
+      g.ellipse(dx, dy, rx, ry, (i % 2 === 0 ? -0.05 : 0.04), 0, Math.PI * 2);
+      g.fill();
     });
+
+    // 3. A few realistic tufts of green grass peeking subtly through the petal blanket
+    g.strokeStyle = isNight ? 'rgba(42, 68, 52, 0.45)' : 'rgba(78, 132, 58, 0.38)';
+    g.lineWidth = 2;
+    for (let i = 0; i < 24; i++) {
+      const gx = 40 + ((i * 151) % (W - 80));
+      const gy = lawnTop + 26 + ((i * 67) % (H - lawnTop - 45));
+      g.beginPath();
+      g.moveTo(gx, gy); g.lineTo(gx - 3, gy - 9);
+      g.moveTo(gx + 3, gy); g.lineTo(gx + 5, gy - 8);
+      g.stroke();
+    }
+
+    // 4. 440 crisp individual overlapping fallen sakura petals across the whole carpet!
+    const palette = isNight
+      ? ['#9d8cb0', '#b3a1c7', '#89789c', '#c4b4d6']
+      : isEvening
+      ? ['#f5b8ad', '#fad0c3', '#e89994', '#ffe2d6']
+      : ['#fad2df', '#fce6ee', '#f2adc4', '#fff5f8', '#f7bfd1'];
+
+    // Deterministic LCG so the carpet never flickers
+    let s = 4219;
+    const rnd = () => { s = (s * 16807) % 2147483647; return (s - 1) / 2147483646; };
+
+    for (let i = 0; i < 440; i++) {
+      const px = rnd() * W;
+      const py = lawnTop + 4 + rnd() * (H - lawnTop - 8);
+      const size = 6.2 + rnd() * 5.2;
+      const rot = rnd() * Math.PI * 2;
+      const col = palette[i % palette.length];
+      Art.drawCherryPetal(g, px, py, size, rot, col);
+    }
+
+    g.restore();
+    carpetCache[key] = c;
+    return c;
   }
 
   function drawBackdrop(ctx, state, t, W, H, ev) {
@@ -45,7 +125,6 @@
     const isNightfall = evId === 'nightfall';
     const isMorningReset = evId === 'morning_reset';
 
-    // When nightfall is unfolding, smoothly blend sky from noon -> evening -> night!
     let effState = state;
     if (isNightfall) {
       effState = evP < 0.45 ? 'evening' : 'night';
@@ -206,29 +285,23 @@
       ctx.stroke();
     }
 
-    // CLEAR BEFORE -> AFTER CONTRAST: Pink carpet of fallen sakura petals across the green lawn!
-    // (Only shown in the current/after world — peeking back with the Morning lens shows clean green grass!)
+    // CLEAR BEFORE -> AFTER CONTRAST: Lush, unmistakable pink sakura petal carpet sweeping across the entire lawn!
+    // (Only shown in the AFTER world — peeking back with the Morning lens shows 100% clean green grass!)
     const carpetProgress =
       (ev && ev.useCompleted && comp.petalsFallen) ? 1.0 :
-      isPetalWind ? Math.max(0, (evP - 0.18) / 0.82) : 0;
+      isPetalWind ? Math.min(1, Math.max(0, (evP - 0.08) / 0.86)) : 0;
 
     if (carpetProgress > 0.01) {
-      // Soft pink blanket tint beneath the cherry tree & across the grass
+      const theme = state === 'night' ? 'night' : state === 'evening' ? 'evening' : 'day';
+      const carpetImg = getPetalCarpetCanvas(W, H, theme);
       ctx.save();
-      ctx.globalAlpha = carpetProgress * (state === 'night' ? 0.32 : 0.42);
-      const cg = ctx.createRadialGradient(260, 560, 40, 440, 590, 520);
-      cg.addColorStop(0, state === 'night' ? '#9e88a6' : '#fad0dc');
-      cg.addColorStop(1, 'rgba(250, 208, 220, 0)');
-      ctx.fillStyle = cg;
-      ctx.fillRect(0, H * 0.60, W, H * 0.40);
-      ctx.restore();
-
-      for (const cp of CARPET_PETALS) {
-        if (carpetProgress >= cp.arriveAt) {
-          const pCol = state === 'night' ? '#a696b8' : cp.col;
-          Art.drawCherryPetal(ctx, cp.x, cp.y, cp.size, cp.rot, pCol);
-        }
+      // Smooth organic accumulation across the whole lawn (no artificial hard clip edge!)
+      if (carpetProgress < 0.99) {
+        const ease = carpetProgress * carpetProgress * (3 - 2 * carpetProgress);
+        ctx.globalAlpha = ease;
       }
+      ctx.drawImage(carpetImg, 0, 0);
+      ctx.restore();
     }
 
     // 5. Japanese Wooden Veranda (Engawa) beside the cherry tree where the house cat rests!
@@ -246,6 +319,14 @@
     // Veranda front edge fascia
     ctx.fillStyle = state === 'night' ? '#362c24' : '#8f6740';
     ctx.fillRect(engX, engY + 74, engW, 12);
+
+    // A few stray fallen sakura petals resting naturally on the wooden veranda planks after the wind!
+    if (carpetProgress > 0.35) {
+      const pCol = state === 'night' ? '#a896ba' : '#fad2df';
+      [[272, engY + 18, 0.4], [308, engY + 52, 1.8], [442, engY + 24, 2.5], [462, engY + 58, 0.9], [330, engY + 14, 1.2]].forEach(([px, py, rot]) => {
+        Art.drawCherryPetal(ctx, px, py, 6.8, rot, pCol);
+      });
+    }
 
     // Warm indoor shoji light spilling onto veranda at night!
     if (state === 'night') {
@@ -356,14 +437,21 @@
       ctx.beginPath(); ctx.arc(cx + dx - rr * 0.25, cy - rr * 0.25, rr * 0.42, 0, Math.PI * 2); ctx.fill();
     });
 
-    // Focused ribbon of petals lifting cleanly off the tree during the 'petals' event!
+    // Dense, lush sweeping sakura blizzard lifting off the tree across the whole yard during 'petals'!
     if (isPetalWind || poke > 0.05) {
-      const cnt = isPetalWind ? 24 : 5;
+      const cnt = isPetalWind ? 85 : 6;
+      const pCols = state === 'night' ? ['#b8b0d6', '#a398c4'] : ['#fad2df', '#fce6ee', '#f2b0c6', '#fff5f8'];
       for (let i = 0; i < cnt; i++) {
-        const p = isPetalWind ? ((evP * 1.45 + i * 0.08) % 1) : ((t * 0.45 + i * 0.2) % 1);
-        const px = -40 + p * (isPetalWind ? 640 : 120) + Math.sin(p * 7 + i) * 26;
-        const py = -245 + (i % 5) * 22 + p * p * 255;
-        Art.drawCherryPetal(ctx, px, py, 7.5, p * 6 + i, state === 'night' ? '#b8b0d6' : '#fad0dc');
+        const speed = 1.1 + (i % 5) * 0.22;
+        const p = isPetalWind ? ((evP * speed + i * 0.037) % 1) : ((t * 0.45 + i * 0.18) % 1);
+        const startX = -70 + (i % 7) * 24;
+        const startY = -275 + (i % 6) * 26;
+        const reachX = isPetalWind ? (360 + (i % 9) * 95) : 130;
+        const dropY = isPetalWind ? (260 + (i % 5) * 58) : 230;
+        const px = startX + p * reachX + Math.sin(p * 8 + i) * 28;
+        const py = startY + p * p * dropY + Math.cos(p * 6 + i) * 14;
+        const sz = isPetalWind ? (6.8 + (i % 4) * 1.8) : 7;
+        Art.drawCherryPetal(ctx, px, py, sz, p * 7 + i, pCols[i % pCols.length]);
       }
     }
 
