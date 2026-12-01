@@ -1,19 +1,19 @@
 (function () {
   'use strict';
 
-  const Audio = window.DreamAudio;
-  const Art = window.DreamArt;
+  const Audio = window.LivingRoomAudio;
+  const Art = window.LivingRoomArt;
 
-  const SLEEPERS_DEF = [
-    { id: 'fish', nativeDream: 'ocean' },
-    { id: 'moon', nativeDream: 'star' },
-    { id: 'teapot', nativeDream: 'tea' },
-    { id: 'cat', nativeDream: 'yarn' },
-    { id: 'boots', nativeDream: 'dance' },
+  const PETS_DEF = [
+    { id: 'fish', nativeAction: 'water' },
+    { id: 'bird', nativeAction: 'wing' },
+    { id: 'cat', nativeAction: 'yarn' },
+    { id: 'dog', nativeAction: 'ball' },
+    { id: 'hamster', nativeAction: 'seed' },
   ];
 
-  const DREAMS_ORDER = ['tea', 'dance', 'yarn', 'ocean', 'star'];
-  const STORAGE_KEY = 'yume_torikaekko_v1';
+  const ACTIONS_ORDER = ['ball', 'yarn', 'seed', 'wing', 'water'];
+  const STORAGE_KEY = 'ohirune_living_v1';
 
   const canvas = document.getElementById('stage');
   const ctx = canvas.getContext('2d');
@@ -33,13 +33,12 @@
   let H = window.innerHeight;
   let DPR = Math.min(window.devicePixelRatio || 1, 2);
   let U = 90;
-  let bubbleR = 42;
+  let bubbleR = 40;
 
-  let windowPos = { x: 0, y: 0, r: 120 };
-  let orbPos = { x: 0, y: 0 };
-  let roomSpots = {};
-  let skySpots = {};
-  let spots = {};
+  let clockPos = { x: 0, y: 0 };
+  let homeSpots = {};
+  let tableSurface = { x1: 0, x2: 0, y: 0 };
+  let floorBounceY = 0;
 
   // Core simulation state
   let time = 0;
@@ -48,54 +47,52 @@
   let idleTime = 0;
   let curtainSwing = 0;
   let curtainVel = 0;
-  let toyCombo = 0;
-  let lastPopTime = 0;
-  let allSwappedCelebrated = false;
-
-  let festTimer = 0;
-  let festDreams = ['star', 'ocean'];
+  let batCombo = 0;
+  let lastBatTime = 0;
 
   // =========================================================================
-  // BIG DREAM SKY WORLD & GIANT SKY-WHALE STATE (Guaranteed within 60s!)
+  // ONE-CLEAR-THING-AT-A-TIME 60s SPOTLIGHT CLIMAX
   // =========================================================================
-  let worldMode = 'bedroom'; // 'bedroom' | 'awakening' | 'sky'
-  let orbCharge = 0; // 0 -> 3.0 triggers the Big Dream Sky!
-  let pendingOrbCharge = 0; // includes in-flight charge comets
-  let ambientWispTimer = 0;
-  let awakeningTimer = 0;
-  let skyBlend = 0; // 0 = bedroom layout, 1 = open sky amphitheater layout
-  let burstWave = 0; // 0..1 dramatic cloud-shockwave
-  let burstOrigin = { x: 0, y: 0 };
-  let skyFirstTriggeredAt = null;
+  let worldMode = 'nap'; // 'nap' | 'spotlight'
+  let spotlightType = null; // 'ball' | 'yarn' | 'water' | 'wing' | 'seed'
+  let spotlightTimer = 0;
+  let spotlightElapsed = 0;
+  let spotlightCycleIdx = 0;
+  let lastUsedAction = null;
+  let firstSpotlightAt = null;
 
-  const whale = {
-    dream: 'native', // 'native' | 'tea' | 'dance' | 'yarn' | 'ocean' | 'star'
-    x: 0,
-    y: 0,
-    entryProgress: 0,
-    squishX: 1,
-    squishY: 1,
-    velSX: 0,
-    velSY: 0,
-    excitedTimer: 0,
-    facingRight: true,
-    feedCount: 0,
-  };
+  let chimeCharge = 0; // 0..3.0 brass bells on the wooden wall clock
+  let pendingChimeCharge = 0;
+  let naturalChimeTimer = 0;
+  let windStrength = 0; // ONLY rises during 'wing' spotlight (and gently on bell ticks)
+  let rainbowAlpha = 0; // ONLY rises during 'water' spotlight!
 
-  // Persistent discoveries (Set of "sleeperId:dreamType")
+  // Dedicated single-focus Spotlight props
+  let giantYarnBall = null; // { x, y, vx, vy, rot, vrot }
+  const yarnRibbonPoints = [];
+  let hamsterBallState = null; // { x, y, vx, vy, onFloor, targetX, seedTimer }
+  let birdTarget = null; // optional tap-target when soaring in 'wing' spotlight
+  let spotlightSpawnTimer = 0;
+
+  // Persistent photo-album discoveries ("petId:action")
   const discovered = new Set();
-  SLEEPERS_DEF.forEach((s) => discovered.add(s.id + ':' + s.nativeDream));
+  PETS_DEF.forEach((p) => discovered.add(p.id + ':' + p.nativeAction));
   loadProgress();
 
-  // Live sleeper entities
-  const sleepers = SLEEPERS_DEF.map((def, idx) => ({
+  // Live Pet Entities
+  const pets = PETS_DEF.map((def, idx) => ({
     id: def.id,
-    nativeDream: def.nativeDream,
-    dream: def.nativeDream,
+    nativeAction: def.nativeAction,
+    action: def.nativeAction,
     x: 0,
     y: 0,
+    homeX: 0,
+    homeY: 0,
     bx: 0,
     by: 0,
+    bdx: 0,
+    bdy: 0,
+    facingRight: def.id !== 'bird',
     bubbleScale: 1,
     squishX: 1,
     squishY: 1,
@@ -103,30 +100,32 @@
     velSY: 0,
     excitedTimer: 0,
     bubbleHidden: false,
-    seed: idx * 1.37 + 0.5,
+    seed: idx * 1.43 + 0.4,
+    jumpH: 0,
+    phase: idx * 1.1,
   }));
 
   const flyers = [];
-  const chargeComets = [];
+  const chimeRipples = [];
   const toys = [];
-  const particles = [];
+  const splashes = [];
   const trails = [];
   const discoveryBadges = [];
-  const fusionOrbs = [];
 
   const drag = {
     active: false,
     pointerId: null,
-    mode: null, // 'bubble' | 'pendingSleeper' | 'sky'
+    mode: null, // 'bubble' | 'pendingPet' | 'swipe'
     source: null,
-    dream: null,
+    action: null,
     startX: 0,
     startY: 0,
     x: 0,
     y: 0,
-    targetSleeper: null,
-    targetBubbleSleeper: null,
-    targetWhale: false,
+    prevX: 0,
+    prevY: 0,
+    targetPet: null,
+    targetBubblePet: null,
   };
 
   function loadProgress() {
@@ -134,9 +133,7 @@
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const arr = JSON.parse(raw);
-        if (Array.isArray(arr)) {
-          arr.forEach((k) => discovered.add(k));
-        }
+        if (Array.isArray(arr)) arr.forEach((k) => discovered.add(k));
       }
     } catch (_) {}
   }
@@ -159,6 +156,13 @@
     return Math.hypot(ax - bx, ay - by);
   }
 
+  function getPet(id) {
+    for (let i = 0; i < pets.length; i++) {
+      if (pets[i].id === id) return pets[i];
+    }
+    return pets[0];
+  }
+
   function resize() {
     W = window.innerWidth;
     H = window.innerHeight;
@@ -170,252 +174,290 @@
 
     const landscape = W >= H;
     U = landscape ? Math.min(W / 10.6, H / 7.2) : Math.min(W / 7.5, H / 10.5);
-    bubbleR = Math.max(34, Math.min(54, U * 0.48));
+    bubbleR = Math.max(33, Math.min(48, U * 0.44));
+
+    const floorY = H * 0.60;
+    floorBounceY = H * 0.88;
 
     if (landscape) {
-      windowPos = { x: W * 0.67, y: H * 0.285, r: U * 1.48 };
-      orbPos = { x: W * 0.39, y: Math.min(144, H * 0.195) };
-      roomSpots = {
-        fish: { x: W * 0.20, y: H * 0.30, bdx: U * 0.96, bdy: -U * 0.42 },
-        moon: { x: W * 0.67, y: H * 0.275, bdx: -U * 1.24, bdy: U * 0.46 },
-        teapot: { x: W * 0.19, y: H * 0.68, bdx: U * 0.14, bdy: -U * 1.26 },
-        cat: { x: W * 0.50, y: H * 0.745, bdx: 0, bdy: -U * 1.22 },
-        boots: { x: W * 0.81, y: H * 0.70, bdx: -U * 0.14, bdy: -U * 1.26 },
-      };
-      // Amphitheater sky layout leaving huge open center-top stage for the Giant Sky-Whale!
-      skySpots = {
-        fish: { x: W * 0.13, y: H * 0.38, bdx: 0, bdy: -U * 1.18 },
-        moon: { x: W * 0.87, y: H * 0.40, bdx: 0, bdy: -U * 1.24 },
-        teapot: { x: W * 0.18, y: H * 0.74, bdx: U * 0.12, bdy: -U * 1.18 },
-        cat: { x: W * 0.50, y: H * 0.785, bdx: 0, bdy: -U * 1.16 },
-        boots: { x: W * 0.82, y: H * 0.74, bdx: -U * 0.12, bdy: -U * 1.18 },
+      clockPos = { x: W * 0.41, y: Math.min(116, H * 0.155) };
+      homeSpots = {
+        fish: { x: W * 0.145, y: floorY - U * 1.92, bdx: U * 0.92, bdy: -U * 0.56 },
+        cat: { x: W * 0.41, y: floorY - U * 0.46, bdx: 0, bdy: -U * 1.18 },
+        bird: { x: W * 0.84, y: floorY - U * 1.66, bdx: -U * 1.02, bdy: -U * 0.52 },
+        dog: { x: W * 0.31, y: H * 0.785, bdx: -U * 0.62, bdy: -U * 1.24 },
+        hamster: { x: W * 0.72, y: H * 0.715, bdx: 0, bdy: -U * 1.22 },
       };
     } else {
-      windowPos = { x: W * 0.62, y: H * 0.21, r: U * 1.38 };
-      orbPos = { x: W * 0.35, y: H * 0.15 };
-      roomSpots = {
-        fish: { x: W * 0.25, y: H * 0.35, bdx: U * 0.5, bdy: -U * 0.95 },
-        moon: { x: W * 0.62, y: H * 0.20, bdx: -U * 1.05, bdy: U * 0.55 },
-        teapot: { x: W * 0.23, y: H * 0.66, bdx: 0, bdy: -U * 1.15 },
-        cat: { x: W * 0.50, y: H * 0.82, bdx: 0, bdy: -U * 1.1 },
-        boots: { x: W * 0.78, y: H * 0.66, bdx: 0, bdy: -U * 1.15 },
-      };
-      skySpots = {
-        fish: { x: W * 0.17, y: H * 0.46, bdx: 0, bdy: -U * 1.0 },
-        moon: { x: W * 0.83, y: H * 0.46, bdx: 0, bdy: -U * 1.0 },
-        teapot: { x: W * 0.22, y: H * 0.72, bdx: 0, bdy: -U * 1.05 },
-        cat: { x: W * 0.50, y: H * 0.84, bdx: 0, bdy: -U * 1.05 },
-        boots: { x: W * 0.78, y: H * 0.72, bdx: 0, bdy: -U * 1.05 },
+      clockPos = { x: W * 0.40, y: H * 0.13 };
+      homeSpots = {
+        fish: { x: W * 0.18, y: floorY - U * 1.82, bdx: U * 0.55, bdy: -U * 0.85 },
+        cat: { x: W * 0.44, y: floorY - U * 0.46, bdx: 0, bdy: -U * 1.1 },
+        bird: { x: W * 0.82, y: floorY - U * 1.62, bdx: -U * 0.65, bdy: -U * 0.8 },
+        dog: { x: W * 0.28, y: H * 0.80, bdx: 0, bdy: -U * 1.1 },
+        hamster: { x: W * 0.72, y: H * 0.73, bdx: 0, bdy: -U * 1.1 },
       };
     }
 
-    syncSleeperPositions();
-  }
+    tableSurface = {
+      x1: homeSpots.hamster.x - U * 1.25,
+      x2: homeSpots.hamster.x + U * 1.25,
+      y: homeSpots.hamster.y + U * 0.32,
+    };
 
-  function syncSleeperPositions() {
-    const k = skyBlend * skyBlend * (3 - 2 * skyBlend);
-    spots = {};
-    sleepers.forEach((sl) => {
-      const rs = roomSpots[sl.id];
-      const ss = skySpots[sl.id];
-      const floatBob = k > 0.01 ? Math.sin(time * 1.6 + sl.seed * 1.7) * 7 * k : 0;
-      const sx = lerp(rs.x, ss.x, k);
-      const sy = lerp(rs.y, ss.y, k) + floatBob;
-      const bdx = lerp(rs.bdx, ss.bdx, k);
-      const bdy = lerp(rs.bdy, ss.bdy, k);
-      sl.x = sx;
-      sl.y = sy;
-      sl.bx = clamp(sx + bdx, bubbleR + 16, W - bubbleR - 16);
-      sl.by = clamp(sy + bdy, bubbleR + 20, H - bubbleR - 16);
-      spots[sl.id] = { x: sx, y: sy };
+    pets.forEach((p) => {
+      const hs = homeSpots[p.id];
+      p.homeX = hs.x;
+      p.homeY = hs.y;
+      p.bdx = hs.bdx;
+      p.bdy = hs.bdy;
+      if (worldMode === 'nap') {
+        p.x = hs.x;
+        p.y = hs.y;
+      }
+      updatePetBubbleHome(p);
     });
   }
 
-  function getBubblePos(sl) {
+  function updatePetBubbleHome(p) {
+    const rawX = p.x + p.bdx;
+    const rawY = p.y - p.jumpH + p.bdy;
+    p.bx = clamp(rawX, bubbleR + 18, W - bubbleR - 18);
+    p.by = clamp(rawY, bubbleR + 22, H - bubbleR - 20);
+  }
+
+  function getBubblePos(p) {
     return {
-      x: sl.bx + Math.sin(time * 1.3 + sl.seed) * 6,
-      y: sl.by + Math.cos(time * 1.7 + sl.seed * 1.4) * 7,
+      x: p.bx + Math.sin(time * 1.4 + p.seed) * 4,
+      y: p.by + Math.cos(time * 1.8 + p.seed * 1.3) * 5,
     };
   }
 
-  function bounceSleeper(sl, strength) {
+  function bouncePet(p, strength) {
     const s = strength || 0.28;
-    sl.velSX += s * 8.5;
-    sl.velSY -= s * 9.5;
-    sl.excitedTimer = Math.max(sl.excitedTimer, 1.05);
+    p.velSX += s * 8.5;
+    p.velSY -= s * 9.5;
+    p.excitedTimer = Math.max(p.excitedTimer, 1.0);
   }
 
-  function bounceWhale(strength) {
-    const s = strength || 0.28;
-    whale.velSX += s * 7.5;
-    whale.velSY -= s * 8.5;
-    whale.excitedTimer = Math.max(whale.excitedTimer, 1.35);
-  }
-
-  function spawnSparkles(x, y, dreamType, count, speed) {
-    const pal = Art.DREAM_PALETTES[dreamType] || Art.DREAM_PALETTES.star;
-    const cols = [pal.main, pal.glow, pal.rim, pal.accent, '#fffdf0'];
-    const n = count || 12;
-    for (let i = 0; i < n; i++) {
-      const a = (Math.PI * 2 * i) / n + (Math.random() - 0.5) * 0.5;
-      const sp = (speed || 130) * (0.45 + Math.random() * 0.75);
-      particles.push({
+  function spawnSplashPuff(x, y, kind, count) {
+    const pal = Art.ACTION_PALETTES[kind] || Art.ACTION_PALETTES.ball;
+    const cols = kind === 'water'
+      ? ['#ffffff', '#a6e4fc', '#5bbbe6']
+      : [pal.main, pal.soft, '#fffaf0'];
+    for (let i = 0; i < (count || 6); i++) {
+      const a = -Math.PI + Math.random() * Math.PI * 2;
+      const spd = 60 + Math.random() * 105;
+      splashes.push({
         x: x,
         y: y,
-        vx: Math.cos(a) * sp,
-        vy: Math.sin(a) * sp - 20,
-        size: 4 + Math.random() * 6.5,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd - 50,
+        r: kind === 'water' ? 2.5 + Math.random() * 3.5 : 3 + Math.random() * 3.5,
         color: cols[i % cols.length],
         life: 0,
-        maxLife: 0.55 + Math.random() * 0.45,
-        kind: i % 3 === 0 ? 'star' : 'dot',
+        maxLife: 0.4 + Math.random() * 0.25,
+        gravity: kind === 'water' ? 420 : 180,
       });
     }
   }
 
-  function spawnToysFrom(x, y, dreamType, count, boostSpeed) {
-    const maxToys = worldMode === 'sky' ? 24 : 18;
+  function spawnRealToys(x, y, kind, count, speedMult, customFloorY) {
+    // Keep Nap Mode serene & uncluttered (max 5 toys); Spotlight Mode shows ONLY its ONE clean toy type!
+    const maxToys = worldMode === 'spotlight' ? 18 : 5;
+    const mult = speedMult || 1;
     for (let i = 0; i < count; i++) {
-      if (toys.length >= maxToys) {
-        toys.shift();
-      }
-      const angle = -Math.PI * 0.85 + Math.random() * Math.PI * 0.7;
-      const spd = (boostSpeed || 95) * (0.75 + Math.random() * 0.65);
+      if (toys.length >= maxToys) toys.shift();
+      const angle = -Math.PI * 0.82 + Math.random() * Math.PI * 0.64;
+      const baseSpeed = kind === 'wing' || kind === 'fluff' ? 80 : 200;
+      const spd = baseSpeed * mult * (0.7 + Math.random() * 0.55);
       toys.push({
-        x: x + (Math.random() - 0.5) * 28,
-        y: y - 12 + (Math.random() - 0.5) * 20,
-        vx: Math.cos(angle) * spd,
-        vy: Math.sin(angle) * spd - (boostSpeed ? 65 : 30),
-        dream: dreamType,
-        variant: Math.random() < 0.65 ? 0 : 1,
-        scale: (worldMode === 'sky' ? 0.96 : 0.85) + Math.random() * 0.35,
-        rot: (Math.random() - 0.5) * 0.6,
-        vrot: (Math.random() - 0.5) * 2.2,
+        x: x + (Math.random() - 0.5) * 20,
+        y: y - 10 + (Math.random() - 0.5) * 14,
+        vx: Math.cos(angle) * spd - (kind === 'fluff' ? 135 : 0),
+        vy: Math.sin(angle) * spd - (kind === 'wing' || kind === 'fluff' ? 15 : 135 * mult),
+        kind: kind,
+        scale: (worldMode === 'spotlight' ? 1.05 : 0.9) + Math.random() * 0.2,
+        rot: Math.random() * Math.PI * 2,
+        vrot: (Math.random() - 0.5) * 4.5,
         seed: Math.random() * 6.28,
         life: 0,
-        maxLife: 11 + Math.random() * 5,
+        maxLife: worldMode === 'spotlight' ? 12 : 5.5,
+        floorY: customFloorY || H * (0.84 + Math.random() * 0.07),
       });
     }
   }
 
-  function spawnWhaleFountain(dreamType, count) {
-    const d = dreamType === 'native' ? DREAMS_ORDER[Math.floor(Math.random() * DREAMS_ORDER.length)] : dreamType;
-    const scale = (U / 86) * 1.12;
-    const dir = whale.facingRight ? 1 : -1;
-    const bhX = whale.x + dir * 48 * scale;
-    const bhY = whale.y - 58 * scale;
-    spawnSparkles(bhX, bhY, d, 22, 200);
-    for (let i = 0; i < count; i++) {
-      const td = dreamType === 'native' ? DREAMS_ORDER[i % DREAMS_ORDER.length] : dreamType;
-      spawnToysFrom(bhX, bhY, td, 1, 150);
-    }
-  }
-
-  function sendChargeComet(fromX, fromY, amount, dreamType) {
-    if (worldMode !== 'bedroom' || pendingOrbCharge >= 3) return;
-    pendingOrbCharge = Math.min(3, pendingOrbCharge + amount);
-    chargeComets.push({
+  function sendChimeRipple(fromX, fromY, amount, kind) {
+    if (worldMode !== 'nap' || pendingChimeCharge >= 3) return;
+    pendingChimeCharge = Math.min(3, pendingChimeCharge + amount);
+    if (kind) lastUsedAction = kind;
+    chimeRipples.push({
       sx: fromX,
       sy: fromY,
-      cx: (fromX + orbPos.x) * 0.5 + (Math.random() - 0.5) * 70,
-      cy: Math.min(fromY, orbPos.y) - 40,
-      tx: orbPos.x,
-      ty: orbPos.y,
+      cx: (fromX + clockPos.x) * 0.5,
+      cy: Math.min(fromY, clockPos.y) - 35,
+      tx: clockPos.x,
+      ty: clockPos.y + U * 0.55,
       amount: amount,
-      dream: dreamType || 'star',
+      kind: kind || 'ball',
       t: 0,
-      duration: 0.58,
+      duration: 0.52,
     });
   }
 
-  function startBigDreamAwakening() {
-    if (worldMode !== 'bedroom') return;
-    worldMode = 'awakening';
-    awakeningTimer = 0;
-    burstWave = 0.001;
-    burstOrigin = { x: orbPos.x, y: orbPos.y };
-    if (skyFirstTriggeredAt === null) {
-      skyFirstTriggeredAt = time;
+  // =========================================================================
+  // START ONE CRYSTAL-CLEAR, SINGLE-FOCUS REAL-WORLD SPOTLIGHT EVENT!
+  // =========================================================================
+  function startSpotlightEvent(forcedType) {
+    if (worldMode === 'spotlight') return;
+    worldMode = 'spotlight';
+    const chosen = forcedType || lastUsedAction || ACTIONS_ORDER[spotlightCycleIdx % ACTIONS_ORDER.length];
+    spotlightCycleIdx++;
+    spotlightType = chosen;
+    spotlightTimer = 10.5;
+    spotlightElapsed = 0;
+    spotlightSpawnTimer = 0;
+    if (firstSpotlightAt === null) firstSpotlightAt = time;
+
+    // Clear all stray nap toys so the ONE new phenomenon has 100% razor-sharp visual clarity!
+    toys.length = 0;
+    giantYarnBall = null;
+    yarnRibbonPoints.length = 0;
+    hamsterBallState = null;
+    birdTarget = null;
+
+    Audio.playSpotlightStart(chosen);
+
+    if (chosen === 'ball') {
+      // EVENT 1: ONLY Yellow Tennis Ball Cascade across the clean sunlit oak floor!
+      const dog = getPet('dog');
+      bouncePet(dog, 0.4);
+      for (let i = 0; i < 10; i++) {
+        toys.push({
+          x: W * (0.24 + i * 0.058),
+          y: H * (0.14 + (i % 3) * 0.07),
+          vx: (i % 2 === 0 ? 1 : -1) * (55 + (i % 4) * 32),
+          vy: -40 - (i % 3) * 55,
+          kind: 'ball',
+          scale: 1.12,
+          rot: i * 0.7,
+          vrot: (i % 2 === 0 ? 1 : -1) * 4,
+          seed: i,
+          life: 0,
+          maxLife: 15,
+          floorY: H * (0.83 + (i % 4) * 0.022),
+        });
+      }
+    } else if (chosen === 'yarn') {
+      // EVENT 2: ONLY ONE Giant Crimson Yarn Ball unspooling a long vivid red wool ribbon!
+      const cat = getPet('cat');
+      bouncePet(cat, 0.4);
+      giantYarnBall = {
+        x: cat.homeX + U * 0.45,
+        y: cat.homeY,
+        vx: 310,
+        vy: -210,
+        rot: 0,
+        vrot: 6,
+      };
+      yarnRibbonPoints.push({ x: cat.homeX - U * 0.25, y: cat.homeY + U * 0.16 });
+      yarnRibbonPoints.push({ x: giantYarnBall.x, y: giantYarnBall.y + 12 });
+    } else if (chosen === 'water') {
+      // EVENT 3: ONLY Sunlit Water Arcs from the Glass Bowl creating ONE Real Optical Rainbow!
+      const fish = getPet('fish');
+      bouncePet(fish, 0.35);
+      for (let i = 0; i < 7; i++) {
+        toys.push({
+          x: fish.homeX + 10,
+          y: fish.homeY - U * 0.35,
+          vx: 140 + i * 38,
+          vy: -260 - (i % 3) * 55,
+          kind: 'water',
+          scale: 1.15,
+          rot: 0,
+          vrot: 0,
+          seed: i,
+          life: 0,
+          maxLife: 8,
+          floorY: H * 0.87,
+        });
+      }
+    } else if (chosen === 'wing') {
+      // EVENT 4: ONLY One Afternoon Garden Breeze opening the Curtains + ONE Soaring Budgie + Dandelion Fluff!
+      const bird = getPet('bird');
+      bouncePet(bird, 0.35);
+      curtainVel -= 9.0;
+      for (let i = 0; i < 7; i++) {
+        spawnRealToys(W * (0.86 + (i % 3) * 0.03), H * (0.14 + i * 0.065), 'fluff', 1, 1.05);
+      }
+    } else if (chosen === 'seed') {
+      // EVENT 5: ONLY the Golden Hamster hopping into its Clear Ball, rolling OFF the Oak Table onto the Floor!
+      const ham = getPet('hamster');
+      bouncePet(ham, 0.36);
+      hamsterBallState = {
+        x: ham.homeX,
+        y: ham.homeY - 6,
+        vx: -235,
+        vy: -60,
+        onFloor: false,
+        targetX: W * 0.24,
+        seedTimer: 0,
+      };
     }
-    Audio.playBigDreamAwaken();
-    spawnSparkles(orbPos.x, orbPos.y, 'star', 36, 260);
-    spawnSparkles(orbPos.x, orbPos.y, 'ocean', 22, 210);
-    whale.entryProgress = 0;
-    whale.dream = 'native';
-    whale.x = W * 0.5;
-    whale.y = H * 0.27;
-    sleepers.forEach((sl) => bounceSleeper(sl, 0.32));
+
     updateHudState();
   }
 
-  function feedWhaleDream(sourceSleeper, dropX, dropY) {
-    hasEverSwapped = true;
-    const dreamType = sourceSleeper.dream;
-    const home = getBubblePos(sourceSleeper);
+  function endSpotlightToNap(silent) {
+    if (worldMode === 'nap') return;
+    worldMode = 'nap';
+    spotlightType = null;
+    chimeCharge = 0;
+    pendingChimeCharge = 0;
+    naturalChimeTimer = 0;
+    chimeRipples.length = 0;
+    giantYarnBall = null;
+    yarnRibbonPoints.length = 0;
+    hamsterBallState = null;
+    birdTarget = null;
+    toys.length = 0;
+    if (!silent) Audio.playSleepBell();
 
-    // Flying copy glides into the Giant Sky-Whale!
-    flyers.push({
-      sx: dropX,
-      sy: dropY,
-      tx: whale.x,
-      ty: whale.y,
-      cx: (dropX + whale.x) * 0.5,
-      cy: Math.min(dropY, whale.y) - 48,
-      dream: dreamType,
-      t: 0,
-      duration: 0.24,
-      onArrive: function () {
-        whale.dream = dreamType;
-        whale.feedCount++;
-        bounceWhale(0.38);
-        Audio.playWhaleSong(dreamType, true);
-        spawnSparkles(whale.x, whale.y, dreamType, 32, 230);
-        spawnWhaleFountain(dreamType, 7);
-      },
+    pets.forEach((p) => {
+      p.jumpH = 0;
+      p.facingRight = p.id !== 'bird';
+      p.bubbleHidden = false;
+      p.bubbleScale = 0.2;
     });
-
-    // Source sleeper's bubble pops happily back home so no dream is lost!
-    flyers.push({
-      sx: dropX,
-      sy: dropY,
-      tx: home.x,
-      ty: home.y,
-      cx: (dropX + home.x) * 0.5,
-      cy: Math.min(dropY, home.y) - 35,
-      dream: dreamType,
-      t: 0,
-      duration: 0.30,
-      onArrive: function () {
-        sourceSleeper.bubbleHidden = false;
-        sourceSleeper.bubbleScale = 0.7;
-        bounceSleeper(sourceSleeper, 0.2);
-      },
-    });
+    updateHudState();
   }
 
   function getSwappedCount() {
     let c = 0;
-    for (let i = 0; i < sleepers.length; i++) {
-      if (sleepers[i].dream !== sleepers[i].nativeDream) c++;
+    for (let i = 0; i < pets.length; i++) {
+      if (pets[i].action !== pets[i].nativeAction) c++;
     }
     return c;
   }
 
   function updateHudState() {
     const swapped = getSwappedCount();
-    Audio.setMood(swapped, festTimer > 0, worldMode === 'sky');
-    btnReset.classList.toggle('idle-dim', swapped === 0 && worldMode === 'bedroom');
+    Audio.setMood(swapped, worldMode === 'spotlight');
+    btnReset.classList.toggle('idle-dim', swapped === 0 && worldMode === 'nap');
   }
 
-  function applyDreamToSleeper(sleeper, newDream, silentAudio) {
-    sleeper.dream = newDream;
-    sleeper.bubbleHidden = false;
-    sleeper.bubbleScale = 0.2;
-    bounceSleeper(sleeper, 0.36);
-    spawnSparkles(sleeper.x, sleeper.y, newDream, 18, 175);
-    spawnToysFrom(sleeper.x, sleeper.y - U * 0.25, newDream, 3);
+  function applyActionToPet(pet, newAction, silentAudio) {
+    pet.action = newAction;
+    pet.bubbleHidden = false;
+    pet.bubbleScale = 0.25;
+    bouncePet(pet, 0.34);
+    spawnSplashPuff(pet.x, pet.y - U * 0.1, newAction, 7);
+    if (worldMode === 'nap') {
+      spawnRealToys(pet.x, pet.y - U * 0.2, newAction, 2, 0.95);
+    }
 
-    const key = sleeper.id + ':' + newDream;
+    const key = pet.id + ':' + newAction;
     const isNew = !discovered.has(key);
     if (isNew) {
       discovered.add(key);
@@ -427,286 +469,242 @@
 
       const rect = btnAlbum.getBoundingClientRect();
       discoveryBadges.push({
-        sleeperId: sleeper.id,
-        dream: newDream,
-        sx: sleeper.x,
-        sy: sleeper.y - U * 0.35,
+        petId: pet.id,
+        action: newAction,
+        sx: pet.x,
+        sy: pet.y - U * 0.35,
         tx: rect.left + rect.width * 0.5,
         ty: rect.top + rect.height * 0.5,
         t: 0,
-        duration: 1.35,
+        duration: 1.2,
       });
     }
 
     if (!silentAudio) {
-      Audio.playSwap(newDream, isNew);
+      Audio.playAnimalAction(newAction, isNew);
     }
-
-    const swapped = getSwappedCount();
-    if (swapped === 5 && !allSwappedCelebrated) {
-      allSwappedCelebrated = true;
-      Audio.playAllSwappedFanfare();
-      spawnSparkles(W * 0.5, H * 0.38, 'star', 28, 220);
-    } else if (swapped < 5) {
-      allSwappedCelebrated = false;
-    }
-
     updateHudState();
   }
 
-  function performTrueSwap(sourceSleeper, targetSleeper, dropX, dropY) {
+  function performTrueSwap(sourcePet, targetPet, dropX, dropY) {
     hasEverSwapped = true;
-    const incomingDream = sourceSleeper.dream;
-    const returningDream = targetSleeper.dream;
+    const incoming = sourcePet.action;
+    const returning = targetPet.action;
 
-    sourceSleeper.bubbleHidden = true;
-    targetSleeper.bubbleHidden = true;
+    sourcePet.bubbleHidden = true;
+    targetPet.bubbleHidden = true;
 
-    // Each swap visibly charges 1 full star on the Dream-Seed Orb!
-    sendChargeComet(targetSleeper.x, targetSleeper.y - U * 0.2, 1.0, incomingDream);
+    sendChimeRipple(targetPet.x, targetPet.y - U * 0.2, 1.0, incoming);
 
     flyers.push({
       sx: dropX,
       sy: dropY,
-      tx: targetSleeper.x,
-      ty: targetSleeper.y - U * 0.12,
-      cx: (dropX + targetSleeper.x) * 0.5,
-      cy: Math.min(dropY, targetSleeper.y) - 45,
-      dream: incomingDream,
+      tx: targetPet.x,
+      ty: targetPet.y - U * 0.1,
+      cx: (dropX + targetPet.x) * 0.5,
+      cy: Math.min(dropY, targetPet.y) - 45,
+      action: incoming,
       t: 0,
       duration: 0.22,
       onArrive: function () {
-        applyDreamToSleeper(targetSleeper, incomingDream, false);
+        applyActionToPet(targetPet, incoming, false);
       },
     });
 
-    const tb = getBubblePos(targetSleeper);
+    const tb = getBubblePos(targetPet);
     flyers.push({
       sx: tb.x,
       sy: tb.y,
-      tx: sourceSleeper.x,
-      ty: sourceSleeper.y - U * 0.12,
-      cx: (tb.x + sourceSleeper.x) * 0.5,
-      cy: Math.min(tb.y, sourceSleeper.y) - Math.max(120, U * 1.5),
-      dream: returningDream,
+      tx: sourcePet.x,
+      ty: sourcePet.y - U * 0.1,
+      cx: (tb.x + sourcePet.x) * 0.5,
+      cy: Math.min(tb.y, sourcePet.y) - Math.max(95, U * 1.2),
+      action: returning,
       t: 0,
-      duration: 0.48,
+      duration: 0.44,
       onArrive: function () {
-        applyDreamToSleeper(sourceSleeper, returningDream, true);
+        applyActionToPet(sourcePet, returning, true);
       },
     });
   }
 
-  function performBubbleFusion(sleeperA, sleeperB, x, y) {
+  function performDoublePlayburst(petA, petB, x, y) {
     hasEverSwapped = true;
-    const dreamA = sleeperA.dream;
-    const dreamB = sleeperB.dream;
+    const actA = petA.action;
+    const actB = petB.action;
 
-    sleeperA.bubbleHidden = true;
-    sleeperB.bubbleHidden = true;
+    petA.bubbleHidden = false;
+    petB.bubbleHidden = false;
+    petA.bubbleScale = 0.35;
+    petB.bubbleScale = 0.35;
 
-    Audio.playFusion();
-
-    const fx = clamp((x + W * 0.5) * 0.5, W * 0.25, W * 0.75);
-    const fy = clamp((y + H * 0.42) * 0.5, H * 0.25, H * 0.58);
-
-    sendChargeComet(fx, fy, 1.5, dreamA);
-
-    fusionOrbs.push({
-      x: fx,
-      y: fy,
-      dreamA: dreamA,
-      dreamB: dreamB,
-      t: 0,
-      duration: 0.72,
-      onBurst: function () {
-        sleeperA.bubbleHidden = false;
-        sleeperB.bubbleHidden = false;
-        sleeperA.bubbleScale = 0.25;
-        sleeperB.bubbleScale = 0.25;
-
-        festTimer = 6.5;
-        festDreams = [dreamA, dreamB];
-        updateHudState();
-
-        spawnSparkles(fx, fy, dreamA, 22, 240);
-        spawnSparkles(fx, fy, dreamB, 22, 200);
-
-        for (let i = 0; i < 6; i++) {
-          spawnToysFrom(
-            W * (0.2 + Math.random() * 0.6),
-            H * (0.22 + Math.random() * 0.25),
-            i % 2 === 0 ? dreamA : dreamB,
-            2
-          );
-        }
-
-        sleepers.forEach((sl) => bounceSleeper(sl, 0.3));
-        if (worldMode === 'sky') bounceWhale(0.32);
-      },
-    });
+    Audio.playAnimalAction(actA, false);
+    sendChimeRipple(x, y, 1.5, actA);
+    spawnSplashPuff(x, y, actA, 9);
+    spawnRealToys(x, y, actA, 3, 1.15);
+    bouncePet(petA, 0.3);
+    bouncePet(petB, 0.3);
   }
 
-  function resetAllDreams() {
-    Audio.playResetBell();
+  function resetAll() {
+    if (worldMode === 'spotlight') {
+      endSpotlightToNap(false);
+    } else {
+      Audio.playSleepBell();
+    }
     btnReset.classList.remove('pulse');
     void btnReset.offsetWidth;
     btnReset.classList.add('pulse');
-    festTimer = 0;
-    allSwappedCelebrated = false;
 
-    // Gently tuck Big Dream Sky back into the cozy bedroom (ready to charge up again!)
-    if (worldMode !== 'bedroom') {
-      worldMode = 'bedroom';
-      orbCharge = 0;
-      pendingOrbCharge = 0;
-      ambientWispTimer = 0;
-      chargeComets.length = 0;
-      whale.dream = 'native';
-      burstWave = 0.001;
-      burstOrigin = { x: W * 0.5, y: H * 0.35 };
-    }
+    chimeCharge = 0;
+    pendingChimeCharge = 0;
+    naturalChimeTimer = 0;
+    chimeRipples.length = 0;
 
-    sleepers.forEach((sl, idx) => {
-      if (sl.dream !== sl.nativeDream) {
-        const curPos = getBubblePos(sl);
-        sl.bubbleHidden = true;
+    pets.forEach((p, idx) => {
+      if (p.action !== p.nativeAction) {
+        const curPos = getBubblePos(p);
+        p.bubbleHidden = true;
         flyers.push({
           sx: curPos.x,
           sy: curPos.y,
-          tx: sl.x,
-          ty: sl.y,
-          cx: sl.x,
-          cy: sl.y - 60,
-          dream: sl.nativeDream,
+          tx: p.homeX,
+          ty: p.homeY,
+          cx: (curPos.x + p.homeX) * 0.5,
+          cy: Math.min(curPos.y, p.homeY) - 55,
+          action: p.nativeAction,
           t: 0,
-          duration: 0.26 + idx * 0.05,
+          duration: 0.25 + idx * 0.04,
           onArrive: function () {
-            sl.dream = sl.nativeDream;
-            sl.bubbleHidden = false;
-            sl.bubbleScale = 0.3;
-            bounceSleeper(sl, 0.22);
-            spawnSparkles(sl.x, sl.y, sl.nativeDream, 10, 120);
+            p.action = p.nativeAction;
+            p.bubbleHidden = false;
+            p.bubbleScale = 0.35;
+            bouncePet(p, 0.2);
             updateHudState();
           },
         });
       } else {
-        bounceSleeper(sl, 0.14);
+        bouncePet(p, 0.14);
       }
     });
     updateHudState();
   }
 
-  function popToyAt(px, py) {
+  function batToyAt(px, py, swipeVX, swipeVY) {
+    // Also check Giant Yarn Ball during 'yarn' spotlight!
+    if (worldMode === 'spotlight' && spotlightType === 'yarn' && giantYarnBall) {
+      if (dist(px, py, giantYarnBall.x, giantYarnBall.y) <= 64) {
+        const vx = Math.abs(swipeVX) > 30 ? clamp(swipeVX * 1.4, -520, 520) : (giantYarnBall.x > W * 0.5 ? -360 : 360);
+        giantYarnBall.vx = vx;
+        giantYarnBall.vy = -340;
+        giantYarnBall.vrot = vx * 0.025;
+        Audio.playToyBat(batCombo++, 'yarn');
+        spawnSplashPuff(giantYarnBall.x, giantYarnBall.y, 'yarn', 7);
+        spotlightTimer = Math.min(13, spotlightTimer + 1.5);
+        return true;
+      }
+    }
+
     for (let i = toys.length - 1; i >= 0; i--) {
       const toy = toys[i];
-      if (dist(px, py, toy.x, toy.y) <= 46 * toy.scale) {
-        if (time - lastPopTime > 2.2) toyCombo = 0;
-        lastPopTime = time;
-        Audio.playToyPop(toyCombo++, toy.dream);
-        spawnSparkles(toy.x, toy.y, toy.dream, 10, 145);
-        sendChargeComet(toy.x, toy.y, 0.25, toy.dream);
-        toys.splice(i, 1);
+      if (dist(px, py, toy.x, toy.y) <= 48 * toy.scale) {
+        if (time - lastBatTime > 2.2) batCombo = 0;
+        lastBatTime = time;
+        Audio.playToyBat(batCombo++, toy.kind);
+
+        if (toy.kind === 'water' || toy.kind === 'fluff') {
+          spawnSplashPuff(toy.x, toy.y, toy.kind, 7);
+          if (worldMode === 'nap') sendChimeRipple(toy.x, toy.y, 0.25, toy.kind);
+          toys.splice(i, 1);
+        } else {
+          const vx = Math.abs(swipeVX) > 30 ? clamp(swipeVX * 1.4, -520, 520) : (Math.random() - 0.5) * 360;
+          const vy = Math.abs(swipeVY) > 30 ? clamp(swipeVY * 1.2 - 190, -560, -150) : -340 - Math.random() * 140;
+          toy.vx = vx;
+          toy.vy = vy;
+          toy.vrot = vx * 0.025;
+          toy.life = Math.max(0, toy.life - 2.5);
+          spawnSplashPuff(toy.x, toy.y, toy.kind, 5);
+          if (worldMode === 'nap') sendChimeRipple(toy.x, toy.y, 0.25, toy.kind);
+        }
         return true;
       }
     }
     return false;
   }
 
-  function isHitWhale(px, py, radiusScale) {
-    if (worldMode !== 'sky' || whale.entryProgress < 0.35) return false;
-    const rs = radiusScale || 1;
-    const rx = U * 1.9 * rs;
-    const ry = U * 1.05 * rs;
-    const dx = (px - whale.x) / rx;
-    const dy = (py - whale.y) / ry;
-    return dx * dx + dy * dy <= 1;
-  }
-
   // =========================================================================
-  // POINTER INPUT (Super-forgiving for 5-year-old iPad touch!)
+  // POINTER INPUT (Simple, Forgiving, Responsive in Both Nap & Spotlight!)
   // =========================================================================
   function getCanvasPos(e) {
     const rect = canvas.getBoundingClientRect();
-    return {
-      x: e.clientX - rect.left,
-      y: e.clientY - rect.top,
-    };
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
   }
 
   function findBubbleHit(px, py) {
+    if (worldMode !== 'nap') return null;
     let best = null;
-    let bestD = bubbleR * 1.42;
-    for (let i = 0; i < sleepers.length; i++) {
-      const sl = sleepers[i];
-      if (sl.bubbleHidden) continue;
-      const bp = getBubblePos(sl);
+    let bestD = bubbleR * 1.45;
+    for (let i = 0; i < pets.length; i++) {
+      const p = pets[i];
+      if (p.bubbleHidden) continue;
+      const bp = getBubblePos(p);
       const d = dist(px, py, bp.x, bp.y);
       if (d < bestD) {
         bestD = d;
-        best = sl;
+        best = p;
       }
     }
     return best;
   }
 
-  function findSleeperHit(px, py) {
+  function findPetHit(px, py) {
     let best = null;
     let bestD = U * 0.96;
-    for (let i = 0; i < sleepers.length; i++) {
-      const sl = sleepers[i];
-      const d = dist(px, py, sl.x, sl.y);
+    for (let i = 0; i < pets.length; i++) {
+      const p = pets[i];
+      const d = dist(px, py, p.x, p.y - p.jumpH);
       if (d < bestD) {
         bestD = d;
-        best = sl;
+        best = p;
       }
     }
     return best;
   }
 
   function updateDragTargets() {
-    drag.targetSleeper = null;
-    drag.targetBubbleSleeper = null;
-    drag.targetWhale = false;
+    drag.targetPet = null;
+    drag.targetBubblePet = null;
     if (drag.mode !== 'bubble' || !drag.source) return;
 
-    // 1. Check Giant Sky-Whale first in Big Dream Sky mode!
-    if (isHitWhale(drag.x, drag.y, 1.2)) {
-      drag.targetWhale = true;
-      return;
-    }
-
-    // 2. Check bubble-to-bubble fusion
-    let bestBubble = null;
-    let bestBD = bubbleR * 1.55;
-    for (let i = 0; i < sleepers.length; i++) {
-      const sl = sleepers[i];
-      if (sl === drag.source || sl.bubbleHidden) continue;
-      const bp = getBubblePos(sl);
+    let bestB = null;
+    let bestBD = bubbleR * 1.5;
+    for (let i = 0; i < pets.length; i++) {
+      const p = pets[i];
+      if (p === drag.source || p.bubbleHidden) continue;
+      const bp = getBubblePos(p);
       const d = dist(drag.x, drag.y, bp.x, bp.y);
       if (d < bestBD) {
         bestBD = d;
-        bestBubble = sl;
+        bestB = p;
       }
     }
-    if (bestBubble) {
-      drag.targetBubbleSleeper = bestBubble;
+    if (bestB) {
+      drag.targetBubblePet = bestB;
       return;
     }
 
-    // 3. Check sleeper swap target
-    let bestSl = null;
-    let bestSD = U * 1.48;
-    for (let i = 0; i < sleepers.length; i++) {
-      const sl = sleepers[i];
-      if (sl === drag.source) continue;
-      const d = dist(drag.x, drag.y, sl.x, sl.y);
-      if (d < bestSD) {
-        bestSD = d;
-        bestSl = sl;
+    let bestP = null;
+    let bestPD = U * 1.48;
+    for (let i = 0; i < pets.length; i++) {
+      const p = pets[i];
+      if (p === drag.source) continue;
+      const d = dist(drag.x, drag.y, p.x, p.y - p.jumpH);
+      if (d < bestPD) {
+        bestPD = d;
+        bestP = p;
       }
     }
-    drag.targetSleeper = bestSl;
+    drag.targetPet = bestP;
   }
 
   canvas.addEventListener('pointerdown', function (e) {
@@ -715,18 +713,78 @@
     Audio.unlock();
     idleTime = 0;
 
-    const p = getCanvasPos(e);
+    const pt = getCanvasPos(e);
 
-    // Tapping the Dream-Seed Orb in Bedroom mode nudges it playfully with sparkles!
-    if (worldMode === 'bedroom' && dist(p.x, p.y, orbPos.x, orbPos.y) <= U * 0.65) {
-      spawnSparkles(orbPos.x, orbPos.y, 'star', 10, 120);
-      Audio.playOrbCharge(orbCharge);
-      sendChargeComet(p.x, p.y, 0.5, 'star');
+    // Direct interactive play during the ONE Spotlight Event!
+    if (worldMode === 'spotlight') {
+      if (batToyAt(pt.x, pt.y, 0, -320)) {
+        spotlightTimer = Math.min(13, spotlightTimer + 1.0);
+        return;
+      }
+      if (spotlightType === 'seed' && hamsterBallState) {
+        hamsterBallState.targetX = clamp(pt.x, W * 0.14, W * 0.86);
+        hamsterBallState.vx = (hamsterBallState.targetX >= hamsterBallState.x ? 1 : -1) * 320;
+        Audio.playAnimalAction('seed', false);
+        spotlightTimer = Math.min(13, spotlightTimer + 1.0);
+      } else if (spotlightType === 'wing') {
+        birdTarget = { x: clamp(pt.x, W * 0.14, W * 0.86), y: clamp(pt.y, H * 0.15, H * 0.52) };
+        Audio.playAnimalAction('wing', false);
+        spawnRealToys(birdTarget.x, birdTarget.y, 'wing', 1, 0.9);
+        spotlightTimer = Math.min(13, spotlightTimer + 1.0);
+      } else if (spotlightType === 'water') {
+        const fish = getPet('fish');
+        bouncePet(fish, 0.34);
+        Audio.playAnimalAction('water', false);
+        for (let i = 0; i < 4; i++) {
+          toys.push({
+            x: fish.homeX + 10,
+            y: fish.homeY - U * 0.32,
+            vx: 150 + i * 48,
+            vy: -270 - i * 35,
+            kind: 'water',
+            scale: 1.15,
+            rot: 0,
+            vrot: 0,
+            seed: i,
+            life: 0,
+            maxLife: 7,
+            floorY: H * 0.87,
+          });
+        }
+        spotlightTimer = Math.min(13, spotlightTimer + 1.0);
+      } else if (spotlightType === 'ball') {
+        const dog = getPet('dog');
+        bouncePet(dog, 0.35);
+        Audio.playAnimalAction('ball', false);
+        spawnRealToys(pt.x, Math.min(pt.y, H * 0.5), 'ball', 2, 1.1);
+        spotlightTimer = Math.min(13, spotlightTimer + 1.0);
+      } else if (spotlightType === 'yarn' && giantYarnBall) {
+        giantYarnBall.vx = (pt.x >= giantYarnBall.x ? 1 : -1) * 340;
+        giantYarnBall.vy = -310;
+        Audio.playAnimalAction('yarn', false);
+        spotlightTimer = Math.min(13, spotlightTimer + 1.0);
+      }
+      // Also enable swipe batting across the room during spotlight!
+      drag.active = true;
+      drag.pointerId = e.pointerId;
+      drag.mode = 'swipe';
+      drag.x = pt.x;
+      drag.y = pt.y;
+      drag.prevX = pt.x;
+      drag.prevY = pt.y;
+      canvas.setPointerCapture(e.pointerId);
       return;
     }
 
-    const directBubble = findBubbleHit(p.x, p.y);
-    if (!directBubble && popToyAt(p.x, p.y)) {
+    // NAP MODE INTERACTIONS
+    if (dist(pt.x, pt.y, clockPos.x, clockPos.y + U * 0.25) <= U * 0.85) {
+      Audio.playBellChime(Math.min(3, Math.floor(chimeCharge) + 1));
+      sendChimeRipple(pt.x, pt.y, 0.65, lastUsedAction || 'ball');
+      return;
+    }
+
+    const directBubble = findBubbleHit(pt.x, pt.y);
+    if (!directBubble && batToyAt(pt.x, pt.y, 0, -280)) {
       return;
     }
 
@@ -737,54 +795,50 @@
       drag.pointerId = e.pointerId;
       drag.mode = 'bubble';
       drag.source = directBubble;
-      drag.dream = directBubble.dream;
-      drag.startX = p.x;
-      drag.startY = p.y;
-      drag.x = p.x;
-      drag.y = p.y;
+      drag.action = directBubble.action;
+      drag.startX = pt.x;
+      drag.startY = pt.y;
+      drag.x = pt.x;
+      drag.y = pt.y;
+      drag.prevX = pt.x;
+      drag.prevY = pt.y;
       directBubble.bubbleHidden = true;
-      bounceSleeper(directBubble, 0.14);
-      Audio.playGrab(directBubble.dream);
+      bouncePet(directBubble, 0.14);
+      Audio.playGrab();
       canvas.setPointerCapture(e.pointerId);
       updateDragTargets();
       return;
     }
 
-    // Tapping the Giant Sky-Whale!
-    if (isHitWhale(p.x, p.y, 1.0)) {
-      bounceWhale(0.36);
-      Audio.playWhaleSong(whale.dream, false);
-      spawnWhaleFountain(whale.dream, 5);
-      return;
-    }
-
-    const sleeperHit = findSleeperHit(p.x, p.y);
-    if (sleeperHit) {
+    const petHit = findPetHit(pt.x, pt.y);
+    if (petHit) {
       drag.active = true;
       drag.pointerId = e.pointerId;
-      drag.mode = 'pendingSleeper';
-      drag.source = sleeperHit;
-      drag.dream = sleeperHit.dream;
-      drag.startX = p.x;
-      drag.startY = p.y;
-      drag.x = p.x;
-      drag.y = p.y;
+      drag.mode = 'pendingPet';
+      drag.source = petHit;
+      drag.action = petHit.action;
+      drag.startX = pt.x;
+      drag.startY = pt.y;
+      drag.x = pt.x;
+      drag.y = pt.y;
+      drag.prevX = pt.x;
+      drag.prevY = pt.y;
       canvas.setPointerCapture(e.pointerId);
       return;
     }
 
-    // Empty sky / curtains playful sparkle swipe
     drag.active = true;
     drag.pointerId = e.pointerId;
-    drag.mode = 'sky';
-    drag.startX = p.x;
-    drag.startY = p.y;
-    drag.x = p.x;
-    drag.y = p.y;
-    spawnSparkles(p.x, p.y, 'star', 5, 75);
-    if (worldMode === 'bedroom' && dist(p.x, p.y, windowPos.x, windowPos.y) < windowPos.r * 1.45) {
-      curtainVel += (p.x < windowPos.x ? -1 : 1) * 4.5;
-      Audio.playCurtainWhoosh();
+    drag.mode = 'swipe';
+    drag.startX = pt.x;
+    drag.startY = pt.y;
+    drag.x = pt.x;
+    drag.y = pt.y;
+    drag.prevX = pt.x;
+    drag.prevY = pt.y;
+    if (pt.x > W * 0.56 && pt.y < H * 0.62) {
+      curtainVel -= 4.2;
+      Audio.playCurtainBreeze();
     }
     canvas.setPointerCapture(e.pointerId);
   });
@@ -794,76 +848,63 @@
     e.preventDefault();
     idleTime = 0;
 
-    const p = getCanvasPos(e);
-    const dx = p.x - drag.x;
-    drag.x = p.x;
-    drag.y = p.y;
+    const pt = getCanvasPos(e);
+    const vx = (pt.x - drag.prevX) * 28;
+    const vy = (pt.y - drag.prevY) * 28;
+    drag.prevX = drag.x;
+    drag.prevY = drag.y;
+    drag.x = pt.x;
+    drag.y = pt.y;
 
-    if (drag.mode === 'pendingSleeper' && drag.source) {
-      if (dist(p.x, p.y, drag.startX, drag.startY) > 18 && !drag.source.bubbleHidden) {
+    if (drag.mode === 'pendingPet' && drag.source) {
+      if (dist(pt.x, pt.y, drag.startX, drag.startY) > 18 && !drag.source.bubbleHidden) {
         drag.mode = 'bubble';
         drag.source.bubbleHidden = true;
-        Audio.playGrab(drag.dream);
+        Audio.playGrab();
       }
     }
 
     if (drag.mode === 'bubble') {
       updateDragTargets();
-      if (Math.random() < 0.65) {
-        const pal = Art.DREAM_PALETTES[drag.dream] || Art.DREAM_PALETTES.star;
+      if (Math.random() < 0.5) {
         trails.push({
-          x: p.x + (Math.random() - 0.5) * 14,
-          y: p.y + (Math.random() - 0.5) * 14,
-          r: 3.5 + Math.random() * 4.5,
-          color: Math.random() < 0.5 ? pal.rim : pal.glow,
+          x: pt.x + (Math.random() - 0.5) * 10,
+          y: pt.y + (Math.random() - 0.5) * 10,
+          r: 4 + Math.random() * 3.5,
+          color: 'rgba(255, 252, 242, 0.85)',
           life: 0,
-          maxLife: 0.45,
+          maxLife: 0.32,
         });
       }
-    } else if (drag.mode === 'sky') {
-      popToyAt(p.x, p.y);
-      if (Math.random() < 0.45) {
-        trails.push({
-          x: p.x,
-          y: p.y,
-          r: 3 + Math.random() * 3.5,
-          color: '#fff6c4',
-          life: 0,
-          maxLife: 0.4,
-        });
-      }
-      if (worldMode === 'bedroom' && Math.abs(dx) > 4 && dist(p.x, p.y, windowPos.x, windowPos.y) < windowPos.r * 1.45) {
-        curtainVel += clamp(dx * 0.14, -2.5, 2.5);
-      }
+    } else if (drag.mode === 'swipe') {
+      batToyAt(pt.x, pt.y, vx, vy);
     }
   });
 
   function finishDrag(e) {
     if (!drag.active || (e && e.pointerId !== drag.pointerId)) return;
 
-    if (drag.mode === 'pendingSleeper' && drag.source) {
-      const sl = drag.source;
-      bounceSleeper(sl, 0.34);
-      Audio.playTickle(sl.id, sl.dream);
-      spawnSparkles(sl.x, sl.y - 10, sl.dream, 10, 130);
-      spawnToysFrom(sl.x, sl.y - U * 0.35, sl.dream, 2);
-      sendChargeComet(sl.x, sl.y - U * 0.3, 0.35, sl.dream);
+    if (drag.mode === 'pendingPet' && drag.source) {
+      const p = drag.source;
+      bouncePet(p, 0.34);
+      Audio.playAnimalAction(p.action, false);
+      spawnSplashPuff(p.x, p.y - 8, p.action, 7);
+      spawnRealToys(p.x, p.y - U * 0.25, p.action, 2, 0.95);
+      sendChimeRipple(p.x, p.y - U * 0.25, 0.35, p.action);
     } else if (drag.mode === 'bubble' && drag.source) {
       const src = drag.source;
-      if (drag.targetWhale) {
-        feedWhaleDream(src, drag.x, drag.y);
-      } else if (drag.targetBubbleSleeper) {
-        performBubbleFusion(src, drag.targetBubbleSleeper, drag.x, drag.y);
-      } else if (drag.targetSleeper) {
-        performTrueSwap(src, drag.targetSleeper, drag.x, drag.y);
+      if (drag.targetBubblePet) {
+        performDoublePlayburst(src, drag.targetBubblePet, drag.x, drag.y);
+      } else if (drag.targetPet) {
+        performTrueSwap(src, drag.targetPet, drag.x, drag.y);
       } else {
         const home = getBubblePos(src);
         const droppedOnSelf = dist(drag.x, drag.y, src.x, src.y) < U * 1.05;
         if (droppedOnSelf) {
-          Audio.playTickle(src.id, src.dream);
-          bounceSleeper(src, 0.25);
-          spawnToysFrom(src.x, src.y - U * 0.3, src.dream, 2);
-          sendChargeComet(src.x, src.y - U * 0.3, 0.35, src.dream);
+          Audio.playAnimalAction(src.action, false);
+          bouncePet(src, 0.25);
+          spawnRealToys(src.x, src.y - U * 0.25, src.action, 1, 0.95);
+          sendChimeRipple(src.x, src.y - U * 0.25, 0.35, src.action);
         } else {
           Audio.playDropBack();
         }
@@ -873,10 +914,10 @@
           tx: home.x,
           ty: home.y,
           cx: (drag.x + home.x) * 0.5,
-          cy: Math.min(drag.y, home.y) - 32,
-          dream: src.dream,
+          cy: Math.min(drag.y, home.y) - 28,
+          action: src.action,
           t: 0,
-          duration: 0.24,
+          duration: 0.22,
           onArrive: function () {
             src.bubbleHidden = false;
             src.bubbleScale = 0.88;
@@ -889,21 +930,20 @@
     drag.pointerId = null;
     drag.mode = null;
     drag.source = null;
-    drag.dream = null;
-    drag.targetSleeper = null;
-    drag.targetBubbleSleeper = null;
-    drag.targetWhale = false;
+    drag.action = null;
+    drag.targetPet = null;
+    drag.targetBubblePet = null;
   }
 
   canvas.addEventListener('pointerup', finishDrag);
   canvas.addEventListener('pointercancel', finishDrag);
 
   // =========================================================================
-  // PURE-VISUAL DREAM ALBUM MODAL (Zero Text!)
+  // PURE-VISUAL SCRAPBOOK ALBUM MODAL (Zero Text!)
   // =========================================================================
   function openAlbum() {
     Audio.unlock();
-    Audio.playGrab('star');
+    Audio.playGrab();
     albumDot.classList.add('hidden');
     renderAlbumContents();
     albumOverlay.classList.remove('hidden');
@@ -926,11 +966,9 @@
   function renderAlbumContents() {
     albumProgress.innerHTML = '';
     const hybridKeys = [];
-    SLEEPERS_DEF.forEach((s) => {
-      DREAMS_ORDER.forEach((d) => {
-        if (d !== s.nativeDream) {
-          hybridKeys.push(s.id + ':' + d);
-        }
+    PETS_DEF.forEach((p) => {
+      ACTIONS_ORDER.forEach((a) => {
+        if (a !== p.nativeAction) hybridKeys.push(p.id + ':' + a);
       });
     });
     const litCount = hybridKeys.filter((k) => discovered.has(k)).length;
@@ -941,44 +979,54 @@
     }
 
     albumGrid.innerHTML = '';
-
     const corner = document.createElement('div');
     corner.className = 'album-cell album-corner-cell';
     corner.appendChild(
       renderMiniCanvas((g, cw, ch) => {
-        g.fillStyle = '#ffe885';
-        Art.drawStarShape(g, cw * 0.5, ch * 0.5, 34, 16, 5, 0);
+        g.fillStyle = '#f2be4c';
+        g.beginPath();
+        g.arc(cw * 0.5, ch * 0.5, 26, 0, Math.PI * 2);
         g.fill();
+        g.strokeStyle = '#f2be4c';
+        g.lineWidth = 6;
+        g.lineCap = 'round';
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2;
+          g.beginPath();
+          g.moveTo(cw * 0.5 + Math.cos(a) * 34, ch * 0.5 + Math.sin(a) * 34);
+          g.lineTo(cw * 0.5 + Math.cos(a) * 44, ch * 0.5 + Math.sin(a) * 44);
+          g.stroke();
+        }
       })
     );
     albumGrid.appendChild(corner);
 
-    DREAMS_ORDER.forEach((dream) => {
+    ACTIONS_ORDER.forEach((act) => {
       const cell = document.createElement('div');
       cell.className = 'album-cell album-header-cell';
       cell.appendChild(
         renderMiniCanvas((g, cw, ch) => {
-          Art.drawDreamBubble(g, cw * 0.5, ch * 0.5, 48, dream, 1.2, false, 0);
+          Art.drawThoughtBubble(g, cw * 0.5, ch * 0.5, 48, act, 0.8, false, 0);
         })
       );
       albumGrid.appendChild(cell);
     });
 
-    SLEEPERS_DEF.forEach((slDef) => {
+    PETS_DEF.forEach((pDef) => {
       const rowHead = document.createElement('div');
       rowHead.className = 'album-cell album-header-cell';
       rowHead.appendChild(
         renderMiniCanvas((g, cw, ch) => {
           g.save();
           g.translate(cw * 0.5, ch * 0.54);
-          Art.drawSleeper(g, slDef.id, slDef.nativeDream, 0.8, 0.92, 1, 1, false, true);
+          Art.drawPet(g, pDef.id, pDef.nativeAction, 0.8, 0.96, { awake: false, isPortrait: true });
           g.restore();
         })
       );
       albumGrid.appendChild(rowHead);
 
-      DREAMS_ORDER.forEach((dream) => {
-        const key = slDef.id + ':' + dream;
+      ACTIONS_ORDER.forEach((act) => {
+        const key = pDef.id + ':' + act;
         const isKnown = discovered.has(key);
         const cell = document.createElement('button');
         cell.type = 'button';
@@ -988,28 +1036,20 @@
           renderMiniCanvas((g, cw, ch) => {
             if (isKnown) {
               g.save();
-              g.translate(cw * 0.5, ch * 0.56);
-              Art.drawSleeper(g, slDef.id, dream, 1.2, 0.86, 1, 1, true, true);
+              g.translate(cw * 0.5, ch * 0.55);
+              Art.drawPet(g, pDef.id, act, 1.0, 0.92, { awake: true, excited: true, isPortrait: true });
               g.restore();
             } else {
               g.save();
               g.translate(cw * 0.5, ch * 0.54);
-              g.fillStyle = 'rgba(220, 210, 255, 0.16)';
+              g.fillStyle = 'rgba(155, 118, 82, 0.18)';
               g.beginPath();
-              g.arc(-22, 4, 20, 0, Math.PI * 2);
-              g.arc(0, -10, 26, 0, Math.PI * 2);
-              g.arc(22, 4, 20, 0, Math.PI * 2);
-              g.arc(0, 10, 22, 0, Math.PI * 2);
+              g.ellipse(0, 8, 22, 17, 0, 0, Math.PI * 2);
+              g.arc(-20, -14, 9, 0, Math.PI * 2);
+              g.arc(-7, -23, 9.5, 0, Math.PI * 2);
+              g.arc(8, -23, 9.5, 0, Math.PI * 2);
+              g.arc(21, -14, 9, 0, Math.PI * 2);
               g.fill();
-              g.strokeStyle = 'rgba(255, 245, 224, 0.25)';
-              g.lineWidth = 3;
-              g.lineCap = 'round';
-              g.beginPath();
-              g.arc(-11, 2, 6, 0.2, Math.PI - 0.2);
-              g.stroke();
-              g.beginPath();
-              g.arc(11, 2, 6, 0.2, Math.PI - 0.2);
-              g.stroke();
               g.restore();
             }
           })
@@ -1020,12 +1060,11 @@
             Audio.playDropBack();
             return;
           }
-          Audio.playSwap(dream, false);
+          Audio.playAnimalAction(act, false);
           cell.classList.remove('pop');
           void cell.offsetWidth;
           cell.classList.add('pop');
         });
-
         albumGrid.appendChild(cell);
       });
     });
@@ -1039,7 +1078,7 @@
 
   btnReset.addEventListener('click', function () {
     Audio.unlock();
-    resetAllDreams();
+    resetAll();
   });
 
   btnSound.addEventListener('click', function () {
@@ -1048,148 +1087,267 @@
     Audio.setMuted(nextMuted);
     iconSoundOn.classList.toggle('hidden', nextMuted);
     iconSoundOff.classList.toggle('hidden', !nextMuted);
-    if (!nextMuted) {
-      Audio.playGrab('star');
-    }
+    if (!nextMuted) Audio.playGrab();
   });
 
   // =========================================================================
-  // SIMULATION & RENDER LOOP
+  // REAL-PHYSICS SIMULATION & RENDER LOOP
   // =========================================================================
   function update(dt) {
     time += dt;
     if (!drag.active) idleTime += dt;
 
-    // 1. Ambient Dream-Wisp Fallback (guarantees Big Dream Sky within ~35s even with minimal input!)
-    if (worldMode === 'bedroom' && albumOverlay.classList.contains('hidden')) {
-      ambientWispTimer += dt;
-      if (ambientWispTimer >= 10.5 && pendingOrbCharge < 3) {
-        ambientWispTimer = 0;
-        const sl = sleepers[Math.floor(time) % sleepers.length];
-        bounceSleeper(sl, 0.14);
-        sendChargeComet(sl.x, sl.y - U * 0.35, 1.0, sl.dream);
+    // 1. Natural Afternoon Wall-Clock Fallback (Guarantees Spotlight Event within ~32s passively!)
+    if (worldMode === 'nap' && albumOverlay.classList.contains('hidden')) {
+      naturalChimeTimer += dt;
+      if (naturalChimeTimer >= 10.5 && pendingChimeCharge < 3) {
+        naturalChimeTimer = 0;
+        const p = pets[Math.floor(time) % pets.length];
+        bouncePet(p, 0.15);
+        sendChimeRipple(p.x, p.y - U * 0.25, 1.0, null);
       }
     }
 
-    // 2. In-flight Charge Comets arriving at the Dream-Seed Orb
-    for (let i = chargeComets.length - 1; i >= 0; i--) {
-      const cm = chargeComets[i];
-      cm.t += dt / cm.duration;
-      const u = clamp(cm.t, 0, 1);
+    // 2. Chime Ripples flying to the Wooden Wall Clock
+    for (let i = chimeRipples.length - 1; i >= 0; i--) {
+      const cr = chimeRipples[i];
+      cr.t += dt / cr.duration;
+      const u = clamp(cr.t, 0, 1);
       const inv = 1 - u;
-      const x = inv * inv * cm.sx + 2 * inv * u * cm.cx + u * u * cm.tx;
-      const y = inv * inv * cm.sy + 2 * inv * u * cm.cy + u * u * cm.ty;
-      if (Math.random() < 0.75) {
-        trails.push({ x: x, y: y, r: 4.5, color: '#fff3ad', life: 0, maxLife: 0.38 });
+      const x = inv * inv * cr.sx + 2 * inv * u * cr.cx + u * u * cr.tx;
+      const y = inv * inv * cr.sy + 2 * inv * u * cr.cy + u * u * cr.ty;
+      if (Math.random() < 0.6) {
+        trails.push({ x: x, y: y, r: 4, color: 'rgba(246, 206, 98, 0.85)', life: 0, maxLife: 0.34 });
       }
-      if (cm.t >= 1) {
-        chargeComets.splice(i, 1);
-        if (worldMode === 'bedroom') {
-          const prevStars = Math.floor(orbCharge + 0.001);
-          orbCharge = Math.min(3, orbCharge + cm.amount);
-          const nextStars = Math.floor(orbCharge + 0.001);
-          spawnSparkles(orbPos.x, orbPos.y, cm.dream, 10, 130);
-          if (nextStars > prevStars) {
-            Audio.playOrbCharge(nextStars);
-            spawnSparkles(orbPos.x, orbPos.y, 'star', 16, 165);
+      if (cr.t >= 1) {
+        chimeRipples.splice(i, 1);
+        if (worldMode === 'nap') {
+          const prev = Math.floor(chimeCharge + 0.001);
+          chimeCharge = Math.min(3, chimeCharge + cr.amount);
+          const next = Math.floor(chimeCharge + 0.001);
+          if (next > prev && next < 3) {
+            Audio.playBellChime(next);
           }
-          if (orbCharge >= 3) {
-            startBigDreamAwakening();
+          if (chimeCharge >= 3) {
+            startSpotlightEvent();
           }
         }
       }
     }
 
-    // 3. Awakening transition & Sky World smooth blend
-    if (worldMode === 'awakening') {
-      awakeningTimer += dt;
-      if (awakeningTimer >= 0.42) {
-        worldMode = 'sky';
-        updateHudState();
-        spawnWhaleFountain('native', 6);
-      }
-    }
+    // 3. Wind (ONLY strong during 'wing' spotlight!) & Rainbow (ONLY visible during 'water' spotlight!)
+    const targetWind = worldMode === 'spotlight' && spotlightType === 'wing' ? 1 : 0;
+    windStrength += (targetWind - windStrength) * Math.min(1, dt * 2.6);
 
-    const targetBlend = worldMode === 'sky' ? 1 : 0;
-    if (skyBlend !== targetBlend) {
-      const step = dt * 1.35;
-      skyBlend = targetBlend > skyBlend ? Math.min(1, skyBlend + step) : Math.max(0, skyBlend - step);
-    }
-    syncSleeperPositions();
+    const targetRainbow = worldMode === 'spotlight' && spotlightType === 'water' ? 1 : 0;
+    rainbowAlpha += (targetRainbow - rainbowAlpha) * Math.min(1, dt * 1.8);
 
-    if (burstWave > 0) {
-      burstWave += dt * 1.15;
-      if (burstWave >= 1) burstWave = 0;
-    }
-
-    // 4. Giant Sleeping Sky-Whale motion & spring squish
-    if (worldMode === 'sky') {
-      whale.entryProgress = Math.min(1, whale.entryProgress + dt * 0.95);
-      const easeIn = 1 - Math.pow(1 - whale.entryProgress, 3);
-      const patrolOffset = Math.sin(time * 0.42) * (W * 0.075);
-      const prevX = whale.x;
-      const targetX = W * 0.5 + patrolOffset;
-      whale.x = lerp(-W * 0.22, targetX, easeIn);
-      whale.y = H * 0.275 + Math.sin(time * 1.25) * 14 - (1 - easeIn) * 45;
-      if (whale.entryProgress > 0.92) {
-        if (whale.x > prevX + 0.02) whale.facingRight = true;
-        else if (whale.x < prevX - 0.02) whale.facingRight = false;
-      } else {
-        whale.facingRight = true;
-      }
-
-      const kW = 120;
-      const dampW = 9;
-      whale.velSX += (-kW * (whale.squishX - 1) - dampW * whale.velSX) * dt;
-      whale.velSY += (-kW * (whale.squishY - 1) - dampW * whale.velSY) * dt;
-      whale.squishX += whale.velSX * dt;
-      whale.squishY += whale.velSY * dt;
-      if (whale.excitedTimer > 0) {
-        whale.excitedTimer = Math.max(0, whale.excitedTimer - dt);
-      }
-    }
-
-    // 5. Dream-Fest timer
-    if (festTimer > 0) {
-      festTimer = Math.max(0, festTimer - dt);
-      if (festTimer === 0) updateHudState();
-    }
-
-    // 6. Curtain spring physics
-    const kCurtain = 18;
-    const dampCurtain = 4.2;
-    curtainVel += (-kCurtain * curtainSwing - dampCurtain * curtainVel) * dt;
+    const kC = 16;
+    const dampC = 4.2;
+    curtainVel += (-kC * curtainSwing - dampC * curtainVel) * dt;
     curtainSwing += curtainVel * dt;
 
-    // 7. Sleeper spring squash-and-stretch
-    sleepers.forEach((sl) => {
+    // Ensure all non-hero pets stay calmly grounded in their home spots during Spotlight!
+    const activeHeroId =
+      spotlightType === 'ball'
+        ? 'dog'
+        : spotlightType === 'yarn'
+        ? 'cat'
+        : spotlightType === 'water'
+        ? 'fish'
+        : spotlightType === 'wing'
+        ? 'bird'
+        : spotlightType === 'seed'
+        ? 'hamster'
+        : null;
+
+    if (worldMode === 'spotlight') {
+      pets.forEach((p) => {
+        if (p.id !== activeHeroId) {
+          p.x += (p.homeX - p.x) * Math.min(1, dt * 6);
+          p.y += (p.homeY - p.y) * Math.min(1, dt * 6);
+          p.jumpH *= Math.pow(0.04, dt);
+        }
+      });
+    }
+
+    // 4. ONE Single-Focus Spotlight Update (ONLY the hero moves; other 4 stay calm!)
+    if (worldMode === 'spotlight') {
+      spotlightElapsed += dt;
+      spotlightTimer -= dt;
+      spotlightSpawnTimer += dt;
+
+      if (spotlightType === 'ball') {
+        const dog = getPet('dog');
+        const prevX = dog.x;
+        const targetX = W * 0.45 + Math.sin(spotlightElapsed * 2.2) * (W * 0.16);
+        dog.x += (targetX - dog.x) * Math.min(1, dt * 5);
+        dog.y = H * 0.80;
+        dog.jumpH = Math.abs(Math.sin(spotlightElapsed * 6.5)) * 32;
+        dog.facingRight = dog.x >= prevX;
+      } else if (spotlightType === 'yarn' && giantYarnBall) {
+        // Giant red yarn ball rolls & bounces across the room unspooling ONE crisp red wool ribbon!
+        const b = giantYarnBall;
+        const prevY = b.y;
+        b.vy += 600 * dt;
+        b.vx *= Math.pow(0.95, dt);
+        b.x += b.vx * dt;
+        b.y += b.vy * dt;
+        b.rot += b.vrot * dt;
+
+        // Bounce off oak table or hardwood floor
+        if (b.vy > 0 && b.x > tableSurface.x1 && b.x < tableSurface.x2 && prevY <= tableSurface.y - 22 && b.y >= tableSurface.y - 22) {
+          b.y = tableSurface.y - 22;
+          if (b.vy > 70) Audio.playToyBounce('yarn', 0.7);
+          b.vy = -b.vy * 0.52;
+        }
+        if (b.y >= floorBounceY - 10) {
+          b.y = floorBounceY - 10;
+          if (b.vy > 70) Audio.playToyBounce('yarn', 0.7);
+          b.vy = Math.abs(b.vy) > 55 ? -b.vy * 0.52 : 0;
+          b.vrot = b.vx * 0.03;
+        }
+        if (b.x < W * 0.12) {
+          b.x = W * 0.12;
+          b.vx = Math.abs(b.vx) * 0.85 + 120;
+          b.vy = -190;
+        } else if (b.x > W * 0.88) {
+          b.x = W * 0.88;
+          b.vx = -Math.abs(b.vx) * 0.85 - 120;
+          b.vy = -190;
+        }
+        // Keep playful momentum going gently
+        if (Math.abs(b.vx) < 70 && b.y >= floorBounceY - 12) {
+          b.vx = (b.x > W * 0.5 ? -1 : 1) * 260;
+          b.vy = -170;
+        }
+
+        // Record smooth continuous wool ribbon points!
+        const lastPt = yarnRibbonPoints[yarnRibbonPoints.length - 1];
+        if (!lastPt || dist(b.x, b.y + 14, lastPt.x, lastPt.y) > 14) {
+          yarnRibbonPoints.push({ x: b.x, y: b.y + 14 });
+          if (yarnRibbonPoints.length > 75) yarnRibbonPoints.shift();
+        }
+
+        // Cat playfully trots toward the giant rolling yarn ball!
+        const cat = getPet('cat');
+        const prevX = cat.x;
+        const followX = clamp(b.x - (b.vx >= 0 ? U * 0.95 : -U * 0.95), W * 0.22, W * 0.76);
+        cat.x += (followX - cat.x) * Math.min(1, dt * 3.2);
+        cat.y += (H * 0.79 - cat.y) * Math.min(1, dt * 2.8);
+        cat.jumpH = Math.abs(Math.sin(spotlightElapsed * 5.2)) * 28;
+        cat.facingRight = b.x >= cat.x;
+        if (Math.abs(cat.x - prevX) < 0.01) cat.facingRight = b.x >= cat.x;
+      } else if (spotlightType === 'water') {
+        if (spotlightSpawnTimer >= 1.1) {
+          spotlightSpawnTimer = 0;
+          const fish = getPet('fish');
+          for (let i = 0; i < 3; i++) {
+            toys.push({
+              x: fish.homeX + 10,
+              y: fish.homeY - U * 0.34,
+              vx: 155 + i * 55,
+              vy: -260 - i * 35,
+              kind: 'water',
+              scale: 1.15,
+              rot: 0,
+              vrot: 0,
+              seed: i,
+              life: 0,
+              maxLife: 7,
+              floorY: H * 0.87,
+            });
+          }
+        }
+      } else if (spotlightType === 'wing') {
+        const bird = getPet('bird');
+        const prevX = bird.x;
+        const tx = birdTarget ? birdTarget.x : W * 0.50 + Math.sin(spotlightElapsed * 1.35) * (W * 0.30);
+        const ty = birdTarget ? birdTarget.y : H * 0.24 + Math.sin(spotlightElapsed * 2.7) * (H * 0.08);
+        bird.x += (tx - bird.x) * Math.min(1, dt * 3.2);
+        bird.y += (ty - bird.y) * Math.min(1, dt * 3.2);
+        bird.facingRight = bird.x >= prevX;
+        if (birdTarget && dist(bird.x, bird.y, birdTarget.x, birdTarget.y) < 28) {
+          birdTarget = null;
+        }
+        if (spotlightSpawnTimer >= 1.15) {
+          spotlightSpawnTimer = 0;
+          spawnRealToys(W * 0.90, H * (0.14 + Math.random() * 0.34), 'fluff', 2, 1.0);
+        }
+      } else if (spotlightType === 'seed' && hamsterBallState) {
+        const hb = hamsterBallState;
+        const ham = getPet('hamster');
+        // Real gravity drop off the oak low table onto the hardwood floor!
+        if (!hb.onFloor) {
+          hb.x += hb.vx * dt;
+          // Still on table top?
+          if (hb.x > tableSurface.x1 - 8 && hb.x < tableSurface.x2 + 8 && hb.y <= tableSurface.y - 26) {
+            hb.y = tableSurface.y - 26;
+          } else {
+            hb.vy += 820 * dt;
+            hb.y += hb.vy * dt;
+            if (hb.y >= floorBounceY - 18) {
+              hb.y = floorBounceY - 18;
+              hb.onFloor = true;
+              hb.vy = 0;
+              Audio.playToyBounce('ball', 0.8);
+              spawnSplashPuff(hb.x, hb.y + 18, 'seed', 7);
+            }
+          }
+        } else {
+          // Smooth rolling run across the entire wide hardwood floor!
+          hb.x += hb.vx * dt;
+          hb.y = floorBounceY - 18;
+          if (hb.x < W * 0.15) {
+            hb.x = W * 0.15;
+            hb.vx = Math.abs(hb.vx);
+            Audio.playToyBounce('seed', 0.6);
+          } else if (hb.x > W * 0.85) {
+            hb.x = W * 0.85;
+            hb.vx = -Math.abs(hb.vx);
+            Audio.playToyBounce('seed', 0.6);
+          }
+          hb.seedTimer += dt;
+          if (hb.seedTimer >= 0.42) {
+            hb.seedTimer = 0;
+            spawnRealToys(hb.x, hb.y, 'seed', 1, 0.55, floorBounceY + 2);
+          }
+        }
+        ham.x = hb.x;
+        ham.y = hb.y;
+        ham.jumpH = 0;
+        ham.facingRight = hb.vx >= 0;
+      }
+
+      if (spotlightTimer <= 0) {
+        endSpotlightToNap(false);
+      }
+    } else {
+      // Smooth calm return to home nap positions
+      pets.forEach((p) => {
+        p.x += (p.homeX - p.x) * Math.min(1, dt * 4.5);
+        p.y += (p.homeY - p.y) * Math.min(1, dt * 4.5);
+        p.jumpH *= Math.pow(0.05, dt);
+        updatePetBubbleHome(p);
+      });
+    }
+
+    // 5. Pet Squash-and-Stretch Springs
+    pets.forEach((p) => {
       const k = 150;
       const damp = 10.5;
-      sl.velSX += (-k * (sl.squishX - 1) - damp * sl.velSX) * dt;
-      sl.velSY += (-k * (sl.squishY - 1) - damp * sl.velSY) * dt;
-      sl.squishX += sl.velSX * dt;
-      sl.squishY += sl.velSY * dt;
-
-      if (sl.excitedTimer > 0) {
-        sl.excitedTimer = Math.max(0, sl.excitedTimer - dt);
-      }
-      if (sl.bubbleScale < 1) {
-        sl.bubbleScale = Math.min(1, sl.bubbleScale + dt * 3.4);
-      }
+      p.velSX += (-k * (p.squishX - 1) - damp * p.velSX) * dt;
+      p.velSY += (-k * (p.squishY - 1) - damp * p.velSY) * dt;
+      p.squishX += p.velSX * dt;
+      p.squishY += p.velSY * dt;
+      if (p.excitedTimer > 0) p.excitedTimer = Math.max(0, p.excitedTimer - dt);
+      if (p.bubbleScale < 1) p.bubbleScale = Math.min(1, p.bubbleScale + dt * 3.4);
     });
 
-    // 8. Flying swap / return bubbles
+    // 6. Flying Swap Bubbles
     for (let i = flyers.length - 1; i >= 0; i--) {
       const fl = flyers[i];
       fl.t += dt / fl.duration;
-      if (Math.random() < 0.7) {
-        const u = Math.min(1, fl.t);
-        const inv = 1 - u;
-        const x = inv * inv * fl.sx + 2 * inv * u * fl.cx + u * u * fl.tx;
-        const y = inv * inv * fl.sy + 2 * inv * u * fl.cy + u * u * fl.ty;
-        const pal = Art.DREAM_PALETTES[fl.dream] || Art.DREAM_PALETTES.star;
-        trails.push({ x: x, y: y, r: 4, color: pal.rim, life: 0, maxLife: 0.35 });
-      }
       if (fl.t >= 1) {
         const cb = fl.onArrive;
         flyers.splice(i, 1);
@@ -1197,20 +1355,7 @@
       }
     }
 
-    // 9. Fusion orbs
-    for (let i = fusionOrbs.length - 1; i >= 0; i--) {
-      const fo = fusionOrbs[i];
-      fo.t += dt / fo.duration;
-      if (fo.t >= 1) {
-        const cb = fo.onBurst;
-        fusionOrbs.splice(i, 1);
-        if (cb) cb();
-      }
-    }
-
-    // 10. Floating interactive toys
-    const moonDream = sleepers[1].dream;
-    const gravity = worldMode === 'sky' ? 12 : moonDream === 'star' ? -14 : moonDream === 'ocean' ? 8 : 34;
+    // 7. REAL 2D TOY PHYSICS
     for (let i = toys.length - 1; i >= 0; i--) {
       const toy = toys[i];
       toy.life += dt;
@@ -1218,71 +1363,117 @@
         toys.splice(i, 1);
         continue;
       }
-      toy.vy += gravity * dt;
-      toy.vx *= Math.pow(0.55, dt);
-      toy.vy *= Math.pow(0.72, dt);
-      toy.x += toy.vx * dt + Math.sin(time * 2 + toy.seed) * 14 * dt;
-      toy.y += toy.vy * dt;
-      toy.rot += toy.vrot * dt;
+      const prevY = toy.y;
+      const isFloaty = toy.kind === 'wing' || toy.kind === 'fluff';
 
-      if (toy.x < 36) {
-        toy.x = 36;
-        toy.vx = Math.abs(toy.vx) * 0.7 + 20;
-      } else if (toy.x > W - 36) {
-        toy.x = W - 36;
-        toy.vx = -Math.abs(toy.vx) * 0.7 - 20;
+      if (isFloaty) {
+        toy.vy += 75 * dt;
+        toy.vy = Math.min(toy.vy, 52);
+        toy.vx += (-windStrength * 95 - toy.vx * 1.4) * dt;
+        toy.x += (toy.vx + Math.sin(time * 3.0 + toy.seed) * 28) * dt;
+        toy.y += toy.vy * dt;
+        toy.rot = Math.sin(time * 2.6 + toy.seed) * 0.4;
+      } else {
+        const grav = toy.kind === 'ball' ? 720 : toy.kind === 'water' ? 760 : 620;
+        const rest = toy.kind === 'ball' ? 0.78 : toy.kind === 'yarn' ? 0.45 : 0.52;
+        toy.vy += grav * dt;
+        toy.vx *= Math.pow(0.93, dt);
+        toy.x += toy.vx * dt;
+        toy.y += toy.vy * dt;
+        toy.rot += toy.vrot * dt;
+
+        // Oak Low Table top bounce
+        if (
+          toy.vy > 0 &&
+          toy.x > tableSurface.x1 &&
+          toy.x < tableSurface.x2 &&
+          prevY <= tableSurface.y - 10 &&
+          toy.y >= tableSurface.y - 10
+        ) {
+          toy.y = tableSurface.y - 10;
+          if (toy.kind === 'water') {
+            Audio.playToyBounce('water', 0.6);
+            spawnSplashPuff(toy.x, toy.y, 'water', 5);
+            toys.splice(i, 1);
+            continue;
+          }
+          if (toy.vy > 75) Audio.playToyBounce(toy.kind, toy.vy / 450);
+          toy.vy = -toy.vy * rest;
+          toy.vx *= 0.86;
+          toy.vrot = toy.vx * 0.03;
+        }
+
+        // Hardwood floor bounce
+        if (toy.y >= toy.floorY) {
+          toy.y = toy.floorY;
+          if (toy.kind === 'water') {
+            Audio.playToyBounce('water', 0.7);
+            spawnSplashPuff(toy.x, toy.y, 'water', 6);
+            toys.splice(i, 1);
+            continue;
+          }
+          if (toy.vy > 85) Audio.playToyBounce(toy.kind, toy.vy / 480);
+          toy.vy = Math.abs(toy.vy) > 55 ? -toy.vy * rest : 0;
+          toy.vx *= 0.86;
+          toy.vrot = toy.vx * 0.035;
+        }
       }
-      if (toy.y < 60) {
-        toy.y = 60;
-        toy.vy = Math.abs(toy.vy) * 0.6 + 15;
-      } else if (toy.y > H - 42) {
-        toy.y = H - 42;
-        toy.vy = -Math.abs(toy.vy) * 0.75 - 25;
+
+      if (toy.x < 28) {
+        toy.x = 28;
+        toy.vx = Math.abs(toy.vx) * 0.75;
+      } else if (toy.x > W - 28) {
+        toy.x = W - 28;
+        toy.vx = -Math.abs(toy.vx) * 0.75;
+      }
+      if (toy.y < 32) {
+        toy.y = 32;
+        toy.vy = Math.abs(toy.vy) * 0.5;
+      }
+      if (isFloaty && toy.y > toy.floorY) {
+        toy.y = toy.floorY;
+        toy.vy = 0;
+        toy.vx *= 0.9;
       }
     }
 
-    // 11. Sparkles & Trails & Discovery Badges
-    for (let i = particles.length - 1; i >= 0; i--) {
-      const pt = particles[i];
-      pt.life += dt;
-      if (pt.life >= pt.maxLife) {
-        particles.splice(i, 1);
+    // 8. Splashes, Trails & Discovery Badges
+    for (let i = splashes.length - 1; i >= 0; i--) {
+      const sp = splashes[i];
+      sp.life += dt;
+      if (sp.life >= sp.maxLife) {
+        splashes.splice(i, 1);
         continue;
       }
-      pt.x += pt.vx * dt;
-      pt.y += pt.vy * dt;
-      pt.vx *= Math.pow(0.18, dt);
-      pt.vy = pt.vy * Math.pow(0.25, dt) + 35 * dt;
+      sp.vy += sp.gravity * dt;
+      sp.x += sp.vx * dt;
+      sp.y += sp.vy * dt;
     }
 
     for (let i = trails.length - 1; i >= 0; i--) {
       const tr = trails[i];
       tr.life += dt;
-      if (tr.life >= tr.maxLife) {
-        trails.splice(i, 1);
-      }
+      if (tr.life >= tr.maxLife) trails.splice(i, 1);
     }
 
     for (let i = discoveryBadges.length - 1; i >= 0; i--) {
       const b = discoveryBadges[i];
       b.t += dt / b.duration;
-      if (b.t >= 1) {
-        discoveryBadges.splice(i, 1);
-      }
+      if (b.t >= 1) discoveryBadges.splice(i, 1);
     }
   }
 
-  function drawThoughtDots(ctx, sl, bx, by) {
-    const pal = Art.DREAM_PALETTES[sl.dream] || Art.DREAM_PALETTES.star;
+  function drawThoughtDots(ctx, p, bx, by) {
+    const startY = p.y - p.jumpH - U * 0.25;
     for (let i = 1; i <= 2; i++) {
       const f = i * 0.31;
-      const dx = sl.x + (bx - sl.x) * f + Math.sin(time * 2.2 + i + sl.seed) * 3;
-      const dy = sl.y - U * 0.25 + (by - (sl.y - U * 0.25)) * f;
-      const r = (4 + i * 2.6) * sl.bubbleScale;
+      const dx = p.x + (bx - p.x) * f;
+      const dy = startY + (by - startY) * f;
+      const r = (3.8 + i * 2.4) * p.bubbleScale;
       ctx.save();
-      ctx.fillStyle = pal.rim + 'aa';
-      ctx.strokeStyle = pal.glow + 'bb';
-      ctx.lineWidth = 1.5;
+      ctx.fillStyle = 'rgba(255, 253, 248, 0.92)';
+      ctx.strokeStyle = 'rgba(138, 108, 76, 0.45)';
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
       ctx.arc(dx, dy, r, 0, Math.PI * 2);
       ctx.fill();
@@ -1292,33 +1483,32 @@
   }
 
   function drawFirstTimeHint(ctx) {
-    if (hasEverSwapped || drag.active || idleTime < 2.2 || worldMode !== 'bedroom') return;
-    const teapot = sleepers[2];
-    const cat = sleepers[3];
-    if (!teapot || !cat || teapot.bubbleHidden) return;
+    if (hasEverSwapped || drag.active || idleTime < 2.2 || worldMode !== 'nap') return;
+    const dog = pets[3];
+    const cat = pets[2];
+    if (!dog || !cat || dog.bubbleHidden) return;
 
     const cycle = (idleTime - 2.2) % 4.4;
     if (cycle > 2.6) return;
 
     const p = clamp(cycle / 2.0, 0, 1);
     const ease = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
-    const start = getBubblePos(teapot);
+    const start = getBubblePos(dog);
     const endX = cat.x;
     const endY = cat.y - U * 0.1;
     const midX = (start.x + endX) * 0.5;
-    const midY = Math.min(start.y, endY) - U * 0.65;
+    const midY = Math.min(start.y, endY) - U * 0.55;
 
     const inv = 1 - ease;
     const hx = inv * inv * start.x + 2 * inv * ease * midX + ease * ease * endX;
     const hy = inv * inv * start.y + 2 * inv * ease * midY + ease * ease * endY;
-
     const alpha = cycle < 0.3 ? cycle / 0.3 : cycle > 2.1 ? Math.max(0, (2.6 - cycle) / 0.5) : 1;
 
     ctx.save();
-    ctx.globalAlpha = alpha * 0.72;
-    ctx.strokeStyle = '#fff3b8';
-    ctx.lineWidth = 3.5;
-    ctx.setLineDash([7, 11]);
+    ctx.globalAlpha = alpha * 0.78;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 4;
+    ctx.setLineDash([7, 10]);
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(start.x, start.y);
@@ -1326,17 +1516,13 @@
     ctx.stroke();
     ctx.setLineDash([]);
 
-    const glow = ctx.createRadialGradient(hx, hy, 2, hx, hy, 26);
-    glow.addColorStop(0, 'rgba(255, 248, 200, 0.95)');
-    glow.addColorStop(1, 'rgba(255, 224, 130, 0)');
-    ctx.fillStyle = glow;
+    ctx.fillStyle = '#fff9d6';
+    ctx.strokeStyle = '#c48636';
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.arc(hx, hy, 26, 0, Math.PI * 2);
+    ctx.arc(hx, hy, 11, 0, Math.PI * 2);
     ctx.fill();
-
-    ctx.fillStyle = '#fffdf0';
-    Art.drawFourPointStar(ctx, hx, hy, 12);
-    ctx.fill();
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -1344,177 +1530,165 @@
     ctx.save();
     ctx.scale(DPR, DPR);
 
-    // 1. World Backdrop (Cozy Bedroom vs Vast Luminous Big Dream Sky!)
-    const moonDream = sleepers[1].dream;
-    if (skyBlend < 0.99) {
-      Art.drawRoom(ctx, W, H, time, {
-        moonDream: moonDream,
-        windowPos: windowPos,
-        spots: spots,
-        unit: U,
-        curtainSwing: curtainSwing,
-        sleepers: sleepers,
-        swappedCount: getSwappedCount(),
-        festTimer: festTimer,
-        festDreams: festDreams,
-      });
+    const isHamsterBallOut = worldMode === 'spotlight' && spotlightType === 'seed';
+
+    // 1. Real Sunlit Living Room (calm stage!)
+    Art.drawLivingRoom(ctx, W, H, time, {
+      unit: U,
+      windStrength: windStrength,
+      curtainSwing: curtainSwing,
+      clockPos: clockPos,
+      chimeCharge: chimeCharge,
+      zoomiesActive: worldMode === 'spotlight',
+      hamsterInBall: isHamsterBallOut,
+      spots: {
+        fish: homeSpots.fish,
+        cat: homeSpots.cat,
+        dog: homeSpots.dog,
+        hamster: homeSpots.hamster,
+      },
+      homeSpots: homeSpots,
+    });
+
+    // 2. Real Optical Sunlit Rainbow (ONLY during 'water' spotlight!)
+    if (rainbowAlpha > 0.01) {
+      Art.drawRealRainbow(ctx, W, H, rainbowAlpha, time);
     }
 
-    if (skyBlend > 0.01) {
-      ctx.save();
-      ctx.globalAlpha = skyBlend;
-      Art.drawDreamSkyWorld(ctx, W, H, time, {
-        whaleDream: whale.dream,
-        spots: spots,
-        unit: U,
-        festTimer: festTimer,
-        festDreams: festDreams,
-      });
-      ctx.restore();
+    // 3. Continuous Unraveling Red Wool Yarn Ribbon (ONLY during 'yarn' spotlight!)
+    if (worldMode === 'spotlight' && spotlightType === 'yarn' && yarnRibbonPoints.length > 1) {
+      Art.drawYarnRibbon(ctx, yarnRibbonPoints);
     }
 
-    // 2. Hanging 3-Star Dream-Seed Orb (visible in Bedroom / Awakening!)
-    if (worldMode === 'bedroom' || worldMode === 'awakening') {
-      const swell = worldMode === 'awakening' ? 1 + awakeningTimer * 3.2 : 1;
-      ctx.save();
-      if (worldMode === 'awakening') {
-        ctx.globalAlpha = Math.max(0, 1 - awakeningTimer * 1.9);
+    // 4. Dynamic Cast Shadows under every Pet & Toy
+    pets.forEach((p) => {
+      if (p.id === 'fish') {
+        Art.drawToyShadow(ctx, p.x, p.y + U * 0.48, 0, U * 0.52);
+      } else if (p.id === 'bird') {
+        if (worldMode === 'spotlight' && spotlightType === 'wing') {
+          Art.drawToyShadow(ctx, p.x, H * 0.75, Math.max(40, H * 0.75 - p.y), U * 0.42);
+        }
+      } else {
+        const groundY = p.id === 'hamster' && isHamsterBallOut ? floorBounceY + 12 : p.y + U * 0.30;
+        const lift = p.id === 'hamster' && isHamsterBallOut ? Math.max(0, groundY - (p.y + 22)) : p.jumpH;
+        Art.drawToyShadow(ctx, p.x, groundY, lift, p.id === 'hamster' ? U * 0.42 : U * 0.54);
       }
-      Art.drawDreamSeedOrb(ctx, orbPos.x, orbPos.y, orbCharge, time, (U / 92) * swell);
-      ctx.restore();
+    });
+
+    toys.forEach((toy) => {
+      if (toy.kind === 'fluff') return;
+      const groundY =
+        toy.x > tableSurface.x1 && toy.x < tableSurface.x2 && toy.y <= tableSurface.y + 4
+          ? tableSurface.y
+          : toy.floorY + 12;
+      Art.drawToyShadow(ctx, toy.x, groundY, Math.max(0, groundY - toy.y), 15 * toy.scale);
+    });
+
+    if (giantYarnBall) {
+      const gy = giantYarnBall.x > tableSurface.x1 && giantYarnBall.x < tableSurface.x2 && giantYarnBall.y <= tableSurface.y
+        ? tableSurface.y
+        : floorBounceY + 12;
+      Art.drawToyShadow(ctx, giantYarnBall.x, gy, Math.max(0, gy - giantYarnBall.y), 28);
     }
 
-    // 3. Giant Sleeping Sky-Whale (centerpiece of Big Dream Sky!)
-    if (worldMode === 'sky' && whale.entryProgress > 0.02) {
-      // Glowing golden drop-zone halo around Whale when dragging any dream bubble!
-      if (drag.active && drag.mode === 'bubble') {
-        const isLocked = drag.targetWhale;
-        const pulse = 0.5 + 0.5 * Math.sin(time * (isLocked ? 8 : 4));
-        const pal = Art.DREAM_PALETTES[drag.dream] || Art.DREAM_PALETTES.star;
-        ctx.save();
-        ctx.strokeStyle = isLocked ? '#fff9d6' : pal.rim + 'aa';
-        ctx.lineWidth = isLocked ? 6 : 3;
-        ctx.setLineDash(isLocked ? [] : [10, 10]);
-        ctx.beginPath();
-        ctx.ellipse(
-          whale.x,
-          whale.y,
-          U * (isLocked ? 1.95 + pulse * 0.1 : 1.72 + pulse * 0.05),
-          U * (isLocked ? 1.05 + pulse * 0.08 : 0.92 + pulse * 0.04),
-          0,
-          0,
-          Math.PI * 2
-        );
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.restore();
-      }
+    // 5. All 5 Real Living-Room Pets (During Spotlight, ONLY the hero moves; other 4 watch calmly!)
+    const petScale = U / 84;
+    const heroId =
+      spotlightType === 'ball'
+        ? 'dog'
+        : spotlightType === 'yarn'
+        ? 'cat'
+        : spotlightType === 'water'
+        ? 'fish'
+        : spotlightType === 'wing'
+        ? 'bird'
+        : spotlightType === 'seed'
+        ? 'hamster'
+        : null;
 
-      ctx.save();
-      ctx.translate(whale.x, whale.y);
-      const whaleScale = (U / 86) * 1.12;
-      Art.drawSkyWhale(
-        ctx,
-        whale.dream,
-        time,
-        whaleScale,
-        whale.squishX,
-        whale.squishY,
-        whale.excitedTimer > 0 || festTimer > 0,
-        whale.facingRight
-      );
-      ctx.restore();
-    }
+    pets.forEach((p) => {
+      const py = p.y - p.jumpH;
+      const isHero = worldMode === 'spotlight' && p.id === heroId;
+      const isWatching = worldMode === 'spotlight';
 
-    // 4. All 5 Sleepers
-    const charScale = U / 86;
-    sleepers.forEach((sl) => {
-      if (drag.active && drag.mode === 'bubble' && sl !== drag.source && !drag.targetWhale) {
-        const isLocked = drag.targetSleeper === sl;
+      if (drag.active && drag.mode === 'bubble' && p !== drag.source) {
+        const isLocked = drag.targetPet === p;
         const pulse = 0.5 + 0.5 * Math.sin(time * (isLocked ? 8 : 4));
-        const ringR = U * (isLocked ? 1.06 + pulse * 0.08 : 0.88 + pulse * 0.04);
-        const pal = Art.DREAM_PALETTES[drag.dream] || Art.DREAM_PALETTES.star;
+        const ringR = U * (isLocked ? 1.02 + pulse * 0.08 : 0.85 + pulse * 0.04);
         ctx.save();
-        ctx.strokeStyle = isLocked ? '#fff9d6' : pal.rim + '88';
-        ctx.lineWidth = isLocked ? 5 : 2.5;
+        ctx.strokeStyle = isLocked ? '#e88b3a' : 'rgba(255, 250, 238, 0.85)';
+        ctx.lineWidth = isLocked ? 5 : 2.8;
         ctx.setLineDash(isLocked ? [] : [8, 8]);
         ctx.beginPath();
-        ctx.arc(sl.x, sl.y, ringR, 0, Math.PI * 2);
+        ctx.arc(p.x, py, ringR, 0, Math.PI * 2);
         ctx.stroke();
         ctx.setLineDash([]);
-        if (isLocked) {
-          const g = ctx.createRadialGradient(sl.x, sl.y, 10, sl.x, sl.y, ringR);
-          g.addColorStop(0, pal.glow + '38');
-          g.addColorStop(1, 'rgba(255,255,255,0)');
-          ctx.fillStyle = g;
-          ctx.beginPath();
-          ctx.arc(sl.x, sl.y, ringR, 0, Math.PI * 2);
-          ctx.fill();
-        }
         ctx.restore();
       }
 
       ctx.save();
-      ctx.translate(sl.x, sl.y);
-      Art.drawSleeper(
-        ctx,
-        sl.id,
-        sl.dream,
-        time + sl.seed,
-        charScale,
-        sl.squishX,
-        sl.squishY,
-        sl.excitedTimer > 0 || festTimer > 0,
-        false
-      );
+      ctx.translate(p.x, py);
+      Art.drawPet(ctx, p.id, isHero ? spotlightType : p.action, time + p.seed, petScale, {
+        awake: isWatching,
+        excited: p.excitedTimer > 0 || isHero,
+        facingRight: p.facingRight,
+        squishX: p.squishX,
+        squishY: p.squishY,
+        inBall: p.id === 'hamster' && isHamsterBallOut,
+        flying: isHero && spotlightType === 'wing',
+        leaping: isHero && spotlightType === 'water',
+        isPortrait: !isHero && worldMode === 'spotlight',
+      });
       ctx.restore();
     });
 
-    // 5. Floating interactive Dream Toys
+    // 6. Real Physical Toys & Giant Unraveling Yarn Ball
     toys.forEach((toy) => {
-      const fadeIn = Math.min(1, toy.life / 0.25);
+      const fadeIn = Math.min(1, toy.life / 0.16);
       const fadeOut = Math.min(1, (toy.maxLife - toy.life) / 0.8);
       ctx.save();
       ctx.globalAlpha = Math.max(0, Math.min(fadeIn, fadeOut));
-      Art.drawToy(ctx, toy, time);
+      Art.drawRealToy(ctx, toy);
       ctx.restore();
     });
 
-    // 6. Thought-Dots & Resting Dream Bubbles
-    sleepers.forEach((sl) => {
-      if (sl.bubbleHidden) return;
-      const bp = getBubblePos(sl);
-      drawThoughtDots(ctx, sl, bp.x, bp.y);
-      const isFusionTarget = drag.active && drag.mode === 'bubble' && drag.targetBubbleSleeper === sl;
-      const pulse = isFusionTarget ? 0.65 + 0.35 * Math.sin(time * 9) : 0;
-      Art.drawDreamBubble(ctx, bp.x, bp.y, bubbleR * sl.bubbleScale, sl.dream, time + sl.seed, isFusionTarget, pulse);
-    });
+    if (giantYarnBall) {
+      Art.drawYarnBall(ctx, giantYarnBall.x, giantYarnBall.y, 28, giantYarnBall.rot);
+    }
 
-    // 7. Gentle First-Time Visual Drag Hint
+    // 7. Thought/Nap Bubbles (Hidden cleanly during the ONE Spotlight Event so zero visual clutter competes!)
+    if (worldMode === 'nap') {
+      pets.forEach((p) => {
+        if (p.bubbleHidden) return;
+        const bp = getBubblePos(p);
+        drawThoughtDots(ctx, p, bp.x, bp.y);
+        const isDoubleTarget = drag.active && drag.mode === 'bubble' && drag.targetBubblePet === p;
+        const pulse = isDoubleTarget ? 0.6 + 0.4 * Math.sin(time * 9) : 0;
+        Art.drawThoughtBubble(ctx, bp.x, bp.y, bubbleR * p.bubbleScale, p.action, time + p.seed, isDoubleTarget, pulse);
+      });
+    }
+
+    // 8. Gentle First-Time Visual Drag Hint
     drawFirstTimeHint(ctx);
 
-    // 8. Charge Comets flying up into the Dream-Seed Orb
-    chargeComets.forEach((cm) => {
-      const u = clamp(cm.t, 0, 1);
+    // 9. Chime Ripples, Trails, Flying Swap Bubbles, Dragged Bubble
+    chimeRipples.forEach((cr) => {
+      const u = clamp(cr.t, 0, 1);
       const inv = 1 - u;
-      const x = inv * inv * cm.sx + 2 * inv * u * cm.cx + u * u * cm.tx;
-      const y = inv * inv * cm.sy + 2 * inv * u * cm.cy + u * u * cm.ty;
+      const x = inv * inv * cr.sx + 2 * inv * u * cr.cx + u * u * cr.tx;
+      const y = inv * inv * cr.sy + 2 * inv * u * cr.cy + u * u * cr.ty;
       ctx.save();
-      const cg = ctx.createRadialGradient(x, y, 2, x, y, 20);
-      cg.addColorStop(0, '#ffffff');
-      cg.addColorStop(0.5, '#ffe885');
-      cg.addColorStop(1, 'rgba(255, 232, 133, 0)');
-      ctx.fillStyle = cg;
+      const g = ctx.createRadialGradient(x, y, 2, x, y, 18);
+      g.addColorStop(0, '#fffdf0');
+      g.addColorStop(0.55, '#f5c856');
+      g.addColorStop(1, 'rgba(245, 200, 86, 0)');
+      ctx.fillStyle = g;
       ctx.beginPath();
-      ctx.arc(x, y, 20, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#fffdf0';
-      Art.drawFourPointStar(ctx, x, y, 9);
+      ctx.arc(x, y, 18, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     });
 
-    // 9. Sparkle Trails
     trails.forEach((tr) => {
       const a = 1 - tr.life / tr.maxLife;
       ctx.save();
@@ -1526,121 +1700,78 @@
       ctx.restore();
     });
 
-    // 10. Flying Swap Bubbles
     flyers.forEach((fl) => {
       const u = clamp(fl.t, 0, 1);
       const inv = 1 - u;
       const x = inv * inv * fl.sx + 2 * inv * u * fl.cx + u * u * fl.tx;
       const y = inv * inv * fl.sy + 2 * inv * u * fl.cy + u * u * fl.ty;
-      const sc = 1 - Math.max(0, (u - 0.72) / 0.28) * 0.45;
-      Art.drawDreamBubble(ctx, x, y, bubbleR * sc, fl.dream, time * 1.5, true, 0.35);
+      const sc = 1 - Math.max(0, (u - 0.72) / 0.28) * 0.4;
+      Art.drawThoughtBubble(ctx, x, y, bubbleR * sc, fl.action, time * 1.5, true, 0.25);
     });
 
-    // 11. Swirling Fusion Orbs
-    fusionOrbs.forEach((fo) => {
-      const p = clamp(fo.t, 0, 1);
-      const spin = p * Math.PI * 5;
-      const sep = (1 - p) * bubbleR * 1.1;
-      const grow = 1 + p * 0.55;
-      Art.drawDreamBubble(
-        ctx,
-        fo.x + Math.cos(spin) * sep,
-        fo.y + Math.sin(spin) * sep,
-        bubbleR * grow * 0.85,
-        fo.dreamA,
-        time * 2,
-        true,
-        0.5
-      );
-      Art.drawDreamBubble(
-        ctx,
-        fo.x - Math.cos(spin) * sep,
-        fo.y - Math.sin(spin) * sep,
-        bubbleR * grow * 0.85,
-        fo.dreamB,
-        time * 2 + 1,
-        true,
-        0.5
-      );
-    });
-
-    // 12. Currently Dragged Bubble
-    if (drag.active && drag.mode === 'bubble' && drag.dream) {
+    if (drag.active && drag.mode === 'bubble' && drag.action) {
       let drawX = drag.x;
       let drawY = drag.y;
-      if (drag.targetWhale) {
-        drawX = drag.x * 0.72 + whale.x * 0.28;
-        drawY = drag.y * 0.72 + whale.y * 0.28;
-      } else if (drag.targetBubbleSleeper) {
-        const bp = getBubblePos(drag.targetBubbleSleeper);
+      if (drag.targetBubblePet) {
+        const bp = getBubblePos(drag.targetBubblePet);
         drawX = drag.x * 0.68 + bp.x * 0.32;
         drawY = drag.y * 0.68 + bp.y * 0.32;
-      } else if (drag.targetSleeper) {
-        drawX = drag.x * 0.76 + drag.targetSleeper.x * 0.24;
-        drawY = drag.y * 0.76 + (drag.targetSleeper.y - U * 0.15) * 0.24;
+      } else if (drag.targetPet) {
+        drawX = drag.x * 0.76 + drag.targetPet.x * 0.24;
+        drawY = drag.y * 0.76 + (drag.targetPet.y - drag.targetPet.jumpH - U * 0.1) * 0.24;
       }
-      Art.drawDreamBubble(ctx, drawX, drawY, bubbleR * 1.16, drag.dream, time * 1.6, true, 0.2);
+      Art.drawThoughtBubble(ctx, drawX, drawY, bubbleR * 1.14, drag.action, time * 1.6, true, 0.18);
     }
 
-    // 13. Dramatic Cloud-Shockwave Transition Wave
-    if (burstWave > 0) {
-      Art.drawCloudBurstWave(ctx, W, H, burstOrigin.x, burstOrigin.y, burstWave);
-    }
-
-    // 14. Celebration Sparkle Particles
-    particles.forEach((pt) => {
-      const a = 1 - pt.life / pt.maxLife;
+    // 10. Water Splashes & Impact Puffs
+    splashes.forEach((sp) => {
+      const a = 1 - sp.life / sp.maxLife;
       ctx.save();
       ctx.globalAlpha = a;
-      ctx.fillStyle = pt.color;
-      if (pt.kind === 'star') {
-        Art.drawFourPointStar(ctx, pt.x, pt.y, pt.size * (0.6 + a * 0.5));
-        ctx.fill();
-      } else {
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, pt.size * 0.55 * a, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      ctx.fillStyle = sp.color;
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, sp.r * a, 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
     });
 
-    // 15. Floating New-Discovery Portrait Badges
+    // 11. Scrapbook Discovery Badge
     discoveryBadges.forEach((b) => {
       const p = clamp(b.t, 0, 1);
       let x = b.sx;
       let y = b.sy;
       let sc = 1;
-      if (p < 0.38) {
-        const q = p / 0.38;
-        sc = 0.2 + Math.sin(q * Math.PI * 0.65) * 0.9;
-        y = b.sy - q * 24;
+      if (p < 0.36) {
+        const q = p / 0.36;
+        sc = 0.25 + Math.sin(q * Math.PI * 0.65) * 0.85;
+        y = b.sy - q * 22;
       } else {
-        const q = (p - 0.38) / 0.62;
+        const q = (p - 0.36) / 0.64;
         const ease = q * q * (3 - 2 * q);
-        const cx = (b.sx + b.tx) * 0.5 - 40;
-        const cy = Math.min(b.sy, b.ty) - 50;
+        const cx = (b.sx + b.tx) * 0.5 - 30;
+        const cy = Math.min(b.sy, b.ty) - 42;
         const inv = 1 - ease;
         x = inv * inv * b.sx + 2 * inv * ease * cx + ease * ease * b.tx;
-        y = inv * inv * (b.sy - 24) + 2 * inv * ease * cy + ease * ease * b.ty;
-        sc = 1.05 * (1 - ease * 0.62);
+        y = inv * inv * (b.sy - 22) + 2 * inv * ease * cy + ease * ease * b.ty;
+        sc = 1.0 * (1 - ease * 0.6);
       }
 
       ctx.save();
       ctx.translate(x, y);
       ctx.scale(sc, sc);
-      ctx.fillStyle = 'rgba(46, 36, 88, 0.92)';
-      ctx.strokeStyle = '#ffe885';
+      ctx.fillStyle = '#fffbf2';
+      ctx.strokeStyle = '#d49a52';
       ctx.lineWidth = 3.5;
       ctx.beginPath();
-      ctx.arc(0, 0, 36, 0, Math.PI * 2);
+      ctx.arc(0, 0, 34, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      Art.drawSleeper(ctx, b.sleeperId, b.dream, time, 0.42, 1, 1, true, true);
+      Art.drawPet(ctx, b.petId, b.action, time, 0.44, { awake: true, excited: true, isPortrait: true });
       ctx.restore();
     });
 
-    // 16. Subtle Storybook Paper Grain Overlay
-    Art.drawPaperGrain(ctx, W, H);
+    // 12. Subtle Warm Natural Grain
+    Art.drawSubtleGrain(ctx, W, H);
 
     ctx.restore();
   }
@@ -1653,31 +1784,32 @@
     window.requestAnimationFrame(loop);
   }
 
-  window.__YUME_GAME__ = {
+  window.__LIVING_GAME__ = {
     getState: function () {
       return {
         worldMode: worldMode,
-        orbCharge: Number(orbCharge.toFixed(2)),
-        skyFirstTriggeredAt: skyFirstTriggeredAt !== null ? Number(skyFirstTriggeredAt.toFixed(2)) : null,
+        spotlightType: spotlightType,
+        chimeCharge: Number(chimeCharge.toFixed(2)),
+        windStrength: Number(windStrength.toFixed(2)),
+        rainbowAlpha: Number(rainbowAlpha.toFixed(2)),
+        yarnPoints: yarnRibbonPoints.length,
+        firstSpotlightAt: firstSpotlightAt !== null ? Number(firstSpotlightAt.toFixed(2)) : null,
         elapsedTime: Number(time.toFixed(2)),
-        whale: {
-          dream: whale.dream,
-          x: Math.round(whale.x),
-          y: Math.round(whale.y),
-          feedCount: whale.feedCount,
-        },
-        sleepers: sleepers.map((s) => ({
-          id: s.id,
-          dream: s.dream,
-          x: Math.round(s.x),
-          y: Math.round(s.y),
-          bx: Math.round(s.bx),
-          by: Math.round(s.by),
+        pets: pets.map((p) => ({
+          id: p.id,
+          action: p.action,
+          x: Math.round(p.x),
+          y: Math.round(p.y - p.jumpH),
+          bx: Math.round(p.bx),
+          by: Math.round(p.by),
         })),
         discoveredCount: discovered.size,
         toysCount: toys.length,
-        festTimer: Number(festTimer.toFixed(2)),
       };
+    },
+    triggerSpotlightForTest: function (type) {
+      endSpotlightToNap(true);
+      startSpotlightEvent(type);
     },
   };
 
