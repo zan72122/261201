@@ -15,7 +15,7 @@ body {
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: #231E3D;
+  background: #2C241E;
   touch-action: none;
   font-family: -apple-system, BlinkMacSystemFont, "Hiragino Maru Gothic ProN", sans-serif;
 }
@@ -66,82 +66,72 @@ body {
 
 .round-btn {
   position: relative;
-  width: 64px;
-  height: 64px;
+  width: 62px;
+  height: 62px;
   border-radius: 50%;
-  border: 3.5px solid rgba(255, 255, 255, 0.92);
-  background: rgba(255, 250, 240, 0.92);
-  color: #5B3E70;
+  border: 3px solid rgba(255, 250, 240, 0.9);
+  background: linear-gradient(160deg, #FCF8F0 0%, #EFE6D5 100%);
+  color: #5A4636;
   box-shadow:
-    0 6px 0 rgba(48, 32, 74, 0.24),
-    0 10px 22px rgba(34, 24, 58, 0.22);
+    0 5px 0 rgba(56, 40, 26, 0.24),
+    0 10px 20px rgba(34, 24, 16, 0.24);
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   padding: 0;
-  transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.25s ease, box-shadow 0.16s ease;
+  transition: transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.14s ease, background 0.25s ease;
   touch-action: manipulation;
 }
 
 .round-btn:active {
-  transform: scale(0.9) translateY(3px);
+  transform: scale(0.92) translateY(3px);
   box-shadow:
-    0 2px 0 rgba(48, 32, 74, 0.24),
-    0 4px 10px rgba(34, 24, 58, 0.22);
+    0 2px 0 rgba(56, 40, 26, 0.24),
+    0 4px 10px rgba(34, 24, 16, 0.24);
 }
 
-.parade-btn {
-  background: linear-gradient(145deg, #FF96B1, #FF6D93);
-  color: #FFFFFF;
+.music-btn.active {
+  background: linear-gradient(150deg, #FFF3D4 0%, #F5D28B 100%);
+  animation: gentle-rock 0.65s ease-in-out infinite alternate;
 }
 
-.parade-btn.active {
-  animation: parade-pulse 0.62s ease-in-out infinite alternate;
-  background: linear-gradient(145deg, #FFD34E, #FF8E53);
+@keyframes gentle-rock {
+  from { transform: scale(1) rotate(-4deg); }
+  to { transform: scale(1.07) rotate(4deg); }
 }
 
-@keyframes parade-pulse {
-  from { transform: scale(1) rotate(-5deg); }
-  to { transform: scale(1.12) rotate(6deg); }
-}
-
-.daynight-btn {
-  background: linear-gradient(145deg, #3D3870, #282352);
-  color: #FFE27A;
-}
-
-.daynight-btn .icon-to-day {
+.light-btn .icon-bright {
   display: none;
 }
 
-.daynight-btn.is-night {
-  background: linear-gradient(145deg, #FFF3CC, #FFD97D);
-  color: #F49B2A;
+.light-btn.is-dark {
+  background: linear-gradient(155deg, #3D3648 0%, #272230 100%);
+  border-color: rgba(246, 215, 132, 0.85);
 }
 
-.daynight-btn.is-night .icon-to-night {
+.light-btn.is-dark .icon-dim {
   display: none;
 }
 
-.daynight-btn.is-night .icon-to-day {
+.light-btn.is-dark .icon-bright {
   display: block;
 }
 
 .book-btn {
-  width: 70px;
-  height: 70px;
-  background: linear-gradient(145deg, #FFF7E4, #FDE8BD);
+  width: 68px;
+  height: 68px;
+  background: linear-gradient(155deg, #FBF4E4 0%, #EBDAC0 100%);
 }
 
 .book-btn.celebrate {
-  animation: book-pop 0.7s cubic-bezier(0.34, 1.56, 0.64, 1);
+  animation: book-pop 0.65s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 @keyframes book-pop {
   0% { transform: scale(1); }
-  40% { transform: scale(1.26) rotate(-8deg); }
-  75% { transform: scale(0.94) rotate(5deg); }
+  40% { transform: scale(1.22) rotate(-6deg); }
+  75% { transform: scale(0.95) rotate(4deg); }
   100% { transform: scale(1) rotate(0deg); }
 }
 
@@ -159,9 +149,8 @@ body {
 }
 
 .mute-btn {
-  width: 56px;
-  height: 56px;
-  background: rgba(255, 250, 240, 0.85);
+  width: 54px;
+  height: 54px;
 }
 
 .mute-btn .icon-sound-off {
@@ -176,24 +165,25 @@ body {
   display: block;
 }
 
-/* ---------- Bottom Toy Dock ---------- */
+/* ---------- Bottom Wooden Tray Object Dock ---------- */
 .toy-dock {
   position: absolute;
   left: 50%;
-  bottom: max(12px, env(safe-area-inset-bottom));
+  bottom: max(10px, env(safe-area-inset-bottom));
   transform: translateX(-50%);
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 10px 18px;
-  border-radius: 999px;
-  background: rgba(255, 248, 236, 0.92);
-  border: 3.5px solid rgba(255, 255, 255, 0.95);
+  gap: 12px;
+  padding: 9px 18px;
+  border-radius: 26px;
+  background: linear-gradient(180deg, #D9B68C 0%, #C29668 100%);
+  border: 3px solid #EBD4B4;
   box-shadow:
-    0 8px 0 rgba(25, 16, 48, 0.34),
-    0 14px 32px rgba(14, 10, 32, 0.36);
+    inset 0 2px 4px rgba(255, 245, 226, 0.45),
+    0 7px 0 #8E6740,
+    0 14px 28px rgba(24, 15, 8, 0.36);
   z-index: 10;
-  transition: opacity 0.45s ease, transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: opacity 0.4s ease, transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .toy-dock.hidden {
@@ -204,46 +194,48 @@ body {
 
 .toy-dock.dimmed {
   opacity: 0.32;
-  transform: translateX(-50%) scale(0.95);
+  transform: translateX(-50%) scale(0.96);
   pointer-events: none;
 }
 
 .dock-item {
   position: relative;
-  width: 72px;
-  height: 72px;
-  border-radius: 50%;
-  border: 3px solid rgba(110, 74, 126, 0.14);
-  background: #FFFDF8;
+  width: 68px;
+  height: 68px;
+  border-radius: 18px;
+  border: 2.5px solid rgba(255, 248, 236, 0.8);
+  background: radial-gradient(circle at 38% 32%, #FFFDF8 0%, #F2E8D8 100%);
   padding: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  box-shadow: 0 4px 0 rgba(95, 68, 120, 0.14);
-  transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.18s ease, background-color 0.2s ease;
+  box-shadow:
+    0 4px 0 rgba(102, 70, 40, 0.32),
+    inset 0 -2px 5px rgba(130, 96, 62, 0.14);
+  transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.16s ease;
   touch-action: none;
 }
 
 .dock-item:active {
-  transform: scale(0.86) translateY(3px);
-  box-shadow: 0 1px 0 rgba(95, 68, 120, 0.14);
+  transform: scale(0.88) translateY(3px);
+  box-shadow: 0 1px 0 rgba(102, 70, 40, 0.32);
 }
 
 .dock-item.popped {
-  animation: dock-boing 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+  animation: dock-boing 0.36s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 @keyframes dock-boing {
   0% { transform: scale(1); }
-  35% { transform: scale(1.22) translateY(-6px); }
-  70% { transform: scale(0.92); }
+  38% { transform: scale(1.16) translateY(-5px); }
+  72% { transform: scale(0.94); }
   100% { transform: scale(1); }
 }
 
 .dock-item canvas {
-  width: 60px;
-  height: 60px;
+  width: 58px;
+  height: 58px;
   pointer-events: none;
 }
 
@@ -254,21 +246,21 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: radial-gradient(circle at center, rgba(255, 245, 224, 0.12) 0%, rgba(28, 22, 54, 0.36) 100%);
+  background: radial-gradient(circle at center, rgba(255, 245, 224, 0.08) 0%, rgba(36, 26, 18, 0.32) 100%);
   z-index: 20;
-  transition: opacity 0.5s ease, transform 0.5s ease;
+  transition: opacity 0.45s ease, transform 0.45s ease;
 }
 
 .title-overlay.hidden {
   opacity: 0;
   pointer-events: none;
-  transform: scale(1.06);
+  transform: scale(1.04);
 }
 
 .start-orb {
   position: relative;
-  width: 164px;
-  height: 164px;
+  width: 158px;
+  height: 158px;
   border-radius: 50%;
   border: none;
   background: transparent;
@@ -279,56 +271,46 @@ body {
   justify-content: center;
 }
 
-.start-core {
-  animation: start-float 2.4s ease-in-out infinite;
-}
-
-@keyframes start-float {
-  0%, 100% { transform: translateY(0) scale(1); }
-  50% { transform: translateY(-9px) scale(1.04); }
-}
-
-.start-rays {
+.start-halo {
   position: absolute;
-  inset: -20px;
+  inset: -18px;
   border-radius: 50%;
-  background:
-    repeating-conic-gradient(
-      from 0deg,
-      rgba(255, 218, 92, 0.92) 0deg 14deg,
-      rgba(255, 218, 92, 0) 14deg 30deg
-    );
-  -webkit-mask-image: radial-gradient(circle, transparent 54%, black 56%, black 98%, transparent 100%);
-  mask-image: radial-gradient(circle, transparent 54%, black 56%, black 98%, transparent 100%);
-  animation: spin-rays 14s linear infinite;
+  background: radial-gradient(circle, rgba(255, 224, 138, 0.52) 0%, rgba(255, 224, 138, 0) 70%);
+  animation: halo-breathe 2.6s ease-in-out infinite;
 }
 
-@keyframes spin-rays {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
+@keyframes halo-breathe {
+  0%, 100% { transform: scale(0.95); opacity: 0.72; }
+  50% { transform: scale(1.12); opacity: 1; }
 }
 
 .start-core {
   position: relative;
-  width: 138px;
-  height: 138px;
+  width: 132px;
+  height: 132px;
   border-radius: 50%;
-  background: linear-gradient(155deg, #FF9BB4 0%, #FF6B8B 55%, #FF8E53 100%);
-  border: 6px solid #FFF9EB;
+  background: linear-gradient(150deg, #E7A857 0%, #C97E36 100%);
+  border: 6px solid #FCF6EA;
   box-shadow:
-    0 12px 0 rgba(162, 54, 92, 0.35),
-    0 22px 44px rgba(34, 18, 56, 0.42);
+    0 10px 0 rgba(108, 64, 24, 0.42),
+    0 22px 42px rgba(28, 18, 10, 0.38);
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1);
+  animation: start-float 2.6s ease-in-out infinite;
+  transition: transform 0.14s ease;
+}
+
+@keyframes start-float {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-7px) scale(1.03); }
 }
 
 .start-orb:active .start-core {
-  transform: scale(0.9);
+  transform: scale(0.92);
 }
 
-/* ---------- Picture Book Modal ---------- */
+/* ---------- Shadow Sketchbook Modal (Craft Paper Notebook) ---------- */
 .book-modal {
   position: absolute;
   inset: 0;
@@ -337,7 +319,7 @@ body {
   align-items: center;
   justify-content: center;
   padding: max(18px, env(safe-area-inset-top)) max(22px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(22px, env(safe-area-inset-left));
-  transition: opacity 0.28s ease;
+  transition: opacity 0.25s ease;
 }
 
 .book-modal.hidden {
@@ -348,31 +330,31 @@ body {
 .book-backdrop {
   position: absolute;
   inset: 0;
-  background: rgba(24, 18, 46, 0.62);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  background: rgba(30, 22, 16, 0.58);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
 }
 
 .book-spread {
   position: relative;
   width: min(940px, 94vw);
   max-height: 90dvh;
-  background: linear-gradient(180deg, #FFFBF0 0%, #FDF2D8 100%);
-  border: 5px solid #FFFFFF;
-  border-radius: 34px;
+  background: linear-gradient(180deg, #FAF3E3 0%, #EFE2C8 100%);
+  border: 5px solid #D9C39E;
+  border-radius: 28px;
   box-shadow:
-    0 14px 0 rgba(56, 36, 86, 0.26),
-    0 26px 60px rgba(18, 12, 38, 0.48);
+    0 12px 0 rgba(74, 52, 32, 0.35),
+    0 24px 56px rgba(18, 12, 8, 0.46);
   padding: 18px 22px 22px;
   display: flex;
   flex-direction: column;
   gap: 14px;
   transform: scale(1);
-  transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: transform 0.26s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .book-modal.hidden .book-spread {
-  transform: scale(0.88) translateY(20px);
+  transform: scale(0.9) translateY(18px);
 }
 
 .book-header {
@@ -389,28 +371,28 @@ body {
   flex-wrap: wrap;
   padding: 8px 14px;
   border-radius: 999px;
-  background: rgba(110, 74, 126, 0.08);
+  background: rgba(107, 83, 64, 0.1);
 }
 
 .book-star-pip {
-  width: 18px;
-  height: 18px;
+  width: 17px;
+  height: 17px;
   border-radius: 50%;
-  background: rgba(110, 74, 126, 0.18);
+  background: rgba(107, 83, 64, 0.2);
   transition: transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.3s ease;
 }
 
 .book-star-pip.lit {
-  background: #FFC93C;
-  box-shadow: 0 0 10px rgba(255, 198, 52, 0.85);
-  transform: scale(1.15);
+  background: #E29D3E;
+  box-shadow: 0 0 8px rgba(226, 157, 62, 0.65);
+  transform: scale(1.12);
 }
 
 .close-btn {
-  width: 56px;
-  height: 56px;
-  background: #FF7B93;
-  color: #FFFFFF;
+  width: 54px;
+  height: 54px;
+  background: linear-gradient(155deg, #D9725B 0%, #BE5A44 100%);
+  color: #FFFDF8;
   flex-shrink: 0;
 }
 
@@ -425,30 +407,30 @@ body {
 .book-card {
   position: relative;
   aspect-ratio: 1.08 / 1;
-  border-radius: 22px;
-  border: 3px solid rgba(110, 74, 126, 0.14);
-  background: rgba(255, 255, 255, 0.72);
+  border-radius: 18px;
+  border: 2.5px solid rgba(124, 96, 68, 0.18);
+  background: rgba(255, 251, 242, 0.72);
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   padding: 6px;
   cursor: pointer;
-  transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.16s ease;
+  transition: transform 0.15s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.15s ease;
 }
 
 .book-card.discovered {
-  background: linear-gradient(180deg, #FFFFFF 0%, #FFF6E3 100%);
-  border-color: #FFD25A;
-  box-shadow: 0 5px 0 rgba(212, 146, 36, 0.24);
+  background: linear-gradient(180deg, #FFFDF8 0%, #FBF0D9 100%);
+  border-color: #D89B45;
+  box-shadow: 0 4px 0 rgba(168, 114, 46, 0.25);
 }
 
 .book-card.discovered:active {
-  transform: scale(0.92);
+  transform: scale(0.93);
 }
 
 .book-card.locked {
-  background: rgba(54, 42, 86, 0.08);
+  background: rgba(94, 78, 62, 0.08);
   cursor: default;
 }
 
@@ -470,64 +452,31 @@ body {
 .book-card .recipe-mini {
   width: 24px;
   height: 24px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.88);
+  border-radius: 7px;
+  background: rgba(255, 252, 245, 0.92);
   padding: 2px;
-  box-shadow: 0 1px 3px rgba(40, 26, 66, 0.15);
+  box-shadow: 0 1px 3px rgba(64, 46, 28, 0.16);
 }
 
 .book-card .recipe-plus {
   width: 10px;
   height: 10px;
-  opacity: 0.45;
+  opacity: 0.5;
 }
 
-/* Responsive tweaks for smaller screens / compact height */
 @media (max-height: 680px) {
-  .round-btn {
-    width: 54px;
-    height: 54px;
-  }
-  .book-btn {
-    width: 58px;
-    height: 58px;
-  }
-  .mute-btn {
-    width: 48px;
-    height: 48px;
-  }
-  .toy-dock {
-    padding: 7px 14px;
-    gap: 10px;
-    bottom: 8px;
-  }
-  .dock-item {
-    width: 58px;
-    height: 58px;
-  }
-  .dock-item canvas {
-    width: 48px;
-    height: 48px;
-  }
-  .book-grid {
-    gap: 8px;
-  }
+  .round-btn { width: 52px; height: 52px; }
+  .book-btn { width: 56px; height: 56px; }
+  .mute-btn { width: 46px; height: 46px; }
+  .toy-dock { padding: 6px 14px; gap: 10px; bottom: 8px; }
+  .dock-item { width: 56px; height: 56px; }
+  .dock-item canvas { width: 46px; height: 46px; }
+  .book-grid { gap: 8px; }
 }
 
 @media (max-width: 720px) {
-  .book-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .dock-item {
-    width: 52px;
-    height: 52px;
-  }
-  .dock-item canvas {
-    width: 44px;
-    height: 44px;
-  }
-  .toy-dock {
-    gap: 8px;
-    padding: 6px 10px;
-  }
+  .book-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .dock-item { width: 50px; height: 50px; }
+  .dock-item canvas { width: 42px; height: 42px; }
+  .toy-dock { gap: 7px; padding: 6px 10px; }
 }
