@@ -36,7 +36,26 @@
 
   const cornerButtons = {
     sound: { x: 46, y: 46, r: 28 },
+    sky: { x: 908, y: 46, r: 28 },
     reset: { x: 978, y: 46, r: 28 }
+  };
+
+  // World progression: Living Balloon-Hill -> Zero-G Pastel Outer Space!
+  const world = {
+    mode: 'meadow', // 'meadow' | 'ascending' | 'space' | 'descending'
+    charge: 0,
+    hillStage: 0, // 0 -> 1 (eyes) -> 2 (awake) -> 3 (wings) -> LIFTOFF!
+    hillBounce: 0,
+    spaceMix: 0,
+    transitionTimer: 0,
+    transitionDuration: 2.5,
+    transitionVel: 0,
+    helmetPopped: false,
+    hasVisitedSpace: false,
+    lastSwipeChargeTime: -1,
+    shootingStarTimer: 2.5,
+    cosmicStars: [],
+    shootingStars: []
   };
 
   const MAKER_ORDER = ['float', 'toot', 'fizz', 'chime', 'giggle'];
@@ -63,6 +82,21 @@
         y: rand(H * 0.08, H * 0.34),
         s: rand(0.65, 1.25),
         speed: rand(7, 16)
+      });
+    }
+
+    // Cosmic twinkling pastel starfield for Space!
+    world.cosmicStars.length = 0;
+    const starColors = ['#FFFFFF', '#FFF4B8', '#CDEEFF', '#FFD4EA', '#DFCEFF'];
+    for (let i = 0; i < 46; i++) {
+      world.cosmicStars.push({
+        x: rand(0.03, 0.97),
+        y: rand(0.04, 0.76),
+        r: rand(1.4, 3.2),
+        spd: rand(1.6, 3.8),
+        phase: rand(0, Math.PI * 2),
+        big: i % 5 === 0,
+        color: starColors[i % starColors.length]
       });
     }
 
@@ -200,6 +234,7 @@
     const margin = Math.round(44 * clamp(uiScale, 0.85, 1.15));
     cornerButtons.sound = { x: margin, y: margin, r: btnR };
     cornerButtons.reset = { x: W - margin, y: margin, r: btnR };
+    cornerButtons.sky = { x: W - margin - btnR * 2.55, y: margin, r: btnR };
 
     // Layout 5 Air-Makers evenly on foreground hill
     const makerMarginX = W * 0.13;
@@ -268,16 +303,79 @@
     if (bubbles.length >= 28) {
       bubbles.shift();
     }
+    const spaceScale = 1 + world.spaceMix * 0.45;
     bubbles.push({
       x,
       y,
       vx: vx + rand(-25, 25),
       vy: vy + rand(-20, -5),
-      r: (r || rand(16, 32)) * uiScale,
+      r: (r || rand(16, 32)) * uiScale * spaceScale,
       hue: rand(140, 340),
       phase: rand(0, Math.PI * 2),
       life: rand(8, 15)
     });
+  }
+
+  // Charge the Living Balloon-Hill toward Space Liftoff!
+  function addWorldCharge(amount) {
+    if (world.mode !== 'meadow') return;
+    world.charge = Math.min(1, world.charge + amount);
+
+    const newStage = world.charge >= 0.75 ? 3 : world.charge >= 0.5 ? 2 : world.charge >= 0.24 ? 1 : 0;
+    if (newStage > world.hillStage) {
+      world.hillStage = newStage;
+      world.hillBounce = 1.0;
+      audio.playHillWake(newStage);
+      burstParticles(W * 0.5, H * 0.7, '#FFF5B8', 'star', 8 + newStage * 3);
+      burstParticles(W * 0.5, H * 0.72, '#C4F5BC', 'ring', 1);
+      // Gentle playful hop for floor toys as the hill wakes up beneath them!
+      vessels.forEach((v) => {
+        if (v.kind !== 'sun' && !v.zipping) {
+          v.vy -= 55 + newStage * 22;
+          v.scaleX = 1.12;
+          v.scaleY = 0.88;
+        }
+      });
+    }
+
+    if (world.charge >= 1) {
+      startAscent();
+    }
+  }
+
+  function startAscent() {
+    if (world.mode === 'ascending' || world.mode === 'space') return;
+    world.mode = 'ascending';
+    world.charge = 1;
+    world.hillStage = 3;
+    world.transitionTimer = 0;
+    world.transitionDuration = 2.55;
+    world.helmetPopped = false;
+    world.hillBounce = 1.2;
+    hasInflatedOnce = true;
+
+    audio.playWorldLiftoff();
+    burstParticles(W * 0.5, H * 0.65, '#FFF5B8', 'star', 18);
+    burstParticles(W * 0.5, H * 0.65, '#FFFFFF', 'ring', 2);
+
+    // Lift ALL toys joyfully up into dreamy Zero-G!
+    vessels.forEach((v, idx) => {
+      if (v.zipping) return;
+      v.vy -= 140 + (idx % 3) * 35;
+      v.vx += rand(-45, 45);
+      v.vRot += rand(-1.6, 1.6);
+      v.scaleX = 1.22;
+      v.scaleY = 0.82;
+    });
+  }
+
+  function startDescent() {
+    if (world.mode === 'descending' || world.mode === 'meadow') return;
+    world.mode = 'descending';
+    world.transitionTimer = 0;
+    world.transitionDuration = 1.95;
+    audio.playWorldDescend();
+    burstParticles(W * 0.5, H * 0.4, '#FFFFFF', 'star', 12);
   }
 
   function burstParticles(x, y, color, kind = 'dot', count = 8) {
@@ -307,9 +405,15 @@
     const b = bubbles[index];
     if (!b) return;
     bubbles.splice(index, 1);
-    audio.playBubblePop();
-    burstParticles(b.x, b.y, `hsl(${b.hue}, 90%, 75%)`, 'dot', 7);
+    if (world.spaceMix > 0.5) {
+      audio.playCosmicStarPing();
+      burstParticles(b.x, b.y, '#FFF5B8', 'star', 9);
+    } else {
+      audio.playBubblePop();
+      burstParticles(b.x, b.y, `hsl(${b.hue}, 90%, 75%)`, 'dot', 7);
+    }
     burstParticles(b.x, b.y, 'rgba(255,255,255,0.9)', 'ring', 1);
+    addWorldCharge(0.04);
 
     // Gentle radial air nudge to nearby floating puffs!
     puffs.forEach((p) => {
@@ -363,6 +467,7 @@
     burstParticles(v.x, v.y, info.color, 'ring', 1);
     burstParticles(v.x, v.y, info.color, 'star', 7);
     triggerFlavorEffect(v, primary, true);
+    addWorldCharge(0.22);
 
     // If 3+ puffs → OVER-INFLATED wobbling state!
     if (v.airs.length >= 3 && !v.zipping) {
@@ -483,6 +588,9 @@
     if (dist(x, y, cornerButtons.sound.x, cornerButtons.sound.y) <= cornerButtons.sound.r + 14) {
       return 'sound';
     }
+    if (world.hasVisitedSpace && dist(x, y, cornerButtons.sky.x, cornerButtons.sky.y) <= cornerButtons.sky.r + 14) {
+      return 'sky';
+    }
     if (dist(x, y, cornerButtons.reset.x, cornerButtons.reset.y) <= cornerButtons.reset.r + 14) {
       return 'reset';
     }
@@ -580,6 +688,11 @@
       audio.toggleMute();
       return;
     }
+    if (btn === 'sky') {
+      if (world.mode === 'space' || world.mode === 'ascending') startDescent();
+      else startAscent();
+      return;
+    }
     if (btn === 'reset') {
       triggerWhirlReset();
       return;
@@ -646,6 +759,7 @@
       audio.playMakerPuff(maker.airType);
       const info = AIR_TYPES[maker.airType];
       burstParticles(maker.x, maker.y - maker.radius * 0.7, info.color, 'star', 5);
+      addWorldCharge(0.06);
 
       const newPuff = spawnPuff(
         [maker.airType],
@@ -696,7 +810,16 @@
       return;
     }
 
-    // 6) Empty Sky → Stir the Air with Wind Ribbons!
+    // 6) Poking the awake Living Green Hill's face gives a hilarious bounce & boosts liftoff!
+    if (world.mode === 'meadow' && world.hillStage >= 1 && y > H * 0.65 && y < H * 0.81 && Math.abs(x - W * 0.5) < W * 0.24) {
+      world.hillBounce = 1.15;
+      audio.playHillWake(Math.min(3, world.hillStage + 1));
+      burstParticles(x, y, '#FFF5B8', 'star', 8);
+      addWorldCharge(0.18);
+      return;
+    }
+
+    // 7) Empty Sky → Stir the Air with Wind Ribbons!
     const rb = { points: [{ x, y, life: 1 }] };
     ribbons.push(rb);
     pointers.set(e.pointerId, {
@@ -768,7 +891,16 @@
       if (speed > 2.5) {
         ptr.ribbon.points.push({ x, y, life: 1 });
         if (ptr.ribbon.points.length > 26) ptr.ribbon.points.shift();
-        if (speed > 8) audio.playWindSwish(speed);
+        if (speed > 8) {
+          audio.playWindSwish(speed);
+          if (time - world.lastSwipeChargeTime > 0.45) {
+            world.lastSwipeChargeTime = time;
+            addWorldCharge(0.04);
+          }
+          if (world.spaceMix > 0.5 && Math.random() < 0.35) {
+            burstParticles(x, y, '#FFF3B0', 'star', 1);
+          }
+        }
         applyWindForce(x, y, dx, dy);
       }
     }
@@ -800,10 +932,10 @@
       }
     });
 
-    // Gently push Inflated Toys & Hanging Star-Sun
+    // Gently push Toys (all toys float in Space!) & Hanging Star-Sun
     vessels.forEach((v) => {
       if (v.zipping) return;
-      if (v.airs.length === 0 && v.kind !== 'sun') return;
+      if (v.airs.length === 0 && v.kind !== 'sun' && world.spaceMix < 0.45) return;
       const d = dist(wx, wy, v.x, v.y);
       if (d < 185 * uiScale) {
         const f = 1 - d / (185 * uiScale);
@@ -886,6 +1018,7 @@
           audio.playToyPerform(v.airs, v.airs.length);
           const unique = [...new Set(v.airs)];
           unique.forEach((a) => triggerFlavorEffect(v, a, false));
+          addWorldCharge(0.04);
         }
       }
     }
@@ -938,6 +1071,79 @@
   function update(dt) {
     time += dt;
 
+    // Update Living Balloon-Hill progression & Space transitions!
+    world.hillBounce = Math.max(0, world.hillBounce - dt * 2.6);
+    if (world.mode === 'meadow') {
+      // Gentle natural ambient air buildup guarantees liftoff within ~42s even with minimal touches!
+      addWorldCharge(0.024 * dt);
+      world.transitionVel *= 0.85;
+    } else if (world.mode === 'ascending') {
+      world.transitionTimer += dt;
+      const t = clamp(world.transitionTimer / world.transitionDuration, 0, 1);
+      // Smooth ease-in-out curve
+      world.spaceMix = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+      world.transitionVel = Math.sin(t * Math.PI) * 520;
+
+      // Pop shiny sparkle rings on every toy right as their Bubble Space Helmets appear!
+      if (!world.helmetPopped && world.spaceMix > 0.5) {
+        world.helmetPopped = true;
+        vessels.forEach((v) => {
+          burstParticles(v.x, v.y, '#D6F5FF', 'ring', 1);
+          burstParticles(v.x, v.y, '#FFF5B8', 'star', 5);
+        });
+      }
+
+      if (t >= 1) {
+        world.mode = 'space';
+        world.spaceMix = 1;
+        world.transitionVel = 0;
+        world.hasVisitedSpace = true;
+        // Welcome to Zero-G Cosmic Space: spawn giant cosmic bubbles & 2 surprise floating puffs!
+        for (let i = 0; i < 6; i++) {
+          spawnBubble(rand(W * 0.14, W * 0.86), rand(H * 0.25, H * 0.65), rand(-35, 35), rand(-40, 20), rand(22, 34));
+        }
+        spawnPuff(['chime'], W * 0.32, H * 0.36, 30, -25);
+        spawnPuff(['fizz'], W * 0.68, H * 0.38, -30, -25);
+      }
+    } else if (world.mode === 'descending') {
+      world.transitionTimer += dt;
+      const t = clamp(world.transitionTimer / world.transitionDuration, 0, 1);
+      world.spaceMix = 1 - (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
+      world.transitionVel = -Math.sin(t * Math.PI) * 420;
+      if (t >= 1) {
+        world.mode = 'meadow';
+        world.spaceMix = 0;
+        world.transitionVel = 0;
+        world.charge = 0;
+        world.hillStage = 0;
+      }
+    } else if (world.mode === 'space') {
+      world.transitionVel = 0;
+      // Periodic pastel shooting stars in Space!
+      world.shootingStarTimer -= dt;
+      if (world.shootingStarTimer <= 0) {
+        world.shootingStarTimer = rand(2.6, 5.5);
+        const fromLeft = Math.random() < 0.5;
+        world.shootingStars.push({
+          x: fromLeft ? rand(0, W * 0.4) : rand(W * 0.6, W),
+          y: rand(H * 0.05, H * 0.26),
+          vx: (fromLeft ? 1 : -1) * rand(320, 480),
+          vy: rand(90, 170),
+          life: 0.9,
+          maxLife: 0.9
+        });
+      }
+    }
+
+    // Update shooting stars
+    for (let i = world.shootingStars.length - 1; i >= 0; i--) {
+      const sh = world.shootingStars[i];
+      sh.life -= dt;
+      sh.x += sh.vx * dt;
+      sh.y += sh.vy * dt;
+      if (sh.life <= 0) world.shootingStars.splice(i, 1);
+    }
+
     // Fade onboarding cue smoothly once player inflates their first toy
     if (hasInflatedOnce && onboardingAlpha > 0) {
       onboardingAlpha = Math.max(0, onboardingAlpha - dt * 2.2);
@@ -947,13 +1153,21 @@
     pinwheelAngle += pinwheelSpeed * dt;
     pinwheelSpeed += (0.6 - pinwheelSpeed) * Math.min(1, dt * 2.5);
 
-    // Update clouds
+    // Update clouds (rush vertically past screen during Liftoff/Descent!)
     const floatBoost = 1 + moodWeights.float * 0.8;
     clouds.forEach((c) => {
       c.x += c.speed * floatBoost * dt;
+      c.y += world.transitionVel * dt;
       if (c.x > W + 100) {
         c.x = -100;
         c.y = rand(H * 0.08, H * 0.34);
+      }
+      if (world.transitionVel > 10 && c.y > H + 70) {
+        c.y = -70;
+        c.x = rand(40, W - 40);
+      } else if (world.transitionVel < -10 && c.y < -70) {
+        c.y = H + 70;
+        c.x = rand(40, W - 40);
       }
     });
 
@@ -1216,18 +1430,24 @@
         return;
       }
 
-      // Movement & Buoyancy physics!
+      // Movement & Buoyancy / Zero-G Space physics!
+      const inZeroG = world.spaceMix > 0.5;
       if (v.kind === 'sun') {
-        // Hanging Star-Sun swings gently on its string!
-        const targetY = v.airs.includes('float') ? H * 0.11 : v.homeY;
-        v.vx += (v.anchorX - v.x) * 3.8 * dt;
-        v.vy += (targetY - v.y) * 5.0 * dt;
+        // Hanging Star-Sun (Meadow) -> Floating Giant Saturn-Planet (Space)!
+        const targetY = inZeroG
+          ? H * 0.22 + Math.sin(time * 1.4) * 18
+          : v.airs.includes('float')
+            ? H * 0.11
+            : v.homeY;
+        const targetX = inZeroG ? W * 0.5 + Math.cos(time * 0.7) * 45 : v.anchorX;
+        v.vx += (targetX - v.x) * (inZeroG ? 1.4 : 3.8) * dt;
+        v.vy += (targetY - v.y) * (inZeroG ? 1.8 : 5.0) * dt;
         v.vx *= Math.pow(0.95, dt * 60);
         v.vy *= Math.pow(0.94, dt * 60);
         v.x += v.vx * dt;
         v.y += v.vy * dt;
-        v.rotation = clamp((v.x - v.anchorX) * -0.004, -0.4, 0.4);
-      } else if (v.airs.length === 0) {
+        v.rotation = inZeroG ? Math.sin(time * 1.1) * 0.14 : clamp((v.x - v.anchorX) * -0.004, -0.4, 0.4);
+      } else if (v.airs.length === 0 && !inZeroG) {
         // Empty flat toy drifts gently home onto the meadow floor
         v.vx += (v.homeX - v.x) * 6.5 * dt;
         v.vy += (v.homeY - v.y) * 9.0 * dt;
@@ -1237,11 +1457,19 @@
         v.y += v.vy * dt;
         v.rotation += (0 - v.rotation) * Math.min(1, dt * 8);
       } else {
-        // Inflated toy physics!
+        // Inflated toy OR Zero-G Floating Space Toy!
         const hasFloat = v.airs.includes('float');
         const doubleFloat = v.airs.filter((a) => a === 'float').length >= 2;
 
-        if (hasFloat || moodWeights.float > 1.3) {
+        if (inZeroG) {
+          // DREAMY ZERO-GRAVITY SPACE FLOAT! Every toy floats weightlessly in bubble helmets!
+          const spaceBandY = v.airs.length > 0 ? H * 0.36 : H * 0.52;
+          const bob = Math.sin(time * 1.6 + v.phase) * 32;
+          v.vy += (spaceBandY + bob - v.y) * 0.9 * dt;
+          v.vx += Math.sin(time * 0.75 + v.phase) * 18 * dt;
+          v.vx *= Math.pow(0.985, dt * 60);
+          v.vy *= Math.pow(0.98, dt * 60);
+        } else if (hasFloat || moodWeights.float > 1.3) {
           // Buoyant floating helium behavior!
           const floatTargetY = doubleFloat ? H * 0.21 : hasFloat ? H * 0.33 : H * 0.52;
           const bob = Math.sin(time * 2.1 + v.phase) * 26;
@@ -1259,10 +1487,11 @@
         v.x += v.vx * dt;
         v.y += v.vy * dt;
 
-        // Soft rotational wobble
-        v.vRot *= Math.pow(0.93, dt * 60);
+        // Soft rotational wobble (gentle astronaut tumble in zero-G!)
+        v.vRot *= Math.pow(inZeroG ? 0.975 : 0.93, dt * 60);
         v.rotation += v.vRot * dt;
-        v.rotation += (clamp(v.vx * 0.0012, -0.32, 0.32) - v.rotation) * Math.min(1, dt * 4);
+        const targetTilt = inZeroG ? Math.sin(time * 1.2 + v.phase) * 0.24 : clamp(v.vx * 0.0012, -0.32, 0.32);
+        v.rotation += (targetTilt - v.rotation) * Math.min(1, dt * (inZeroG ? 2.2 : 4));
 
         // Bounce cleanly off room walls & meadow floor
         const r = vesselRadius(v);
@@ -1289,8 +1518,8 @@
           v.scaleY = 0.84;
         } else if (v.y > maxY) {
           v.y = maxY;
-          if (Math.abs(v.vy) > 65) {
-            v.vy = -Math.abs(v.vy) * (v.airs.includes('giggle') ? 0.74 : 0.56);
+          if (Math.abs(v.vy) > 65 || inZeroG) {
+            v.vy = -Math.max(30, Math.abs(v.vy) * (v.airs.includes('giggle') || inZeroG ? 0.78 : 0.56));
             v.scaleX = 1.2;
             v.scaleY = 0.82;
             if (v.airs.includes('chime') && v.bumpCooldown <= 0) {
@@ -1434,8 +1663,8 @@
 
   // Main Render Pass
   function render() {
-    art.drawBackground(ctx, W, H, time, moodWeights, harmony, clouds, dustMotes);
-    art.drawWindRibbons(ctx, ribbons);
+    art.drawBackground(ctx, W, H, time, moodWeights, harmony, clouds, dustMotes, world);
+    art.drawWindRibbons(ctx, ribbons, world.spaceMix);
 
     // Draw subtle wordless onboarding cue if active
     const starterPuff = puffs.find((p) => p.isStarter);
@@ -1445,18 +1674,18 @@
 
     // Draw Vessels (non-zipping first, zipping on top!)
     vessels.forEach((v) => {
-      if (!v.zipping) art.drawVessel(ctx, v, time);
+      if (!v.zipping) art.drawVessel(ctx, v, time, world.spaceMix);
     });
 
-    // Draw 5 squishy Air-Makers on the cozy foreground hill
-    airMakers.forEach((m) => art.drawAirMaker(ctx, m, time));
+    // Draw 5 squishy Air-Makers on the cozy foreground hill / cosmic cloud shelf
+    airMakers.forEach((m) => art.drawAirMaker(ctx, m, time, world.spaceMix));
 
     // Draw poppable Soap Bubbles
     bubbles.forEach((b) => art.drawBubble(ctx, b, time));
 
     // Draw zipping vessels on top of everything for maximum comedic visibility!
     vessels.forEach((v) => {
-      if (v.zipping) art.drawVessel(ctx, v, time);
+      if (v.zipping) art.drawVessel(ctx, v, time, world.spaceMix);
     });
 
     // Draw organic translucent Air-Puffs (ungrabbed then grabbed on top!)
@@ -1470,8 +1699,8 @@
     // Draw sparkles, musical notes, and rings
     art.drawParticles(ctx, particles);
 
-    // Draw minimal zero-text corner buttons
-    art.drawCornerButtons(ctx, cornerButtons, audio.muted, pinwheelAngle);
+    // Draw minimal zero-text corner buttons (Sound, Sky-Toggle after Space discovery, Pinwheel Reset)
+    art.drawCornerButtons(ctx, cornerButtons, audio.muted, pinwheelAngle, world);
   }
 
   let lastFrame = performance.now();
@@ -1490,7 +1719,9 @@
     get puffs() { return puffs; },
     get bubbles() { return bubbles; },
     get moodWeights() { return moodWeights; },
-    get harmony() { return harmony; }
+    get harmony() { return harmony; },
+    get world() { return world; },
+    get time() { return time; }
   };
 
   initWorld();
