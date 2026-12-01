@@ -398,6 +398,58 @@
         this._chimeNote(t + i * 0.07, f, 0.95, 0.11);
       });
     }
+
+    playHillWake(stage) {
+      if (!this.ready()) return;
+      const t = this.ctx.currentTime;
+      const boost = 1 + (stage - 1) * 0.18;
+      // Warm deep bouncy hill-boing + twinkling cue
+      this.tone(t, 0.28, 'sine', 130 * boost, 260 * boost, 0.24, 0.015);
+      this.tone(t + 0.06, 0.26, 'triangle', 195 * boost, 320 * boost, 0.14, 0.02);
+      const note = PENTATONIC[Math.min(PENTATONIC.length - 1, stage * 2)];
+      this._chimeNote(t + 0.12, note, 0.55, 0.14);
+    }
+
+    playWorldLiftoff() {
+      if (!this.ready()) return;
+      const t = this.ctx.currentTime;
+      // 1) Joyful ascending breeze swoosh through the clouds
+      this.noiseBurst(t, 2.2, 'bandpass', 280, 2100, 1.5, 0.24);
+      // 2) Warm rising bass swell
+      this.tone(t, 1.8, 'sine', 130.81, 261.63, 0.22, 0.15);
+      // 3) Sparkling two-octave pentatonic ascent!
+      const climb = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1318.51];
+      climb.forEach((f, i) => {
+        this._chimeNote(t + 0.18 + i * 0.125, f, 0.72, 0.12);
+      });
+      // 4) Bubble space-helmet pop-pop-pop!
+      [1.35, 1.52, 1.68].forEach((dt, i) => {
+        const f = 540 + i * 180;
+        this.tone(t + dt, 0.11, 'sine', f * 0.75, f * 1.4, 0.16, 0.008);
+      });
+      // 5) Lush cosmic arrival chord!
+      [523.25, 659.25, 783.99, 1046.5, 1318.51].forEach((f, i) => {
+        this._chimeNote(t + 1.9 + i * 0.05, f, 1.35, 0.11);
+      });
+    }
+
+    playWorldDescend() {
+      if (!this.ready()) return;
+      const t = this.ctx.currentTime;
+      this.noiseBurst(t, 1.7, 'bandpass', 1500, 340, 1.6, 0.2);
+      const desc = [1046.5, 880.0, 783.99, 659.25, 587.33, 523.25, 392.0];
+      desc.forEach((f, i) => {
+        this._chimeNote(t + 0.1 + i * 0.16, f, 0.55, 0.11);
+      });
+    }
+
+    playCosmicStarPing() {
+      if (!this.ready()) return;
+      const t = this.ctx.currentTime;
+      const f = this.pick([783.99, 880.0, 1046.5, 1174.66, 1318.51]);
+      this._chimeNote(t, f, 0.65, 0.12);
+      this._chimeNote(t + 0.06, f * 1.5, 0.5, 0.06);
+    }
   }
 
   window.Kuuki.audio = new SoundEngine();
