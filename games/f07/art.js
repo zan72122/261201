@@ -229,9 +229,14 @@
     ctx.restore();
   }
 
-  // Draw dynamic background & atmospheric mood
-  function drawBackground(ctx, w, h, time, moodWeights, harmony, clouds, dustMotes) {
-    // Compute blended sky gradient
+  // Draw dynamic background, Living Balloon-Hill, & Space Transformation!
+  function drawBackground(ctx, w, h, time, moodWeights, harmony, clouds, dustMotes, world) {
+    const spaceMix = world ? world.spaceMix : 0;
+    const charge = world ? world.charge : 0;
+    const hillStage = world ? world.hillStage : 0;
+    const hillBounce = world ? world.hillBounce : 0;
+
+    // Compute blended daytime sky gradient
     const baseTop = [208, 238, 255];
     const baseBot = [255, 248, 232];
     let top = [...baseTop];
@@ -258,11 +263,154 @@
       }
     }
 
-    const grad = ctx.createLinearGradient(0, 0, 0, h * 0.82);
+    // Blend seamlessly Day -> Rosy Sunset Cloud-Break (0.45) -> Cozy Pastel Space (1.0)
+    if (spaceMix > 0.001) {
+      const sunsetTop = [255, 174, 200];
+      const sunsetBot = [255, 226, 168];
+      const spaceTop = [26, 25, 74];
+      const spaceBot = [78, 56, 134];
+      if (spaceMix < 0.48) {
+        const t = spaceMix / 0.48;
+        for (let i = 0; i < 3; i++) {
+          top[i] = lerp(top[i], sunsetTop[i], t);
+          bot[i] = lerp(bot[i], sunsetBot[i], t);
+        }
+      } else {
+        const t = (spaceMix - 0.48) / 0.52;
+        for (let i = 0; i < 3; i++) {
+          top[i] = lerp(sunsetTop[i], spaceTop[i], t);
+          bot[i] = lerp(sunsetBot[i], spaceBot[i], t);
+        }
+      }
+    }
+
+    const grad = ctx.createLinearGradient(0, 0, 0, h * 0.88);
     grad.addColorStop(0, rgbStr(top));
     grad.addColorStop(1, rgbStr(bot));
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
+
+    // COSMIC NEBULA, STARFIELD, CRESCENT MOON, & SHOOTING STARS in Space!
+    if (spaceMix > 0.12 && world) {
+      const sAlpha = Math.min(1, (spaceMix - 0.12) / 0.65);
+      ctx.save();
+
+      // Soft pastel nebula ribbons
+      const neb1 = ctx.createRadialGradient(w * 0.22, h * 0.26, 10, w * 0.22, h * 0.26, w * 0.34);
+      neb1.addColorStop(0, `rgba(255, 154, 206, ${0.24 * sAlpha})`);
+      neb1.addColorStop(1, 'rgba(255, 154, 206, 0)');
+      ctx.fillStyle = neb1;
+      ctx.fillRect(0, 0, w, h);
+
+      const neb2 = ctx.createRadialGradient(w * 0.78, h * 0.32, 10, w * 0.78, h * 0.32, w * 0.34);
+      neb2.addColorStop(0, `rgba(115, 224, 255, ${0.22 * sAlpha})`);
+      neb2.addColorStop(1, 'rgba(115, 224, 255, 0)');
+      ctx.fillStyle = neb2;
+      ctx.fillRect(0, 0, w, h);
+
+      // Constellation shimmer lines when chime air or harmony is active!
+      if (world.cosmicStars && world.cosmicStars.length > 6 && (moodWeights.chime > 0.1 || harmony > 0.2)) {
+        ctx.strokeStyle = `rgba(218, 202, 255, ${0.28 * sAlpha})`;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        for (let i = 0; i < 8; i++) {
+          const a = world.cosmicStars[i];
+          const b = world.cosmicStars[(i + 1) % 8];
+          ctx.moveTo(a.x * w, a.y * h);
+          ctx.lineTo(b.x * w, b.y * h);
+        }
+        ctx.stroke();
+      }
+
+      // Twinkling pastel stars
+      if (world.cosmicStars) {
+        world.cosmicStars.forEach((st) => {
+          const tw = 0.45 + 0.55 * Math.sin(time * st.spd + st.phase);
+          ctx.globalAlpha = sAlpha * tw;
+          ctx.fillStyle = st.color;
+          if (st.big) {
+            drawStar(ctx, st.x * w, st.y * h, st.r * 2.1, time * 0.25 + st.phase, 4);
+          } else {
+            ctx.beginPath();
+            ctx.arc(st.x * w, st.y * h, st.r, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        });
+      }
+
+      // Friendly smiling pastel Crescent Moon (upper left-mid)
+      ctx.globalAlpha = sAlpha;
+      const mx = w * 0.16;
+      const my = h * 0.21 + Math.sin(time * 1.1) * 6;
+      ctx.save();
+      ctx.translate(mx, my);
+      ctx.rotate(-0.18 + Math.sin(time * 0.8) * 0.05);
+      // Soft halo
+      const mHalo = ctx.createRadialGradient(0, 0, 14, 0, 0, 56);
+      mHalo.addColorStop(0, 'rgba(255, 240, 168, 0.35)');
+      mHalo.addColorStop(1, 'rgba(255, 240, 168, 0)');
+      ctx.fillStyle = mHalo;
+      ctx.beginPath();
+      ctx.arc(0, 0, 56, 0, Math.PI * 2);
+      ctx.fill();
+      // Crescent shape
+      ctx.fillStyle = '#FFF2A6';
+      ctx.beginPath();
+      ctx.arc(0, 0, 32, 0.25 * Math.PI, 1.75 * Math.PI);
+      ctx.quadraticCurveTo(-8, 0, Math.cos(0.25 * Math.PI) * 32, Math.sin(0.25 * Math.PI) * 32);
+      ctx.fill();
+      // Cute sleepy eye & cheek on the crescent
+      ctx.fillStyle = 'rgba(255, 145, 170, 0.45)';
+      ctx.beginPath();
+      ctx.ellipse(-10, 6, 4.5, 3, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#6A5B32';
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(-13, -2, 3.6, 0.15 * Math.PI, 0.85 * Math.PI);
+      ctx.stroke();
+      ctx.restore();
+
+      // Tiny distant candy planet (upper right-mid)
+      const px = w * 0.84;
+      const py = h * 0.2 + Math.cos(time * 0.9) * 5;
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(0.22);
+      ctx.strokeStyle = 'rgba(255, 224, 150, 0.72)';
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 36, 9, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      const pGrad = ctx.createRadialGradient(-6, -6, 3, 0, 0, 20);
+      pGrad.addColorStop(0, '#FFD4E5');
+      pGrad.addColorStop(1, '#FF8EB6');
+      ctx.fillStyle = pGrad;
+      ctx.beginPath();
+      ctx.arc(0, 0, 19, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Cute pastel Shooting Stars
+      if (world.shootingStars) {
+        world.shootingStars.forEach((sh) => {
+          const a = Math.max(0, sh.life / sh.maxLife) * sAlpha;
+          ctx.globalAlpha = a;
+          ctx.strokeStyle = '#FFF7C2';
+          ctx.lineWidth = 3.5;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(sh.x, sh.y);
+          ctx.lineTo(sh.x - sh.vx * 0.12, sh.y - sh.vy * 0.12);
+          ctx.stroke();
+          ctx.fillStyle = '#FFFFFF';
+          drawStar(ctx, sh.x, sh.y, 7, time * 4, 4);
+        });
+      }
+
+      ctx.restore();
+    }
 
     // Rainbow Harmony Arch when 3+ distinct airs are active!
     if (harmony > 0.02) {
@@ -271,7 +419,7 @@
       const cx = w * 0.5;
       const cy = h * 0.84;
       const baseR = Math.min(w * 0.46, h * 0.72);
-      ctx.globalAlpha = harmony * 0.34;
+      ctx.globalAlpha = harmony * (0.34 + spaceMix * 0.12);
       colors.forEach((col, idx) => {
         ctx.strokeStyle = col;
         ctx.lineWidth = Math.max(12, h * 0.028);
@@ -285,7 +433,7 @@
     // Mood-specific sky magic
     if (moodWeights.toot > 0.1) {
       ctx.save();
-      ctx.globalAlpha = Math.min(0.24, moodWeights.toot * 0.16);
+      ctx.globalAlpha = Math.min(0.22, moodWeights.toot * 0.14);
       ctx.translate(w * 0.5, h * 0.16);
       ctx.rotate(time * 0.06);
       for (let i = 0; i < 10; i++) {
@@ -304,7 +452,6 @@
     if (moodWeights.chime > 0.1) {
       ctx.save();
       const alpha = Math.min(0.55, moodWeights.chime * 0.4);
-      // Soft aurora ribbon
       ctx.globalAlpha = alpha * 0.35;
       ctx.strokeStyle = '#C9AEFF';
       ctx.lineWidth = h * 0.09;
@@ -317,7 +464,6 @@
       }
       ctx.stroke();
 
-      // Twinkling background stars
       ctx.fillStyle = '#FFFFFF';
       for (let i = 0; i < 14; i++) {
         const sx = ((i * 197.3) % 1) * w;
@@ -358,50 +504,131 @@
       ctx.restore();
     }
 
-    // Soft drifting clouds
-    clouds.forEach((c) => {
-      ctx.save();
-      ctx.translate(c.x, c.y);
-      ctx.scale(c.s, c.s);
-      ctx.fillStyle = 'rgba(255,255,255,0.68)';
-      ctx.beginPath();
-      ctx.arc(-28, 6, 22, 0, Math.PI * 2);
-      ctx.arc(0, -6, 30, 0, Math.PI * 2);
-      ctx.arc(32, 6, 22, 0, Math.PI * 2);
-      ctx.arc(10, 12, 24, 0, Math.PI * 2);
-      ctx.arc(-14, 12, 22, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    });
+    // Soft drifting clouds (fade smoothly once deep in space, rush vertically during liftoff/descent!)
+    const cloudAlpha = spaceMix < 0.75 ? 0.72 * (1 - Math.max(0, (spaceMix - 0.35) / 0.4)) : 0;
+    if (cloudAlpha > 0.01) {
+      clouds.forEach((c) => {
+        ctx.save();
+        ctx.translate(c.x, c.y);
+        ctx.scale(c.s, c.s);
+        ctx.fillStyle = `rgba(255,255,255,${cloudAlpha})`;
+        ctx.beginPath();
+        ctx.arc(-28, 6, 22, 0, Math.PI * 2);
+        ctx.arc(0, -6, 30, 0, Math.PI * 2);
+        ctx.arc(32, 6, 22, 0, Math.PI * 2);
+        ctx.arc(10, 12, 24, 0, Math.PI * 2);
+        ctx.arc(-14, 12, 22, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      });
+    }
 
-    // Subtle floating air dust motes / pollen that visibly ride the wind!
+    // Rising wind-lift streaks right before & during liftoff!
+    if ((hillStage >= 3 && spaceMix < 0.85) || (world && Math.abs(world.transitionVel) > 40)) {
+      ctx.save();
+      const liftIntensity = world && Math.abs(world.transitionVel) > 40 ? 0.55 : 0.32;
+      ctx.strokeStyle = `rgba(255,255,255,${liftIntensity})`;
+      ctx.lineWidth = 3;
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 10; i++) {
+        const lx = ((i * 0.107 + 0.05) % 1) * w;
+        const speed = world && Math.abs(world.transitionVel) > 40 ? 520 : 210;
+        const ly = h - ((time * speed + i * 130) % (h + 120));
+        ctx.beginPath();
+        ctx.moveTo(lx, ly);
+        ctx.lineTo(lx, ly + 44);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Subtle floating air dust motes / stardust that visibly ride the wind!
     ctx.save();
     dustMotes.forEach((m) => {
-      ctx.fillStyle = `rgba(255,255,255,${m.alpha})`;
+      ctx.fillStyle = spaceMix > 0.5 ? `rgba(255,244,190,${m.alpha * 1.15})` : `rgba(255,255,255,${m.alpha})`;
       ctx.beginPath();
-      ctx.arc(m.x, m.y, m.r, 0, Math.PI * 2);
+      ctx.arc(m.x, m.y, m.r * (1 + spaceMix * 0.25), 0, Math.PI * 2);
       ctx.fill();
     });
     ctx.restore();
 
-    // Distant soft meadow hill (stage floor)
-    const floorY = h * 0.72;
-    ctx.save();
-    ctx.fillStyle = '#D7F2D0';
-    ctx.beginPath();
-    ctx.moveTo(0, floorY + 12);
-    ctx.quadraticCurveTo(w * 0.25, floorY - 22, w * 0.5, floorY - 4);
-    ctx.quadraticCurveTo(w * 0.78, floorY + 18, w, floorY - 14);
-    ctx.lineTo(w, h);
-    ctx.lineTo(0, h);
-    ctx.closePath();
-    ctx.fill();
+    // === THE LIVING BALLOON-HILL (Stage 0..3 swell & face -> Cosmic Cloud-Cradle in Space!) ===
+    const swell =
+      spaceMix > 0.05
+        ? Math.sin(Math.min(1, spaceMix) * Math.PI) * 58
+        : charge * 42 + Math.sin(time * (2.2 + hillStage * 1.4)) * (2 + hillStage * 3) + hillBounce * 18;
+    const floorY = h * 0.72 - swell * 0.65;
 
-    // Warm cozy foreground hill for the 5 Air-Makers
+    ctx.save();
+    if (spaceMix < 0.92) {
+      ctx.globalAlpha = 1 - Math.max(0, (spaceMix - 0.35) / 0.57);
+
+      // Cute fluttering white cloud-wings sprouting on left & right of the hill at Stage 3!
+      if (hillStage >= 3 || spaceMix > 0.02) {
+        const wingFlap = Math.sin(time * 10) * 0.32;
+        for (const s of [-1, 1]) {
+          ctx.save();
+          ctx.translate(w * 0.5 + s * Math.min(w * 0.34, 340), floorY - 14);
+          ctx.rotate(s * wingFlap);
+          ctx.fillStyle = 'rgba(255,255,255,0.94)';
+          ctx.strokeStyle = '#73D5FF';
+          ctx.lineWidth = 3.2;
+          ctx.beginPath();
+          ctx.ellipse(s * 28, 0, 44, 24, s * -0.22, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      // Puffing green Balloon-Hill silhouette!
+      const gGrad = ctx.createLinearGradient(0, floorY - 24, 0, h * 0.9);
+      gGrad.addColorStop(0, hillStage >= 2 ? '#C4F5BC' : '#D7F2D0');
+      gGrad.addColorStop(1, '#AEE8A8');
+      ctx.fillStyle = gGrad;
+      ctx.beginPath();
+      ctx.moveTo(0, floorY + 16);
+      ctx.quadraticCurveTo(w * 0.25, floorY - 20 - swell * 0.35, w * 0.5, floorY - 12 - swell * 0.65);
+      ctx.quadraticCurveTo(w * 0.75, floorY - 20 - swell * 0.35, w, floorY + 14);
+      ctx.lineTo(w, h);
+      ctx.lineTo(0, h);
+      ctx.closePath();
+      ctx.fill();
+
+      // Glossy balloon-shine on the hill as it inflates!
+      if (hillStage >= 1) {
+        ctx.fillStyle = `rgba(255,255,255,${0.18 + hillStage * 0.08})`;
+        ctx.beginPath();
+        ctx.ellipse(w * 0.42, floorY + 2 - swell * 0.28, 66, 16, -0.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // THE GIANT CUTE LIVING FACE ON THE HILL!! (Appears from Stage 1 onward!)
+      if (hillStage >= 1 || spaceMix > 0.02) {
+        const fx = w * 0.5;
+        const fy = floorY + 28 - swell * 0.22;
+        const faceAlpha = hillStage >= 2 || spaceMix > 0.02 ? 0.92 : 0.68;
+        ctx.save();
+        ctx.globalAlpha *= faceAlpha;
+        const hillMood = spaceMix > 0.02 ? 'giggle' : hillStage === 1 ? 'sleepy' : hillStage === 2 ? 'happy' : 'gulp';
+        drawFace(ctx, fx, fy, 1.35, hillMood, time, 28);
+        // Starry sparkle highlights near Stage 3 eyes!
+        if (hillStage >= 3 && spaceMix < 0.05) {
+          ctx.fillStyle = '#FFF59D';
+          drawStar(ctx, fx - 54, fy - 12, 9, time * 3, 4);
+          drawStar(ctx, fx + 54, fy - 12, 9, -time * 3, 4);
+        }
+        ctx.restore();
+      }
+    }
+
+    // Foreground shelf hill (transforms from cozy warm cream meadow -> glowing lavender-star cosmic cloud shelf!)
     const shelfY = h * 0.81;
+    const shelfTop = [lerp(255, 114, spaceMix), lerp(245, 92, spaceMix), lerp(225, 186, spaceMix)];
+    const shelfBot = [lerp(246, 68, spaceMix), lerp(228, 56, spaceMix), lerp(197, 128, spaceMix)];
     const hillGrad = ctx.createLinearGradient(0, shelfY - 16, 0, h);
-    hillGrad.addColorStop(0, '#FFF5E1');
-    hillGrad.addColorStop(1, '#F6E4C5');
+    hillGrad.addColorStop(0, rgbStr(shelfTop));
+    hillGrad.addColorStop(1, rgbStr(shelfBot));
     ctx.fillStyle = hillGrad;
     ctx.beginPath();
     ctx.moveTo(0, shelfY);
@@ -412,39 +639,84 @@
     ctx.closePath();
     ctx.fill();
 
-    // Soft cream stitched/curved hill highlight
-    ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+    // Glowing rim highlight
+    ctx.strokeStyle = spaceMix > 0.5 ? 'rgba(220, 210, 255, 0.78)' : 'rgba(255,255,255,0.75)';
     ctx.lineWidth = 4;
     ctx.beginPath();
     ctx.moveTo(0, shelfY + 2);
     ctx.quadraticCurveTo(w * 0.28, shelfY - 16, w * 0.5, shelfY - 6);
     ctx.quadraticCurveTo(w * 0.75, shelfY + 8, w, shelfY - 10);
     ctx.stroke();
+
+    // Cute smiling Cosmic-Earth peek in the center of the space shelf!
+    if (spaceMix > 0.45) {
+      const ca = (spaceMix - 0.45) / 0.55;
+      ctx.save();
+      ctx.globalAlpha = ca * 0.65;
+      ctx.fillStyle = '#FFF5B8';
+      for (let i = 0; i < 6; i++) {
+        const sx = w * (0.08 + i * 0.168);
+        const sy = shelfY + 14 + (i % 2) * 16;
+        drawStar(ctx, sx, sy, 5.5, time + i, 4);
+      }
+      ctx.restore();
+    }
     ctx.restore();
 
-    // Subtle storybook paper grain overlay
+    // Subtle storybook paper grain overlay (lighter in space so stars stay crisp!)
     const pat = getGrainPattern(ctx);
-    if (pat) {
+    if (pat && spaceMix < 0.85) {
       ctx.save();
+      ctx.globalAlpha = 1 - spaceMix * 0.85;
       ctx.fillStyle = pat;
       ctx.fillRect(0, 0, w, h);
       ctx.restore();
     }
   }
 
+  // Shimmering Translucent Air-Bubble Space Helmet helper!
+  function drawSpaceHelmet(ctx, r, alpha) {
+    if (alpha <= 0.02) return;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    // Soft luminous glass-air bubble dome
+    const hGrad = ctx.createRadialGradient(-r * 0.3, -r * 0.3, r * 0.1, 0, 0, r);
+    hGrad.addColorStop(0, 'rgba(255,255,255,0.34)');
+    hGrad.addColorStop(0.7, 'rgba(160, 232, 255, 0.12)');
+    hGrad.addColorStop(1, 'rgba(210, 245, 255, 0.48)');
+    ctx.fillStyle = hGrad;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(224, 248, 255, 0.88)';
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+
+    // Curved specular crescent highlight on helmet
+    ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.82, Math.PI * 1.12, Math.PI * 1.42);
+    ctx.stroke();
+    ctx.restore();
+  }
+
   // Draw one of the 5 squishy Air-Makers along the bottom hill
-  function drawAirMaker(ctx, m, time) {
+  function drawAirMaker(ctx, m, time, spaceMix = 0) {
     const info = AIR_TYPES[m.airType];
     const breathe = Math.sin(time * 2.5 + m.phase) * 0.035;
     const sx = m.scaleX * (1 + breathe);
     const sy = m.scaleY * (1 - breathe);
     const r = m.radius;
+    const floatBob = spaceMix > 0.2 ? Math.sin(time * 2.2 + m.phase) * 6 * spaceMix : 0;
 
     ctx.save();
-    ctx.translate(m.x, m.y);
+    ctx.translate(m.x, m.y + floatBob);
 
-    // Soft ground shadow
-    ctx.fillStyle = 'rgba(130, 105, 80, 0.16)';
+    // Soft ground shadow (fades into starlight halo in Space)
+    ctx.fillStyle = spaceMix > 0.5 ? 'rgba(215, 200, 255, 0.22)' : 'rgba(130, 105, 80, 0.16)';
     ctx.beginPath();
     ctx.ellipse(0, r * 0.72, r * 0.92 * sx, r * 0.24, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -651,6 +923,11 @@
       drawFace(ctx, 0, 0, 0.9, m.puffAnim > 0.1 ? 'gulp' : 'giggle', time, 14);
     }
 
+    // Air-Bubble Space Helmet pops onto Air-Makers in Space!
+    if (spaceMix > 0.4) {
+      drawSpaceHelmet(ctx, 48, Math.min(1, (spaceMix - 0.4) / 0.45));
+    }
+
     ctx.restore();
   }
 
@@ -790,15 +1067,16 @@
   }
 
   // Draw one of the 7 quirky inflatable Vessels!
-  function drawVessel(ctx, v, time) {
+  function drawVessel(ctx, v, time, spaceMix = 0) {
     const inf = v.inflationVisual; // 0 .. 3+
     const isEmpty = v.airs.length === 0 && !v.zipping;
     const primaryAir = v.airs.length > 0 ? AIR_TYPES[v.airs[0]] : null;
     const secondAir = v.airs.length > 1 ? AIR_TYPES[v.airs[1]] : null;
 
-    // Hanging string for the secret sky Star-Sun!
-    if (v.kind === 'sun') {
+    // Hanging string for the secret sky Star-Sun (dissolves in Space when it becomes Saturn!)
+    if (v.kind === 'sun' && spaceMix < 0.75) {
       ctx.save();
+      ctx.globalAlpha = 1 - Math.max(0, (spaceMix - 0.25) / 0.5);
       ctx.strokeStyle = 'rgba(130, 118, 150, 0.45)';
       ctx.lineWidth = 2.5;
       ctx.beginPath();
@@ -811,11 +1089,11 @@
     ctx.save();
     ctx.translate(v.x, v.y);
 
-    // Ground shadow for floor toys
-    if (v.kind !== 'sun' && !v.zipping) {
+    // Ground shadow for floor toys (fades out in zero-G Space!)
+    if (v.kind !== 'sun' && !v.zipping && spaceMix < 0.75) {
       const distFromFloor = Math.max(0, v.homeY - v.y);
       const shadowScale = Math.max(0.28, 1 - distFromFloor / 360);
-      const shadowAlpha = Math.max(0.05, 0.18 * shadowScale);
+      const shadowAlpha = Math.max(0.05, 0.18 * shadowScale) * (1 - spaceMix / 0.75);
       ctx.save();
       ctx.translate(0, v.homeY - v.y + (22 + Math.min(1, inf) * 14));
       ctx.fillStyle = `rgba(90, 115, 95, ${shadowAlpha})`;
@@ -840,8 +1118,9 @@
     }
 
     // Compute inflation morph: flat pancake (0) -> round chubby (1..2) -> huge taut balloon (3)
-    const flatX = isEmpty ? 1.12 : 1.0;
-    const flatY = isEmpty ? 0.54 : 1.0;
+    const isRoundSaturn = v.kind === 'sun' && spaceMix > 0.35;
+    const flatX = isEmpty && !isRoundSaturn ? 1.12 : 1.0;
+    const flatY = isEmpty && !isRoundSaturn ? 0.54 : 1.0;
     const grow = 1 + inf * 0.24;
     const overTrembleX = v.overTimer > 0 ? Math.sin(time * 48) * 3.5 : 0;
     const overTrembleY = v.overTimer > 0 ? Math.cos(time * 54) * 3.5 : 0;
@@ -1227,38 +1506,82 @@
 
       drawFace(ctx, 0, 1, 0.82, faceMood, time, 16);
     } else if (v.kind === 'sun') {
-      // HANGING PAPER STAR-SUN (Secret Sky Toy!)
-      const rays = 10;
-      ctx.save();
-      ctx.rotate(time * (0.2 + inf * 0.35));
-      ctx.fillStyle = primaryAir && inf > 0.2 ? primaryAir.color : '#FFD75E';
-      ctx.strokeStyle = '#C98A1A';
-      ctx.lineWidth = 2.6;
-      ctx.beginPath();
-      for (let i = 0; i < rays * 2; i++) {
-        const rr = i % 2 === 0 ? 38 + inf * 5 : 27;
-        const a = (i * Math.PI) / rays;
-        const rx = Math.cos(a) * rr;
-        const ry = Math.sin(a) * rr;
-        if (i === 0) ctx.moveTo(rx, ry);
-        else ctx.lineTo(rx, ry);
+      // HANGING PAPER STAR-SUN -> morphs into GIGANTIC SMILING RINGED SATURN-PLANET in Space!
+      if (spaceMix > 0.35) {
+        const satAlpha = Math.min(1, (spaceMix - 0.35) / 0.45);
+        ctx.save();
+        ctx.globalAlpha = satAlpha;
+        // Back half of rainbow Saturn ring
+        ctx.save();
+        ctx.rotate(-0.22);
+        ctx.strokeStyle = primaryAir && inf > 0.2 ? primaryAir.color : '#FFB3D9';
+        ctx.lineWidth = 9;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 62, 16, 0, Math.PI, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = '#FFF2A6';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 56, 13, 0, Math.PI, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+        ctx.restore();
       }
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
 
-      const sGrad = ctx.createRadialGradient(-8, -8, 4, 0, 0, 30);
+      const rays = 10;
+      if (spaceMix < 0.85) {
+        ctx.save();
+        ctx.globalAlpha = 1 - Math.max(0, (spaceMix - 0.35) / 0.5);
+        ctx.rotate(time * (0.2 + inf * 0.35));
+        ctx.fillStyle = primaryAir && inf > 0.2 ? primaryAir.color : '#FFD75E';
+        ctx.strokeStyle = '#C98A1A';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        for (let i = 0; i < rays * 2; i++) {
+          const rr = i % 2 === 0 ? 38 + inf * 5 : 27;
+          const a = (i * Math.PI) / rays;
+          const rx = Math.cos(a) * rr;
+          const ry = Math.sin(a) * rr;
+          if (i === 0) ctx.moveTo(rx, ry);
+          else ctx.lineTo(rx, ry);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      const planetR = 27 + spaceMix * 11;
+      const sGrad = ctx.createRadialGradient(-8, -8, 4, 0, 0, planetR + 4);
       sGrad.addColorStop(0, '#FFF8CC');
-      sGrad.addColorStop(1, '#FFD452');
+      sGrad.addColorStop(1, spaceMix > 0.5 ? '#FFB673' : '#FFD452');
       ctx.fillStyle = sGrad;
       ctx.strokeStyle = '#C98A1A';
       ctx.lineWidth = 2.5;
       ctx.beginPath();
-      ctx.arc(0, 0, 27, 0, Math.PI * 2);
+      ctx.arc(0, 0, planetR, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      drawFace(ctx, 0, 0, 0.82, faceMood, time, 12);
+      drawFace(ctx, 0, -2, 0.82 + spaceMix * 0.14, faceMood, time, 12 + spaceMix * 2);
+
+      // Front half of rainbow Saturn ring!
+      if (spaceMix > 0.35) {
+        const satAlpha = Math.min(1, (spaceMix - 0.35) / 0.45);
+        ctx.save();
+        ctx.globalAlpha = satAlpha;
+        ctx.rotate(-0.22);
+        ctx.strokeStyle = primaryAir && inf > 0.2 ? primaryAir.color : '#73D5FF';
+        ctx.lineWidth = 9;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 62, 16, 0, 0, Math.PI);
+        ctx.stroke();
+        ctx.strokeStyle = '#FFF2A6';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 56, 13, 0, 0, Math.PI);
+        ctx.stroke();
+        ctx.restore();
+      }
     }
 
     // Subtle glossy air-tint sheen across inflated body
@@ -1281,6 +1604,12 @@
     }
 
     ctx.restore(); // end body scale
+
+    // Shimmering Air-Bubble Space Helmet around every Toy (except Saturn-Sun) in Space!
+    if (spaceMix > 0.42 && v.kind !== 'sun') {
+      const helmetR = 48 * Math.max(totalScaleX, totalScaleY);
+      drawSpaceHelmet(ctx, helmetR, Math.min(1, (spaceMix - 0.42) / 0.45));
+    }
 
     // Flavor orbiting sparkles / sound rings around inflated toy
     if (inf > 0.25) {
@@ -1353,8 +1682,8 @@
     ctx.restore();
   }
 
-  // Draw silky translucent Wind Ribbons from swiping empty air
-  function drawWindRibbons(ctx, ribbons) {
+  // Draw silky translucent Wind Ribbons (glowing stardust comet trails in Space!)
+  function drawWindRibbons(ctx, ribbons, spaceMix = 0) {
     ctx.save();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -1365,7 +1694,10 @@
         const p1 = rb.points[i];
         const life = Math.min(p0.life, p1.life);
         if (life <= 0) continue;
-        ctx.strokeStyle = `rgba(255, 255, 255, ${life * 0.72})`;
+        ctx.strokeStyle =
+          spaceMix > 0.5
+            ? `rgba(255, 238, 175, ${life * 0.82})`
+            : `rgba(255, 255, 255, ${life * 0.72})`;
         ctx.lineWidth = 3 + life * 11;
         ctx.beginPath();
         ctx.moveTo(p0.x, p0.y);
@@ -1454,8 +1786,8 @@
     ctx.restore();
   }
 
-  // Draw minimal zero-text top-corner icon buttons (Sound & Pinwheel Reset)
-  function drawCornerButtons(ctx, buttons, muted, pinwheelAngle) {
+  // Draw minimal zero-text top-corner icon buttons (Sound, Sky-Toggle after discovery, & Pinwheel Reset)
+  function drawCornerButtons(ctx, buttons, muted, pinwheelAngle, world) {
     // 1) Sound button (top-left)
     const sb = buttons.sound;
     ctx.save();
@@ -1501,7 +1833,55 @@
     }
     ctx.restore();
 
-    // 2) Pinwheel Whirl-Reset button (top-right)
+    // 2) Sky-Toggle Button (appears ONLY once the player discovers Space! Sun in Space / Saturn in Meadow)
+    if (world && world.hasVisitedSpace && buttons.sky) {
+      const kb = buttons.sky;
+      const inSpace = world.spaceMix > 0.5;
+      ctx.save();
+      ctx.translate(kb.x, kb.y);
+      ctx.fillStyle = inSpace ? 'rgba(255,250,232,0.88)' : 'rgba(66,52,126,0.86)';
+      ctx.strokeStyle = inSpace ? 'rgba(255,204,80,0.65)' : 'rgba(186,162,255,0.65)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, kb.r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      if (inSpace) {
+        // Warm sunny icon -> tap to glide back down to the sunny meadow!
+        ctx.fillStyle = '#FFBE3B';
+        ctx.beginPath();
+        ctx.arc(0, 0, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#FFBE3B';
+        ctx.lineWidth = 2.4;
+        ctx.lineCap = 'round';
+        for (let i = 0; i < 8; i++) {
+          const a = (i * Math.PI) / 4;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * 12, Math.sin(a) * 12);
+          ctx.lineTo(Math.cos(a) * 16, Math.sin(a) * 16);
+          ctx.stroke();
+        }
+      } else {
+        // Cute ringed Saturn planet icon -> tap to fly back up to Space anytime!
+        ctx.save();
+        ctx.rotate(-0.28);
+        ctx.strokeStyle = '#9BE2FF';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 16, 5, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#FFD46E';
+        ctx.beginPath();
+        ctx.arc(0, 0, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    // 3) Pinwheel Whirl-Reset button (top-right)
     const rb = buttons.reset;
     ctx.save();
     ctx.translate(rb.x, rb.y);
