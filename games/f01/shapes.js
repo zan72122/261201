@@ -1092,6 +1092,137 @@
     ctx.restore();
   }
 
+  const AURORA_PALETTES = [
+    { top: '#5ef2ff', bot: '#7a7bff', rim: '#d9fdff', glow: 'rgba(94, 242, 255, 0.45)', wing: 'rgba(180, 252, 255, 0.48)' },
+    { top: '#ff8ad4', bot: '#9e6bff', rim: '#ffe0f5', glow: 'rgba(255, 138, 212, 0.48)', wing: 'rgba(255, 206, 240, 0.50)' },
+    { top: '#ffe46b', bot: '#ff7b9c', rim: '#fff7cc', glow: 'rgba(255, 224, 107, 0.46)', wing: 'rgba(255, 238, 175, 0.50)' },
+    { top: '#78f5b5', bot: '#46a8ff', rim: '#dbffed', glow: 'rgba(120, 245, 181, 0.45)', wing: 'rgba(186, 255, 224, 0.48)' },
+    { top: '#c49bff', bot: '#ff7ec4', rim: '#f0e3ff', glow: 'rgba(196, 155, 255, 0.48)', wing: 'rgba(232, 210, 255, 0.50)' },
+    { top: '#ffaa6b', bot: '#ff5ea8', rim: '#ffe7d4', glow: 'rgba(255, 170, 107, 0.46)', wing: 'rgba(255, 220, 194, 0.48)' }
+  ];
+
+  // ==========================================================
+  // GIANT GLOWING AURORA SHADOW-FRIEND (Magic Eclipse Carnival!)
+  // Drawn upright with base/feet around (0, 0), rising UP to y ~ -175
+  // ==========================================================
+  function drawGiantShadowFriend(ctx, gf, t, look) {
+    const pal = AURORA_PALETTES[((gf.colorIdx || 0) % AURORA_PALETTES.length + AURORA_PALETTES.length) % AURORA_PALETTES.length];
+    const scale = gf.giantScale || 1;
+    const flap = Math.sin(t * 9.5 + gf.uid * 1.7) * 0.28;
+    const bounce = Math.sin(t * 6.0 + gf.uid) * 4;
+
+    ctx.save();
+    ctx.translate(gf.x, gf.y + gf.hopY);
+
+    // Glowing floor reflection ring beneath the giant friend
+    ctx.fillStyle = pal.glow;
+    ctx.beginPath();
+    ctx.ellipse(0, -gf.hopY + 8, 58 * scale, 18 * scale, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.scale(scale * gf.scaleX, scale * gf.scaleY);
+
+    // Soft ambient neon-pastel aura behind body
+    const aura = ctx.createRadialGradient(0, -78, 16, 0, -78, 128);
+    aura.addColorStop(0, pal.glow);
+    aura.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(0, -78, 128, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Fluttering translucent starlight fairy wings!
+    [-1, 1].forEach((side) => {
+      ctx.save();
+      ctx.translate(side * 44, -84 + bounce * 0.5);
+      ctx.rotate(side * (-0.28 + flap));
+      ctx.fillStyle = pal.wing;
+      ctx.strokeStyle = pal.rim;
+      ctx.lineWidth = 2.6;
+      // Upper wing petal
+      ctx.beginPath();
+      ctx.ellipse(side * 28, -14, 34, 18, side * -0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Lower wing petal
+      ctx.beginPath();
+      ctx.ellipse(side * 20, 12, 22, 13, side * 0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    });
+
+    // Cute bouncy dancing feet!
+    const stepA = Math.sin(gf.dancePhase) * 9;
+    const stepB = Math.sin(gf.dancePhase + Math.PI) * 9;
+    ctx.fillStyle = pal.bot;
+    ctx.strokeStyle = pal.rim;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.ellipse(-22, 2 + Math.min(0, stepA), 15, 9, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(22, 2 + Math.min(0, stepB), 15, 9, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Giant Upright Silhouette filled with luminous Aurora Gradient!
+    ctx.save();
+    ctx.translate(0, -4);
+    ctx.scale(1.68 * (gf.facing || 1), -1.68);
+    buildShadowPath(ctx, gf.shapeId, t + gf.uid * 0.8, true);
+
+    const grad = ctx.createLinearGradient(0, 100, 0, 0);
+    grad.addColorStop(0, pal.top);
+    grad.addColorStop(1, pal.bot);
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // Twinkling stardust & dreamy highlights inside the giant body
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.beginPath();
+    ctx.ellipse(-14, 66, 26, 18, -0.3, 0, Math.PI * 2);
+    ctx.fill();
+    for (let i = 0; i < 6; i++) {
+      const sx = Math.sin(i * 2.1 + gf.uid) * 26;
+      const sy = 22 + ((i * 15) % 64);
+      const sr = 2.5 + Math.abs(Math.sin(t * 4 + i + gf.uid)) * 2.2;
+      drawStar(ctx, sx, sy, sr * 1.6, sr * 0.65, 4);
+      ctx.fillStyle = 'rgba(255, 252, 210, 0.85)';
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Crisp luminous rim outline
+    ctx.strokeStyle = pal.rim;
+    ctx.lineWidth = 2.8;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    ctx.restore();
+
+    // Huge joyful expressive face!
+    drawShadowFace(ctx, 0, -78 + bounce * 0.4, {
+      scale: 1.55,
+      mood: gf.mood || 'starry',
+      lookX: look ? look.x : 0,
+      lookY: look ? look.y : 0,
+      time: t,
+      blink: Math.sin(t * 2.4 + gf.uid) > 0.965,
+      isNight: true
+    });
+
+    // Little glowing sparkle star hovering above head
+    const starY = -168 + Math.sin(t * 5 + gf.uid) * 6;
+    drawStar(ctx, 0, starY, 10, 4.5, 5);
+    ctx.fillStyle = '#fff394';
+    ctx.fill();
+
+    ctx.restore();
+  }
+
   // Render thumbnail icon for toy dock button
   function renderToyIcon(canvas, id) {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -1109,9 +1240,11 @@
   global.KageShapes = {
     OBJECT_DEFS,
     MYSTERY_DEFS,
+    AURORA_PALETTES,
     drawObject,
     buildShadowPath,
     drawShadowFace,
+    drawGiantShadowFriend,
     drawStar,
     drawHeart,
     renderToyIcon
