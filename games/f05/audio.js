@@ -482,6 +482,140 @@
         type: 'sine',
       });
     }
+
+    playWorldCharge(level) {
+      const ctx = this.ensureContext();
+      if (!ctx || this.muted) return;
+      const t = ctx.currentTime;
+      const noteMap = [10, 11, 12, 13, 15];
+      const idx = noteMap[Math.max(0, Math.min(4, level - 1))];
+      this._playTone({
+        time: t,
+        freq: PENTA[idx],
+        dur: 0.28,
+        vol: 0.16,
+        type: 'triangle',
+      });
+      this._playTone({
+        time: t + 0.03,
+        freq: PENTA[idx] * 2,
+        dur: 0.24,
+        vol: 0.08,
+        type: 'sine',
+      });
+    }
+
+    playWorldReady() {
+      const ctx = this.ensureContext();
+      if (!ctx || this.muted) return;
+      const t = ctx.currentTime;
+      [10, 12, 13, 15, 17, 15, 17].forEach((idx, i) => {
+        this._playTone({
+          time: t + i * 0.07,
+          freq: PENTA[idx],
+          dur: 0.22,
+          vol: 0.15,
+          type: 'sine',
+        });
+      });
+    }
+
+    playWorldAwaken(themeIdx) {
+      const ctx = this.ensureContext();
+      if (!ctx || this.muted) return;
+      const t = ctx.currentTime;
+      // Warm rising magic swell
+      this._playTone({
+        time: t,
+        freq: 196,
+        endFreq: 784,
+        dur: 0.42,
+        vol: 0.20,
+        type: 'sine',
+      });
+      // Grand joyful storybook chord fanfare
+      const chords = [
+        [5, 7, 10, 12, 15, 17],
+        [5, 8, 10, 13, 15, 18],
+        [5, 7, 9, 12, 14, 17],
+      ];
+      const seq = chords[themeIdx % chords.length];
+      seq.forEach((idx, i) => {
+        this._playTone({
+          time: t + 0.16 + i * 0.065,
+          freq: PENTA[idx],
+          dur: 0.85,
+          vol: 0.18,
+          type: i < 2 ? 'triangle' : 'sine',
+        });
+        this._playTone({
+          time: t + 0.18 + i * 0.065,
+          freq: PENTA[idx] * 2,
+          dur: 0.55,
+          vol: 0.07,
+          type: 'sine',
+        });
+      });
+      // Friendly giant bass thump
+      this._playTone({
+        time: t + 0.24,
+        freq: 130.81,
+        endFreq: 98,
+        dur: 0.45,
+        vol: 0.22,
+        type: 'triangle',
+      });
+    }
+
+    playGiantWorldGiggle(themeIdx) {
+      const ctx = this.ensureContext();
+      if (!ctx || this.muted) return;
+      const t = ctx.currentTime;
+      // Big friendly bouncy voice of the Giant Hill / Whale / Cake
+      const base = themeIdx === 1 ? 146.83 : themeIdx === 2 ? 196.0 : 164.81;
+      this._playTone({
+        time: t,
+        freq: base,
+        endFreq: base * 1.45,
+        dur: 0.24,
+        vol: 0.24,
+        type: 'triangle',
+      });
+      this._playTone({
+        time: t + 0.11,
+        freq: base * 1.5,
+        endFreq: base * 1.25,
+        dur: 0.26,
+        vol: 0.20,
+        type: 'triangle',
+      });
+      // Sparkling cascade on top
+      [12, 14, 15, 17].forEach((idx, i) => {
+        this._playTone({
+          time: t + 0.04 + i * 0.045,
+          freq: PENTA[idx],
+          dur: 0.28,
+          vol: 0.11,
+          type: 'sine',
+          vibrato: themeIdx === 1,
+        });
+      });
+    }
+
+    playWorldFinish() {
+      const ctx = this.ensureContext();
+      if (!ctx || this.muted) return;
+      const t = ctx.currentTime;
+      [15, 13, 12, 10].forEach((idx, i) => {
+        this._playTone({
+          time: t + i * 0.08,
+          freq: PENTA[idx],
+          dur: 0.48,
+          vol: 0.13,
+          type: 'sine',
+        });
+      });
+    }
   }
 
   global.SoundEngine = new SoundEngine();
