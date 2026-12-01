@@ -1,8 +1,8 @@
-// かげのへんしん — Main Living World, Shadow-Controls-Reality Engine & Multi-Touch Toybox
+// リビングのかげえ — Grounded Real Living Room Shadow & Prism Optics Engine
 (function () {
   'use strict';
 
-  const STORAGE_KEY = 'kage_henshin_discovered_v1';
+  const STORAGE_KEY = 'living_kagee_discovered_v2';
   const MAX_ENTITIES = 5;
 
   const canvas = document.getElementById('stage');
@@ -13,7 +13,7 @@
   const titleOverlay = document.getElementById('title-overlay');
   const btnStart = document.getElementById('btn-start');
   const btnParade = document.getElementById('btn-parade');
-  const btnDayNight = document.getElementById('btn-daynight');
+  const btnRoomLight = document.getElementById('btn-roomlight');
   const btnBook = document.getElementById('btn-book');
   const btnMute = document.getElementById('btn-mute');
   const bookModal = document.getElementById('book-modal');
@@ -23,95 +23,78 @@
   const bookStarsBar = document.getElementById('book-stars-bar');
   const bookRingSvg = btnBook.querySelector('.book-ring');
 
-  // ---------- World State ----------
+  // ---------- Room & World State ----------
   let W = window.innerWidth;
   let H = window.innerHeight;
   let dpr = Math.min(window.devicePixelRatio || 1, 2);
-  let horizonY = H * 0.56;
-  let dockReserve = 96;
+  let tableBackY = H * 0.58;
+  let dockReserve = 92;
 
   let started = false;
   let time = 0;
   let lastFrame = performance.now();
   let nextUid = 1;
 
-  // Sun / Moon state
-  let sunT = 0.28;         // 0 = far left sunset, 0.5 = high noon, 1 = far right sunset
-  let targetSunT = 0.28;
-  let isNight = false;
-  let nightBlend = 0;
-  let sunDragEdgeCooldown = 0;
-  let hasMovedSun = false;
-  let hasFusedOnce = false;
+  // Real Desk Lamp & Room Lighting State
+  let lampT = 0.24;          // 0.04 (far left low) .. 0.5 (high center) .. 0.96 (far right low)
+  let targetLampT = 0.24;
+  let roomDark = false;      // Room ceiling light OFF -> dramatic crisp wall shadows!
+  let darkBlend = 0;
+  let hasMovedLamp = false;
+  let hasCombinedOnce = false;
   let idleSince = 0;
+  let lampChargeCooldown = 0;
 
-  // Smooth morph parameters driven by Sun altitude & angle
-  let morphStretchX = 1;
-  let morphStretchY = 1;
-  let morphSkew = 0;
-
-  // Entities on stage
+  // Entities sitting on the oak table
   const entities = [];
 
-  // Multi-touch active pointer map: pointerId -> drag record
+  // Multi-touch active pointer drags
   const drags = new Map();
 
-  // Visual effects
+  // Tactile visual particles (dust motes, water droplets, wind streaks, gentle wall light sparkles)
   const particles = [];
-  const rings = [];
+  const wallRipples = [];
   const flyingStars = [];
-  let flashAlpha = 0;
+  const chargeSparks = [];
 
-  // Background stars & clouds & subtle paper grain
-  const bgStars = Array.from({ length: 44 }, (_, i) => ({
-    x: ((i * 73.13) % 100) / 100,
-    y: ((i * 39.71) % 48) / 100,
-    r: 1.3 + (i % 3) * 0.9,
-    phase: i * 0.87,
-  }));
-  const bgClouds = Array.from({ length: 5 }, (_, i) => ({
-    x: (i / 5) * 1.15,
-    y: 0.1 + (i % 3) * 0.085,
-    scale: 0.65 + (i % 3) * 0.22,
-    speed: 0.008 + (i % 3) * 0.004,
-  }));
-  let paperPattern = null;
+  // Procedural textures (plaster wall grain & warm oak table wood grain) + seamless shadow buffer
+  let wallPattern = null;
+  let woodPattern = null;
+  let shadowBuf = null;
+  let shadowCtx = null;
 
-  // Parade mode
-  let paradeActive = false;
-  let paradeStep = 0;
-  let paradeTimer = 0;
-  const PARADE_BEAT_SEC = 0.34;
-  const PARADE_TOTAL_STEPS = 16;
+  // Xylophone Rhythm Mode
+  let rhythmActive = false;
+  let rhythmStep = 0;
+  let rhythmTimer = 0;
+  const RHYTHM_BEAT_SEC = 0.36;
+  const RHYTHM_TOTAL_STEPS = 16;
 
-  // ---------- Great World Henshin (Anti-Churn Spectacle within 60s!) ----------
-  const WORLD_CHARGE_MAX = 5;
-  const WORLD_AUTO_CHARGE_SEC = 7.5; // Guarantees eruption well within 60s even with minimal taps
-  const WORLD_DURATION_SEC = 15.0;
-  const WORLD_THEMES = ['rainbow_hill', 'ocean_whale', 'candy_cake'];
-  const RAINBOW_PEARL_COLORS = ['#FF6B9D', '#FFAD4E', '#FFE04A', '#56E0A8', '#6BCBFF'];
+  // ---------- <60s Real-World Single-Focus Spectacle (One Clear Change at a Time!) ----------
+  const PRISM_CHARGE_MAX = 5;
+  const PRISM_AUTO_CHARGE_SEC = 7.5; // Guaranteed <40s even with zero taps!
+  const SPECTACLE_DURATION_SEC = 14.0;
+  // 0 = Crisp Room Blackout + ONE Bright Spotlight + 2.25x Colossal Ceiling-High Shadows (zero clutter!)
+  // 1 = ONE Single Wide, Razor-Sharp Rainbow Prism Spectrum Beam from the Hanging Glass across the Wall
+  // 2 = Deep Golden Sunset + Crisp Window-Pane Light Projection + Strong Curtain Wind Gust
+  const PRISM_COLORS = ['#E8646E', '#F2A34C', '#F2D95C', '#5BC48E', '#58B4E8'];
 
-  let worldCharge = 0;
-  let worldChargeTimer = 0;
-  let worldState = 'idle'; // 'idle' | 'ready' | 'active'
-  let worldReadyTimer = 0;
-  let worldActiveTimer = 0;
-  let worldBlend = 0;
-  let worldTheme = 0;
-  let worldAwakenCount = 0;
-  let giantBounce = 0;
-  let giantGiggle = 0;
-  let sunChargeCooldown = 0;
-  const chargeOrbs = [];
-  const worldDecor = Array.from({ length: 18 }, (_, i) => ({
-    x: ((i * 57.3) % 100) / 100,
-    y: ((i * 31.7) % 100) / 100,
-    r: 10 + (i % 4) * 7,
-    speed: 0.04 + (i % 5) * 0.015,
-    phase: i * 1.13,
-  }));
+  let prismCharge = 0;
+  let prismAutoTimer = 0;
+  let spectacleState = 'idle'; // 'idle' | 'ready' | 'active'
+  let spectacleReadyTimer = 0;
+  let spectacleTimer = 0;
+  let spectacleBlend = 0;
+  let spectacleTheme = 0;
+  let spectacleCount = 0;
+  let prismSpinVel = 0;
+  let prismAngle = 0;
+  let rainbowBeamAngle = 0.28;      // Smooth controllable angle for Theme 1's single prism beam
+  let targetRainbowBeamAngle = 0.28;
+  let windGust = 0;
+  let waterSplash = 0;
 
-  // Discovered hybrids persistence
+  // Discovered real animal shadow-puppets persistence
   const discovered = new Set();
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
@@ -124,72 +107,7 @@
     } catch (_) {}
   }
 
-  // ---------- Geometry Helpers ----------
-  function getLayout() {
-    dockReserve = H < 680 ? 80 : 98;
-    horizonY = H * 0.55;
-    const shadowTop = horizonY + 26;
-    const shadowBottom = H - dockReserve - 24;
-    const puddleY = shadowTop + (shadowBottom - shadowTop) * 0.56;
-    const puddleR = Math.max(46, Math.min(72, Math.min(W * 0.072, (shadowBottom - shadowTop) * 0.38)));
-    return {
-      horizonY,
-      shadowTop,
-      shadowBottom,
-      puddleY,
-      puddleR,
-      puddles: [
-        { type: 'wings', x: W * 0.21, y: puddleY, r: puddleR, color: '#6AD7FF' },
-        { type: 'giant', x: W * 0.50, y: puddleY, r: puddleR, color: '#FFD25A' },
-        { type: 'jelly', x: W * 0.79, y: puddleY, r: puddleR, color: '#FF82C4' },
-      ],
-      splitZone: { x: Math.max(66, W * 0.08), y: shadowTop + 44, r: 44 },
-      dismissZone: { x: W * 0.5, y: H - dockReserve * 0.52, r: 58 },
-    };
-  }
-
-  function getSunPos(t) {
-    const minX = W * 0.14;
-    const maxX = W * 0.86;
-    const x = minX + (maxX - minX) * t;
-    const arcHeight = Math.min(H * 0.22, 165);
-    const baseY = horizonY * 0.62;
-    const y = baseY - Math.sin(t * Math.PI) * arcHeight;
-    return { x, y };
-  }
-
-  function getSunPitchScale() {
-    const alt = Math.sin(sunT * Math.PI);
-    return 0.76 + alt * 0.58; // 0.76 low horizon .. 1.34 high noon
-  }
-
-  function buildPaperPattern() {
-    const c = document.createElement('canvas');
-    c.width = 96;
-    c.height = 96;
-    const g = c.getContext('2d');
-    for (let i = 0; i < 420; i++) {
-      const px = Math.random() * 96;
-      const py = Math.random() * 96;
-      g.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.03)' : 'rgba(60,40,85,0.025)';
-      g.fillRect(px, py, 1.5, 1.5);
-    }
-    paperPattern = ctx.createPattern(c, 'repeat');
-  }
-
-  function resize() {
-    W = window.innerWidth;
-    H = window.innerHeight;
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = Math.round(W * dpr);
-    canvas.height = Math.round(H * dpr);
-    const layout = getLayout();
-    entities.forEach((e) => {
-      e.x = clamp(e.x, 75, W - 75);
-      e.shadowY = clamp(e.shadowY, layout.shadowTop + 14, layout.shadowBottom);
-    });
-  }
-
+  // ---------- Helpers & Textures ----------
   function clamp(v, lo, hi) {
     return Math.max(lo, Math.min(hi, v));
   }
@@ -212,253 +130,350 @@
     return `#${r}${g}${b}`;
   }
 
-  // ---------- Particles & Celebrations ----------
-  function spawnParticles(x, y, kind, count = 10) {
-    const colors = ['#FF7A9C', '#FFD447', '#67E2B8', '#7CC6FF', '#C89BFF', '#FF9F68'];
+  function buildTextures() {
+    // Subtle plaster wallpaper texture
+    const wc = document.createElement('canvas');
+    wc.width = 128;
+    wc.height = 128;
+    const wg = wc.getContext('2d');
+    for (let i = 0; i < 650; i++) {
+      const px = Math.random() * 128;
+      const py = Math.random() * 128;
+      wg.fillStyle = i % 2 === 0 ? 'rgba(255,252,245,0.035)' : 'rgba(92,74,56,0.028)';
+      wg.fillRect(px, py, 2, 2);
+    }
+    wallPattern = ctx.createPattern(wc, 'repeat');
+
+    // Warm oak wood grain texture for the living room table
+    const tc = document.createElement('canvas');
+    tc.width = 256;
+    tc.height = 128;
+    const tg = tc.getContext('2d');
+    tg.fillStyle = '#C99E6E';
+    tg.fillRect(0, 0, 256, 128);
+    for (let y = 0; y < 128; y += 3) {
+      const alpha = 0.04 + Math.abs(Math.sin(y * 0.19)) * 0.08;
+      tg.strokeStyle = y % 6 === 0 ? `rgba(92, 58, 28, ${alpha.toFixed(3)})` : `rgba(246, 224, 192, ${(alpha * 0.7).toFixed(3)})`;
+      tg.lineWidth = 1.6;
+      tg.beginPath();
+      tg.moveTo(0, y);
+      tg.bezierCurveTo(85, y + Math.sin(y * 0.1) * 3, 170, y - Math.sin(y * 0.12) * 3, 256, y);
+      tg.stroke();
+    }
+    // Subtle wood plank seams
+    tg.strokeStyle = 'rgba(84, 52, 26, 0.18)';
+    tg.lineWidth = 1.5;
+    tg.beginPath();
+    tg.moveTo(0, 42); tg.lineTo(256, 42);
+    tg.moveTo(0, 88); tg.lineTo(256, 88);
+    tg.stroke();
+    woodPattern = ctx.createPattern(tc, 'repeat');
+
+    // Offscreen buffer for seamless, flat-alpha realistic optical shadows (zero internal overlap seams!)
+    shadowBuf = document.createElement('canvas');
+    shadowBuf.width = 280;
+    shadowBuf.height = 280;
+    shadowCtx = shadowBuf.getContext('2d');
+  }
+
+  function getLayout() {
+    dockReserve = H < 680 ? 78 : 92;
+    tableBackY = H * 0.59;
+    const tableTop = tableBackY + 18;
+    const tableBottom = H - dockReserve - 20;
+    const stationY = tableTop + (tableBottom - tableTop) * 0.52;
+    const stationR = Math.max(46, Math.min(68, Math.min(W * 0.068, (tableBottom - tableTop) * 0.38)));
+
+    return {
+      tableBackY,
+      tableTop,
+      tableBottom,
+      stationY,
+      stationR,
+      windowRect: { x: W * 0.035, y: H * 0.125, w: Math.min(W * 0.20, 232), h: Math.min(tableBackY - H * 0.195, 255) },
+      suncatcher: { x: W * 0.50, y: Math.max(58, H * 0.105) },
+      stations: [
+        { type: 'fan',   x: W * 0.19, y: stationY, r: stationR },
+        { type: 'lens',  x: W * 0.50, y: stationY, r: stationR },
+        { type: 'water', x: W * 0.81, y: stationY, r: stationR },
+      ],
+      splitZone: { x: Math.max(66, W * 0.075), y: tableTop + 44, r: 42 },
+      dismissZone: { x: W * 0.5, y: H - dockReserve * 0.5, r: 58 },
+    };
+  }
+
+  function getLampPos(t) {
+    // Movable brass swing-arm lamp on a sweeping overhead-to-side rail
+    const minX = W * 0.16;
+    const maxX = W * 0.84;
+    const x = minX + (maxX - minX) * t;
+    const arcLift = Math.min(H * 0.19, 145);
+    const lowY = tableBackY * 0.72;
+    // Only in Theme 0 (Colossal Shadow Theater), lamp steadily lowers closer to table for towering crisp shadows!
+    const theaterDrop = (spectacleTheme === 0 ? spectacleBlend : 0) * 34;
+    const y = lowY - Math.sin(t * Math.PI) * arcLift + theaterDrop;
+    return { x, y };
+  }
+
+  function getOpticalProjection(e, lampPos, layout) {
+    // True optical projection from Desk Lamp -> Object on Oak Table -> Living Room Wall!
+    const lampAlt = Math.sin(lampT * Math.PI); // 0 = low side, 1 = high overhead
+    const dx = e.x - lampPos.x;
+
+    // Depth factor: closer to front of table (higher tableY) -> closer to lamp -> BIGGER wall shadow!
+    const depthNorm = clamp((e.tableY - layout.tableTop) / Math.max(1, layout.tableBottom - layout.tableTop), 0, 1);
+    const distanceBoost = 0.92 + depthNorm * 0.44;
+    const lowLampBoost = lerp(1.52, 0.84, Math.pow(lampAlt, 0.85));
+
+    // ONLY Theme 0 triggers the massive, unmistakable 2.25x ceiling-high Giant Shadow Theater!
+    const theaterBlend = spectacleTheme === 0 ? spectacleBlend : 0;
+    const theaterScaleY = 1 + theaterBlend * 1.25;
+    const theaterScaleX = 1 + theaterBlend * 0.88;
+
+    const scaleY = lowLampBoost * distanceBoost * e.lensScale * theaterScaleY;
+    const scaleX = lerp(1.06, 0.96, lampAlt) * distanceBoost * e.lensScale * theaterScaleX;
+
+    // Shadow casts AWAY from lamp horizontally along the wall!
+    const shiftX = dx * (0.28 + (1 - lampAlt) * 0.24 + depthNorm * 0.16) * (1 - theaterBlend * 0.35);
+    const wallX = clamp(e.x + shiftX, 75, W - 75);
+    const wallY = layout.tableBackY + 4;
+    const skew = clamp((dx / Math.max(300, W * 0.5)) * (0.24 + (1 - lampAlt) * 0.24) * (1 - theaterBlend * 0.45), -0.45, 0.45);
+    const lightDir = clamp((lampPos.x - e.x) / (W * 0.35), -1, 1);
+
+    return { wallX, wallY, scaleX, scaleY, skew, lightDir };
+  }
+
+  function resize() {
+    W = window.innerWidth;
+    H = window.innerHeight;
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    const layout = getLayout();
+    entities.forEach((e) => {
+      e.x = clamp(e.x, 75, W - 75);
+      e.tableY = clamp(e.tableY, layout.tableTop + 12, layout.tableBottom);
+    });
+  }
+
+  // ---------- Subtle Grounded Particles ----------
+  function spawnParticles(x, y, kind, count = 8) {
     for (let i = 0; i < count; i++) {
-      const ang = -Math.PI / 2 + (Math.random() - 0.5) * 2.4;
-      const spd = 70 + Math.random() * 170;
+      const ang = -Math.PI / 2 + (Math.random() - 0.5) * 2.2;
+      const spd = 55 + Math.random() * 130;
       particles.push({
-        x: x + (Math.random() - 0.5) * 26,
-        y: y + (Math.random() - 0.5) * 22,
+        x: x + (Math.random() - 0.5) * 24,
+        y: y + (Math.random() - 0.5) * 18,
         vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd - 45,
-        size: 7 + Math.random() * 9,
-        rot: Math.random() * Math.PI * 2,
-        vrot: (Math.random() - 0.5) * 6,
+        vy: Math.sin(ang) * spd - 30,
+        size: 4 + Math.random() * 6,
         life: 1,
-        decay: 0.75 + Math.random() * 0.55,
-        kind: kind || 'star',
-        color: colors[i % colors.length],
+        decay: 0.9 + Math.random() * 0.6,
+        kind: kind || 'mote',
+        color: kind === 'prism'
+          ? PRISM_COLORS[i % PRISM_COLORS.length]
+          : kind === 'water'
+            ? '#B8EEFF'
+            : kind === 'leaf'
+              ? '#67A86E'
+              : '#FFF2C8',
       });
     }
   }
 
-  function spawnRing(x, y, color, maxR = 120) {
-    rings.push({ x, y, r: 16, maxR, color, life: 1 });
+  function spawnWallRipple(x, y, color, maxR = 130) {
+    wallRipples.push({ x, y, r: 16, maxR, color, life: 1 });
   }
 
   function spawnFlyingStarToBook(x, y) {
     const rect = btnBook.getBoundingClientRect();
-    const tx = rect.left + rect.width / 2;
-    const ty = rect.top + rect.height / 2;
     flyingStars.push({
       sx: x,
       sy: y,
-      tx,
-      ty,
+      tx: rect.left + rect.width / 2,
+      ty: rect.top + rect.height / 2,
       t: 0,
     });
   }
 
-  // ---------- Great World Henshin Logic ----------
-  function getHorizonCrownPos() {
-    return { x: W * 0.5, y: horizonY };
-  }
+  // ---------- <60s Real-World Spectacle Logic ----------
+  function addPrismCharge(amount, fromX, fromY) {
+    if (!started || spectacleState !== 'idle') return;
+    prismAutoTimer = 0;
+    const prevInt = Math.floor(prismCharge);
+    prismCharge = Math.min(PRISM_CHARGE_MAX, prismCharge + amount);
+    const nextInt = Math.floor(prismCharge);
 
-  function addWorldCharge(amount, fromX, fromY, isAuto = false) {
-    if (!started || worldState !== 'idle') return;
-    worldChargeTimer = 0;
-    const prevInt = Math.floor(worldCharge);
-    worldCharge = Math.min(WORLD_CHARGE_MAX, worldCharge + amount);
-    const nextInt = Math.floor(worldCharge);
-
-    // Send glowing rainbow spark(s) flying into the Horizon Crown!
-    const target = getHorizonCrownPos();
-    const orbCount = Math.max(1, nextInt - prevInt);
-    for (let i = 0; i < orbCount; i++) {
-      const idx = Math.min(WORLD_CHARGE_MAX - 1, Math.max(0, prevInt + i));
-      chargeOrbs.push({
-        sx: fromX ?? W * (0.25 + Math.random() * 0.5),
-        sy: fromY ?? H * 0.22,
-        tx: target.x + (idx - 2) * 26,
-        ty: target.y,
+    const sc = getLayout().suncatcher;
+    const count = Math.max(1, nextInt - prevInt);
+    for (let i = 0; i < count; i++) {
+      const idx = Math.min(PRISM_CHARGE_MAX - 1, Math.max(0, prevInt + i));
+      chargeSparks.push({
+        sx: fromX ?? W * 0.25,
+        sy: fromY ?? tableBackY - 30,
+        tx: sc.x + (idx - 2) * 26,
+        ty: sc.y + 24,
         t: 0,
-        color: RAINBOW_PEARL_COLORS[idx],
+        color: PRISM_COLORS[idx],
       });
     }
 
     if (nextInt > prevInt) {
-      if (nextInt >= WORLD_CHARGE_MAX) {
-        worldState = 'ready';
-        worldReadyTimer = 1.35;
-        SoundEngine.playWorldReady();
-        spawnRing(target.x, target.y, '#FFE066', 150);
-        spawnParticles(target.x, target.y, 'star', 16);
-      } else if (!isAuto) {
-        SoundEngine.playWorldCharge(nextInt);
+      if (nextInt >= PRISM_CHARGE_MAX) {
+        spectacleState = 'ready';
+        spectacleReadyTimer = 0.85; // Crisp calm beat of stillness before the ONE big change!
+        SoundEngine.playPrismReady();
       } else {
-        SoundEngine.playWorldCharge(nextInt);
+        SoundEngine.playPrismChime(nextInt);
       }
     }
   }
 
-  function awakenWorldHenshin() {
-    if (worldState === 'active') return;
-    worldState = 'active';
-    worldActiveTimer = WORLD_DURATION_SEC;
-    worldReadyTimer = 0;
-    worldCharge = WORLD_CHARGE_MAX;
-    worldTheme = worldAwakenCount % WORLD_THEMES.length;
-    worldAwakenCount++;
-    giantBounce = 1.0;
-    giantGiggle = 1.0;
+  function triggerRealSpectacle() {
+    if (spectacleState === 'active') return;
+    spectacleState = 'active';
+    spectacleTimer = SPECTACLE_DURATION_SEC;
+    spectacleReadyTimer = 0;
+    prismCharge = PRISM_CHARGE_MAX;
+    spectacleTheme = spectacleCount % 3;
+    spectacleCount++;
 
-    // Grand shadow shockwave -> Whole World transforms!
-    flashAlpha = 0.62;
-    const cx = W * 0.5;
-    spawnRing(cx, horizonY + 40, '#FFE066', Math.max(W, H) * 0.52);
-    spawnRing(cx, horizonY - 20, '#FF80B5', Math.max(W, H) * 0.44);
-    spawnRing(cx, horizonY - 20, '#6BCBFF', Math.max(W, H) * 0.36);
+    // Activate ONLY the ONE phenomenon for this theme (never multiple at once!)
+    if (spectacleTheme === 0) {
+      // Theme 0: Quiet Dark Room + Colossal Ceiling-High Shadows (zero wind/blobs!)
+      windGust = 0;
+      waterSplash = 0;
+      prismSpinVel = 0;
+    } else if (spectacleTheme === 1) {
+      // Theme 1: ONE Crisp Wide Rainbow Prism Band sweeping calmly across the wall!
+      targetRainbowBeamAngle = 0.28;
+      rainbowBeamAngle = 0.05;
+      windGust = 0;
+      waterSplash = 0;
+    } else {
+      // Theme 2: Deep Golden Sunset + Strong Left-to-Right Wind Gust billowing curtains!
+      windGust = 1.0;
+      waterSplash = 0;
+    }
 
-    const pKind = worldTheme === 1 ? 'bubble' : worldTheme === 2 ? 'confetti' : 'star';
-    spawnParticles(cx, horizonY - 80, pKind, 34);
-    spawnParticles(cx - W * 0.24, horizonY - 60, 'heart', 14);
-    spawnParticles(cx + W * 0.24, horizonY - 60, 'note', 14);
-
-    // Every creature on stage leaps joyfully & puts on its super crown!
-    entities.forEach((e, i) => {
-      e.jumpVy = 280 + (i % 3) * 55;
-      e.singing = 1;
-      e.excited = 1;
-      e.squashX = 1.28;
-      e.squashY = 0.76;
-    });
-
-    SoundEngine.playWorldAwaken(worldTheme);
+    SoundEngine.playSpectacleStart(spectacleTheme);
   }
 
-  function triggerGiantWorldGiggle(tapX, tapY) {
-    giantBounce = 1.0;
-    giantGiggle = 1.0;
-    SoundEngine.playGiantWorldGiggle(worldTheme);
-
-    const pKind = worldTheme === 1 ? 'bubble' : worldTheme === 2 ? 'confetti' : 'star';
-    spawnRing(tapX, tapY, worldTheme === 1 ? '#7AE7FF' : worldTheme === 2 ? '#FF90C2' : '#FFE066', 140);
-    spawnParticles(tapX, tapY, pKind, 20);
-    spawnParticles(W * 0.5, horizonY - 120, worldTheme === 1 ? 'bubble' : 'heart', 12);
-
-    // Trampoline bounce for EVERY creature on stage!
-    entities.forEach((e, i) => {
-      e.jumpVy = Math.max(e.jumpVy, 290 + (i % 3) * 45);
-      e.singing = 1;
-      e.excited = 1;
-      e.squashX = 1.26;
-      e.squashY = 0.78;
-    });
+  function boostSpectacle(tapX, tapY) {
+    if (spectacleTheme === 0) {
+      // Gently rock the nearest object so its giant ceiling-high shadow nods cleanly!
+      if (entities.length > 0) {
+        let nearest = entities[0];
+        let best = 99999;
+        for (const e of entities) {
+          const d = Math.abs(e.x - tapX);
+          if (d < best) { best = d; nearest = e; }
+        }
+        nearest.rockVel = (nearest.x < tapX ? 1 : -1) * 6.5;
+      }
+    } else if (spectacleTheme === 1) {
+      // Cleanly aim the ONE crisp rainbow prism beam toward where the child tapped!
+      const sc = getLayout().suncatcher;
+      targetRainbowBeamAngle = clamp((tapX - sc.x) / (W * 0.55), -0.58, 0.58);
+    } else {
+      // Trigger one crisp fresh gust of evening wind billowing the curtains!
+      windGust = 1.0;
+      entities.forEach((e) => { e.rockVel = 3.6; });
+    }
+    SoundEngine.playSpectacleSpin(spectacleTheme);
   }
 
-  // ---------- Entities Management ----------
-  function createEntity(id, x, shadowY, opts = {}) {
+  // ---------- Entities Management (Real Objects on Oak Table) ----------
+  function createEntity(id, x, tableY, opts = {}) {
     const layout = getLayout();
     const isTwin = id.startsWith('twin:');
     const isHybrid = id.includes('+');
-    const isFused = isTwin || isHybrid;
+    const isCombined = isTwin || isHybrid;
     let parents = null;
     if (isTwin) {
-      const base = id.slice(5);
-      parents = [base, base];
+      const b = id.slice(5);
+      parents = [b, b];
     } else if (isHybrid) {
       parents = id.split('+');
     }
+
     const entity = {
       uid: nextUid++,
       id,
-      isFused,
+      isCombined,
       parents,
       x: clamp(x, 82, W - 82),
-      shadowY: clamp(shadowY ?? layout.shadowTop + (layout.shadowBottom - layout.shadowTop) * 0.44, layout.shadowTop + 14, layout.shadowBottom),
+      tableY: clamp(tableY ?? layout.tableTop + (layout.tableBottom - layout.tableTop) * 0.30, layout.tableTop + 12, layout.tableBottom),
       phase: Math.random() * Math.PI * 2,
-      puddle: null,
-      puddleScale: 1,
-      flightLift: 0,
-      jumpY: opts.drop ? 110 : 0,
-      jumpVy: 0,
-      squashX: opts.pop ? 0.45 : 1.18,
-      squashY: opts.pop ? 1.55 : 0.84,
-      singing: opts.sing ? 1 : 0,
-      excited: opts.pop ? 1 : 0.5,
+      station: null, // 'fan' | 'lens' | 'water' | null
+      lensScale: 1,
+      windLevel: 0,
+      dropY: opts.drop ? 105 : 0,
+      dropVy: 0,
+      rock: 0,
+      rockVel: opts.pop ? 4.5 : 0,
       lastTapTime: 0,
-      highFiveCooldown: 0,
       grabbedBy: null,
-      dragMode: null, // 'shadow' | 'body'
     };
     entities.push(entity);
 
-    // Keep stage clean & joyful (max 5 entities)
     while (entities.length > MAX_ENTITIES) {
-      const oldestIdx = entities.findIndex((e) => !e.grabbedBy && e !== entity);
-      if (oldestIdx === -1) break;
-      const gone = entities.splice(oldestIdx, 1)[0];
-      spawnParticles(gone.x, horizonY - 40, 'star', 8);
+      const idx = entities.findIndex((e) => e.grabbedBy === null && e !== entity);
+      if (idx === -1) break;
+      const gone = entities.splice(idx, 1)[0];
+      spawnParticles(gone.x, gone.tableY - 24, 'mote', 6);
     }
     return entity;
   }
 
-  function findOpenSpawnX() {
-    const candidates = [0.28, 0.72, 0.50, 0.38, 0.62, 0.20, 0.80].map((f) => W * f);
+  function findOpenTableX() {
+    const candidates = [0.28, 0.72, 0.50, 0.36, 0.64, 0.20, 0.80].map((f) => W * f);
     let bestX = W * 0.5;
-    let bestDist = -1;
+    let bestD = -1;
     for (const cx of candidates) {
       let minD = 9999;
-      for (const e of entities) {
-        minD = Math.min(minD, Math.abs(e.x - cx));
-      }
-      if (minD > bestDist) {
-        bestDist = minD;
+      for (const e of entities) minD = Math.min(minD, Math.abs(e.x - cx));
+      if (minD > bestD) {
+        bestD = minD;
         bestX = cx;
       }
     }
-    return bestX + (Math.random() - 0.5) * 32;
+    return bestX + (Math.random() - 0.5) * 26;
   }
 
-  function triggerCreatureSing(entity, extraBounce = 1) {
-    entity.singing = 1;
-    entity.excited = 1;
-    entity.jumpVy = 260 * extraBounce;
-    entity.squashX = 1.24;
-    entity.squashY = 0.78;
-    const meta = Creatures.getMeta(entity.id);
-    const bodyY = getEntityBodyY(entity);
-    spawnParticles(entity.x, bodyY - 58 * entity.puddleScale, meta.particle, 9);
-    SoundEngine.playCreatureVoice(entity.id, {
-      pitchScale: getSunPitchScale(),
-      isNight,
-      puddle: entity.puddle,
-    });
+  function rockObject(entity) {
+    entity.rockVel = (Math.random() > 0.5 ? 1 : -1) * 7.2;
+    entity.dropVy = 125; // Small realistic tap hop on the wooden table
+    const pitchScale = 0.86 + Math.sin(lampT * Math.PI) * 0.28;
+    SoundEngine.playObjectFoley(entity.id, { pitchScale, station: entity.station });
+    spawnParticles(entity.x, entity.tableY - 38, entity.station === 'water' ? 'water' : entity.id === 'plant' ? 'leaf' : 'mote', 6);
   }
 
-  function getEntityBodyY(e) {
-    const nightFloat = nightBlend * (16 + Math.sin(time * 2.6 + e.phase) * 7);
-    const oceanFloat = (worldBlend > 0.02 && worldTheme === 1)
-      ? worldBlend * (24 + Math.sin(time * 2.2 + e.phase) * 11)
-      : (worldBlend > 0.02 ? worldBlend * (10 + Math.sin(time * 4.0 + e.phase) * 5) : 0);
-    return horizonY - e.flightLift - nightFloat - oceanFloat - e.jumpY;
-  }
-
-  function fuseEntities(a, b) {
+  function combineObjects(a, b) {
     const idxA = entities.indexOf(a);
     const idxB = entities.indexOf(b);
     if (idxA === -1 || idxB === -1) return;
 
-    // Release any active drags on them
     for (const [pid, d] of drags.entries()) {
       if (d.entity === a || d.entity === b) drags.delete(pid);
     }
     updateDockDimState();
 
     const mx = (a.x + b.x) / 2;
-    const my = (a.shadowY + b.shadowY) / 2;
+    const my = (a.tableY + b.tableY) / 2;
     const pairId = Creatures.getPairId(a.id, b.id);
 
-    // Remove parents
     const removeSet = new Set([a, b]);
     for (let i = entities.length - 1; i >= 0; i--) {
       if (removeSet.has(entities[i])) entities.splice(i, 1);
     }
 
-    const child = createEntity(pairId, mx, my, { pop: true, sing: true });
-    hasFusedOnce = true;
+    const child = createEntity(pairId, mx, my, { pop: true });
+    hasCombinedOnce = true;
+
+    const layout = getLayout();
+    const lampPos = getLampPos(lampT);
+    const proj = getOpticalProjection(child, lampPos, layout);
 
     const isHybrid = pairId.includes('+');
     const isNew = isHybrid && !discovered.has(pairId);
@@ -466,31 +481,23 @@
       discovered.add(pairId);
       saveDiscovered();
       updateBookBadge();
-      spawnFlyingStarToBook(mx, horizonY - 60);
+      spawnFlyingStarToBook(proj.wallX, proj.wallY - 75);
     }
 
-    flashAlpha = 0.45;
-    const meta = Creatures.getMeta(pairId);
-    spawnRing(mx, horizonY - 52, '#FFE066', 145);
-    spawnRing(mx, my, '#FFF2B2', 110);
-    spawnParticles(mx, horizonY - 56, meta.particle, 20);
-    spawnParticles(mx, my, 'star', 14);
-    addWorldCharge(2, mx, horizonY - 52);
+    spawnWallRipple(proj.wallX, proj.wallY - 68, 'rgba(255, 224, 138, 0.85)', 145);
+    spawnParticles(proj.wallX, proj.wallY - 72, 'prism', 12);
+    addPrismCharge(2, proj.wallX, proj.wallY - 70);
 
-    SoundEngine.playFusion(isNew);
+    SoundEngine.playCombine(isNew);
     setTimeout(() => {
       if (entities.includes(child)) {
-        SoundEngine.playCreatureVoice(child.id, {
-          pitchScale: getSunPitchScale(),
-          isNight,
-          puddle: child.puddle,
-        });
+        SoundEngine.playObjectFoley(child.id, { pitchScale: 1.0, station: child.station });
       }
-    }, 340);
+    }, 300);
   }
 
-  function splitEntity(entity) {
-    if (!entity.isFused || !entity.parents) return;
+  function splitObject(entity) {
+    if (!entity.isCombined || !entity.parents) return;
     const idx = entities.indexOf(entity);
     if (idx === -1) return;
     for (const [pid, d] of drags.entries()) {
@@ -500,27 +507,22 @@
     entities.splice(idx, 1);
 
     const [p1, p2] = entity.parents;
-    const e1 = createEntity(p1, entity.x - 66, entity.shadowY, { pop: true });
-    const e2 = createEntity(p2, entity.x + 66, entity.shadowY, { pop: true });
-    e1.jumpVy = 210;
-    e2.jumpVy = 240;
-
-    spawnRing(entity.x, horizonY - 45, '#FF9EB8', 105);
-    spawnParticles(entity.x, horizonY - 45, 'bubble', 14);
-    spawnParticles(entity.x, entity.shadowY, 'star', 10);
+    const e1 = createEntity(p1, entity.x - 62, entity.tableY, { pop: true });
+    const e2 = createEntity(p2, entity.x + 62, entity.tableY, { pop: true });
+    e1.dropVy = 110;
+    e2.dropVy = 120;
     SoundEngine.playSplit();
   }
 
-  function dismissEntity(entity) {
+  function dismissObject(entity) {
     const idx = entities.indexOf(entity);
     if (idx === -1) return;
     entities.splice(idx, 1);
-    spawnParticles(entity.x, horizonY - 44, 'star', 12);
-    spawnParticles(entity.x, entity.shadowY, 'bubble', 10);
+    spawnParticles(entity.x, entity.tableY - 24, 'mote', 8);
     SoundEngine.playDismiss();
   }
 
-  // ---------- Toy Dock & Picture Book UI ----------
+  // ---------- Wooden Tray Dock & Craft-Paper Shadow Sketchbook ----------
   function buildToyDock() {
     toyDock.innerHTML = '';
     Creatures.BASE_IDS.forEach((id) => {
@@ -529,7 +531,7 @@
       btn.className = 'dock-item';
       btn.setAttribute('aria-label', id);
       const c = document.createElement('canvas');
-      Creatures.renderThumbnail(c, id, { width: 84, height: 84, scale: 0.62, offsetY: 74 });
+      Creatures.renderThumbnail(c, id, { width: 84, height: 84, scale: 0.64, offsetY: 74, isShadow: false });
       btn.appendChild(c);
 
       btn.addEventListener('pointerdown', (ev) => {
@@ -544,12 +546,11 @@
         btn.classList.add('popped');
 
         const layout = getLayout();
-        const sx = findOpenSpawnX();
-        const sy = layout.shadowTop + (layout.shadowBottom - layout.shadowTop) * (0.34 + Math.random() * 0.25);
-        const ent = createEntity(id, sx, sy, { drop: true, sing: true });
-        spawnParticles(ent.x, horizonY - 50, Creatures.getMeta(id).particle, 10);
-        SoundEngine.playSpawn(id);
-        addWorldCharge(1, ent.x, horizonY - 50);
+        const sx = findOpenTableX();
+        const sy = layout.tableTop + (layout.tableBottom - layout.tableTop) * (0.26 + Math.random() * 0.24);
+        const ent = createEntity(id, sx, sy, { drop: true });
+        SoundEngine.playObjectFoley(id, { pitchScale: 1.02 });
+        addPrismCharge(1, ent.x, ent.tableY - 40);
       });
 
       toyDock.appendChild(btn);
@@ -557,7 +558,6 @@
   }
 
   function updateBookBadge() {
-    // Draw 15 tiny star dots around the circular book button
     const total = Creatures.HYBRID_LIST.length;
     const count = discovered.size;
     let svg = '';
@@ -566,7 +566,7 @@
       const cx = 40 + Math.cos(ang) * 35;
       const cy = 40 + Math.sin(ang) * 35;
       const lit = i < count;
-      svg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${lit ? 3.5 : 2.2}" fill="${lit ? '#FFC83D' : 'rgba(110,74,126,0.22)'}" ${lit ? 'stroke="#FFF8DF" stroke-width="1"' : ''}/>`;
+      svg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${lit ? 3.5 : 2.1}" fill="${lit ? '#D99638' : 'rgba(107,83,64,0.22)'}" ${lit ? 'stroke="#FAF3E3" stroke-width="1"' : ''}/>`;
     }
     bookRingSvg.innerHTML = svg;
   }
@@ -575,7 +575,6 @@
     SoundEngine.unlock();
     SoundEngine.playGrab();
 
-    // Render top star pips bar
     bookStarsBar.innerHTML = '';
     Creatures.HYBRID_LIST.forEach((_, idx) => {
       const pip = document.createElement('span');
@@ -583,15 +582,15 @@
       bookStarsBar.appendChild(pip);
     });
 
-    // Render 15 cards
     bookGrid.innerHTML = '';
     Creatures.HYBRID_LIST.forEach((h) => {
       const isFound = discovered.has(h.id);
       const card = document.createElement('button');
       card.type = 'button';
       card.className = 'book-card ' + (isFound ? 'discovered' : 'locked');
-      card.setAttribute('aria-label', isFound ? h.id : 'mystery');
+      card.setAttribute('aria-label', isFound ? h.animal : 'mystery');
 
+      // Show the Real Animal Shadow-Puppet Silhouette (rich charcoal if discovered, faint pencil shadow if locked!)
       const art = document.createElement('canvas');
       art.className = 'card-art';
       Creatures.renderThumbnail(art, h.id, {
@@ -599,13 +598,13 @@
         height: 112,
         scale: 0.72,
         offsetY: 98,
-        isShadow: !isFound,
-        shadowColor: '#B5ABC6',
-        shadowStroke: '#B5ABC6',
+        isShadow: true,
+        shadowColor: isFound ? '#342C26' : '#C5B8A5',
+        wallTint: isFound ? '#FFFDF8' : '#EDE4D4',
       });
       card.appendChild(art);
 
-      // Visual recipe hint: [parent1] + [parent2]
+      // Pure visual recipe: [Object A] + [Object B]
       const row = document.createElement('div');
       row.className = 'recipe-row';
       h.parents.forEach((pid, idx) => {
@@ -613,12 +612,12 @@
           const plus = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
           plus.setAttribute('viewBox', '0 0 16 16');
           plus.setAttribute('class', 'recipe-plus');
-          plus.innerHTML = '<path d="M8 2v12M2 8h12" stroke="#5B3E70" stroke-width="3" stroke-linecap="round"/>';
+          plus.innerHTML = '<path d="M8 2v12M2 8h12" stroke="#6B5340" stroke-width="3" stroke-linecap="round"/>';
           row.appendChild(plus);
         }
         const mini = document.createElement('canvas');
         mini.className = 'recipe-mini';
-        Creatures.renderThumbnail(mini, pid, { width: 42, height: 42, scale: 0.32, offsetY: 36 });
+        Creatures.renderThumbnail(mini, pid, { width: 42, height: 42, scale: 0.34, offsetY: 36, isShadow: false });
         row.appendChild(mini);
       });
       card.appendChild(row);
@@ -627,10 +626,8 @@
         card.addEventListener('click', () => {
           closeBook();
           const layout = getLayout();
-          const ent = createEntity(h.id, findOpenSpawnX(), layout.shadowTop + 58, { pop: true, sing: true });
-          spawnRing(ent.x, horizonY - 48, '#FFD447', 110);
-          spawnParticles(ent.x, horizonY - 50, h.particle, 14);
-          SoundEngine.playCreatureVoice(h.id, { pitchScale: getSunPitchScale(), isNight });
+          const ent = createEntity(h.id, findOpenTableX(), layout.tableTop + 56, { pop: true });
+          SoundEngine.playObjectFoley(h.id, { pitchScale: 1.0 });
         });
       }
 
@@ -647,10 +644,7 @@
   // ---------- Pointer / Multi-Touch Interaction ----------
   function getCanvasCoords(ev) {
     const rect = canvas.getBoundingClientRect();
-    return {
-      x: ev.clientX - rect.left,
-      y: ev.clientY - rect.top,
-    };
+    return { x: ev.clientX - rect.left, y: ev.clientY - rect.top };
   }
 
   function onPointerDown(ev) {
@@ -660,54 +654,62 @@
     idleSince = time;
 
     const pt = getCanvasCoords(ev);
-    const sunPos = getSunPos(sunT);
-    const crownPos = getHorizonCrownPos();
+    const layout = getLayout();
+    const lampPos = getLampPos(lampT);
 
-    // 0. If Horizon Rainbow Crown is ready & pulsing, tapping it erupts immediately!
-    if (worldState === 'ready' && Math.hypot(pt.x - crownPos.x, pt.y - crownPos.y) <= 78) {
-      awakenWorldHenshin();
+    // 0. Tap Hanging Glass Suncatcher (when ready -> erupts immediately! when active -> spins faster!)
+    const sc = layout.suncatcher;
+    if (Math.hypot(pt.x - sc.x, pt.y - (sc.y + 20)) <= 76) {
+      if (spectacleState === 'ready') {
+        triggerRealSpectacle();
+        return;
+      }
+      if (spectacleState === 'active') {
+        boostSpectacle(sc.x, sc.y + 30);
+        return;
+      }
+      // In idle mode, gently tapping the glass suncatcher tinkles it & adds +1 charge!
+      prismSpinVel = Math.max(prismSpinVel, 3.8);
+      addPrismCharge(1, sc.x, sc.y + 24);
+      spawnParticles(sc.x, sc.y + 28, 'prism', 6);
       return;
     }
 
-    // 1. Check Sun / Moon grab (generous 66px radius!)
-    if (Math.hypot(pt.x - sunPos.x, pt.y - sunPos.y) <= 68) {
-      drags.set(ev.pointerId, { kind: 'sun', startX: pt.x, startY: pt.y });
+    // 1. Grab Movable Brass Desk Lamp (generous 68px radius)
+    if (Math.hypot(pt.x - lampPos.x, pt.y - lampPos.y) <= 68) {
+      drags.set(ev.pointerId, { kind: 'lamp', startX: pt.x, startY: pt.y });
       canvas.setPointerCapture(ev.pointerId);
       SoundEngine.playGrab();
-      hasMovedSun = true;
+      hasMovedLamp = true;
       return;
     }
 
-    // 2. Check Shadow grabs (in shadow floor, top-most first)
-    let hitShadow = null;
-    let bestDist = 78;
+    // 2. Grab Real Object on the Oak Table (generous 78px radius)
+    let hitObj = null;
+    let bestD = 78;
     for (let i = entities.length - 1; i >= 0; i--) {
       const e = entities[i];
       if (e.grabbedBy !== null) continue;
-      const d = Math.hypot(pt.x - e.x, pt.y - (e.shadowY + 6));
-      if (d < bestDist && pt.y >= horizonY - 12) {
-        bestDist = d;
-        hitShadow = e;
+      const d = Math.hypot(pt.x - e.x, pt.y - (e.tableY - 28));
+      if (d < bestD) {
+        bestD = d;
+        hitObj = e;
       }
     }
 
-    if (hitShadow) {
-      // Double-tap on a fused shadow splits it back!
+    if (hitObj) {
       const nowMs = performance.now();
-      if (hitShadow.isFused && nowMs - hitShadow.lastTapTime < 380) {
-        splitEntity(hitShadow);
+      if (hitObj.isCombined && nowMs - hitObj.lastTapTime < 360) {
+        splitObject(hitObj);
         return;
       }
-      hitShadow.lastTapTime = nowMs;
-      hitShadow.grabbedBy = ev.pointerId;
-      hitShadow.dragMode = 'shadow';
-      hitShadow.squashX = 1.15;
-      hitShadow.squashY = 0.88;
+      hitObj.lastTapTime = nowMs;
+      hitObj.grabbedBy = ev.pointerId;
       drags.set(ev.pointerId, {
-        kind: 'shadow',
-        entity: hitShadow,
-        offsetX: hitShadow.x - pt.x,
-        offsetY: hitShadow.shadowY - pt.y,
+        kind: 'object',
+        entity: hitObj,
+        offsetX: hitObj.x - pt.x,
+        offsetY: hitObj.tableY - pt.y,
         startX: pt.x,
         startY: pt.y,
         moved: false,
@@ -718,53 +720,46 @@
       return;
     }
 
-    // 3. Check Real Creature tap / drag (top sunlit world)
-    let hitBody = null;
-    let bestBodyDist = 82;
-    for (let i = entities.length - 1; i >= 0; i--) {
-      const e = entities[i];
-      if (e.grabbedBy !== null) continue;
-      const cy = getEntityBodyY(e) - 46 * e.puddleScale;
-      const d = Math.hypot(pt.x - e.x, pt.y - cy);
-      if (d < bestBodyDist * Math.max(1, e.puddleScale * 0.85)) {
-        bestBodyDist = d;
-        hitBody = e;
+    // 3. Tap a Projected Shadow on the Living Room Wall -> rocks its real object on the table!
+    if (pt.y < layout.tableBackY) {
+      for (let i = entities.length - 1; i >= 0; i--) {
+        const e = entities[i];
+        const proj = getOpticalProjection(e, lampPos, layout);
+        const shadowCenterY = proj.wallY - 56 * proj.scaleY;
+        if (Math.hypot(pt.x - proj.wallX, pt.y - shadowCenterY) < 76 * Math.max(1, proj.scaleX * 0.85)) {
+          rockObject(e);
+          addPrismCharge(1, proj.wallX, shadowCenterY);
+          return;
+        }
       }
     }
 
-    if (hitBody) {
-      const nowMs = performance.now();
-      if (hitBody.isFused && nowMs - hitBody.lastTapTime < 340) {
-        splitEntity(hitBody);
-        return;
-      }
-      hitBody.lastTapTime = nowMs;
-      hitBody.grabbedBy = ev.pointerId;
-      hitBody.dragMode = 'body';
-      drags.set(ev.pointerId, {
-        kind: 'body',
-        entity: hitBody,
-        offsetX: hitBody.x - pt.x,
-        startX: pt.x,
-        startY: pt.y,
-        moved: false,
-      });
-      canvas.setPointerCapture(ev.pointerId);
-      triggerCreatureSing(hitBody, 1);
-      addWorldCharge(1, hitBody.x, getEntityBodyY(hitBody) - 44);
+    // 4. During the Real-World Spectacle, tapping anywhere on the wall spins the prism / stirs wind / splashes water!
+    if (spectacleState === 'active') {
+      boostSpectacle(pt.x, pt.y);
       return;
     }
 
-    // 4. During Great World Henshin, tapping the Giant Living World (sky/hill) makes the whole world giggle & bounce!
-    if (worldState === 'active' && pt.y <= horizonY + 18) {
-      triggerGiantWorldGiggle(pt.x, pt.y);
+    // 5. Tapping anywhere else on the wall/water/fan gives subtle tactile response & +0.5 charge
+    const waterSt = layout.stations[2];
+    if (Math.hypot(pt.x - waterSt.x, pt.y - waterSt.y) < waterSt.r + 12) {
+      waterSplash = 1.0;
+      SoundEngine.playStationEnter('water');
+      spawnParticles(waterSt.x, waterSt.y - 10, 'water', 8);
+      addPrismCharge(1, waterSt.x, waterSt.y);
+      return;
+    }
+    const fanSt = layout.stations[0];
+    if (Math.hypot(pt.x - fanSt.x, pt.y - fanSt.y) < fanSt.r + 12) {
+      windGust = 1.0;
+      SoundEngine.playStationEnter('fan');
+      addPrismCharge(1, fanSt.x, fanSt.y);
       return;
     }
 
-    // 5. Tapping empty sky or shadow floor still gives a tiny magical sparkle & charges the horizon!
-    spawnParticles(pt.x, pt.y, isNight ? 'star' : 'bubble', 5);
-    SoundEngine.playSunSlide(clamp(pt.x / W, 0, 1));
-    addWorldCharge(0.5, pt.x, pt.y);
+    spawnParticles(pt.x, pt.y, 'mote', 4);
+    SoundEngine.playLampSlide(clamp(pt.x / W, 0, 1));
+    addPrismCharge(0.5, pt.x, pt.y);
   }
 
   function onPointerMove(ev) {
@@ -776,22 +771,15 @@
     const pt = getCanvasCoords(ev);
     const layout = getLayout();
 
-    if (drag.kind === 'sun') {
-      const minX = W * 0.14;
-      const maxX = W * 0.86;
-      const rawT = (pt.x - minX) / (maxX - minX);
-      targetSunT = clamp(rawT, 0.02, 0.98);
-      SoundEngine.playSunSlide(targetSunT);
-      if (sunChargeCooldown <= 0) {
-        const sp = getSunPos(targetSunT);
-        addWorldCharge(1, sp.x, sp.y);
-        sunChargeCooldown = 1.6;
-      }
-
-      // Dragging past far horizon smoothly flips Day <-> Night!
-      if (sunDragEdgeCooldown <= 0 && (rawT < -0.07 || rawT > 1.07)) {
-        toggleDayNight();
-        sunDragEdgeCooldown = 1.1;
+    if (drag.kind === 'lamp') {
+      const minX = W * 0.16;
+      const maxX = W * 0.84;
+      targetLampT = clamp((pt.x - minX) / (maxX - minX), 0.04, 0.96);
+      SoundEngine.playLampSlide(targetLampT);
+      if (lampChargeCooldown <= 0) {
+        const lp = getLampPos(targetLampT);
+        addPrismCharge(1, lp.x, lp.y);
+        lampChargeCooldown = 1.6;
       }
       return;
     }
@@ -801,17 +789,10 @@
       drags.delete(ev.pointerId);
       return;
     }
+    if (Math.hypot(pt.x - drag.startX, pt.y - drag.startY) > 10) drag.moved = true;
 
-    if (Math.hypot(pt.x - drag.startX, pt.y - drag.startY) > 10) {
-      drag.moved = true;
-    }
-
-    if (drag.kind === 'shadow') {
-      e.x = clamp(pt.x + drag.offsetX, 64, W - 64);
-      e.shadowY = clamp(pt.y + drag.offsetY, layout.shadowTop + 8, H - 30);
-    } else if (drag.kind === 'body') {
-      e.x = clamp(pt.x + drag.offsetX, 64, W - 64);
-    }
+    e.x = clamp(pt.x + drag.offsetX, 64, W - 64);
+    e.tableY = clamp(pt.y + drag.offsetY, layout.tableTop + 6, H - 24);
   }
 
   function onPointerUp(ev) {
@@ -820,44 +801,42 @@
     drags.delete(ev.pointerId);
 
     const layout = getLayout();
-
-    if (drag.kind === 'shadow' || drag.kind === 'body') {
+    if (drag.kind === 'object') {
       const e = drag.entity;
       if (!entities.includes(e)) {
         updateDockDimState();
         return;
       }
       e.grabbedBy = null;
-      e.dragMode = null;
 
-      if (drag.kind === 'shadow') {
-        // Check drop onto Split Bubble (for fused creatures)
-        if (e.isFused && Math.hypot(e.x - layout.splitZone.x, e.shadowY - layout.splitZone.y) < layout.splitZone.r + 28) {
-          splitEntity(e);
-          updateDockDimState();
-          return;
-        }
-        // Check drop onto Dismiss Cloud at very bottom
-        if (e.shadowY > H - dockReserve + 6 && Math.abs(e.x - layout.dismissZone.x) < 120) {
-          dismissEntity(e);
-          updateDockDimState();
-          return;
-        }
-        // Clamp neatly back into shadow floor
-        e.shadowY = clamp(e.shadowY, layout.shadowTop + 14, layout.shadowBottom);
+      // Split drop zone (for combined pairs)
+      if (e.isCombined && Math.hypot(e.x - layout.splitZone.x, e.tableY - layout.splitZone.y) < layout.splitZone.r + 28) {
+        splitObject(e);
+        updateDockDimState();
+        return;
+      }
 
-        // Quick tap on a shadow makes its creature sing!
-        if (!drag.moved) {
-          triggerCreatureSing(e, 0.9);
-        } else {
-          // Generous release-snap fusion check
-          if (!e.isFused) {
-            const partner = entities.find(
-              (other) => other !== e && !other.isFused && Math.hypot(other.x - e.x, other.shadowY - e.shadowY) < 108
-            );
-            if (partner) {
-              fuseEntities(e, partner);
-            }
+      // Put away into wooden tray at bottom center
+      if (e.tableY > H - dockReserve + 6 && Math.abs(e.x - layout.dismissZone.x) < 120) {
+        dismissObject(e);
+        updateDockDimState();
+        return;
+      }
+
+      e.tableY = clamp(e.tableY, layout.tableTop + 12, layout.tableBottom);
+
+      if (!drag.moved) {
+        rockObject(e);
+        addPrismCharge(1, e.x, e.tableY - 30);
+      } else {
+        // Set down Foley clink!
+        SoundEngine.playObjectFoley(e.id, { pitchScale: 0.96, station: e.station });
+        if (!e.isCombined) {
+          const partner = entities.find(
+            (other) => other !== e && !other.isCombined && Math.hypot(other.x - e.x, other.tableY - e.tableY) < 105
+          );
+          if (partner) {
+            combineObjects(e, partner);
           }
         }
       }
@@ -866,258 +845,198 @@
   }
 
   function updateDockDimState() {
-    let draggingShadow = false;
+    let draggingObj = false;
     for (const d of drags.values()) {
-      if (d.kind === 'shadow') draggingShadow = true;
+      if (d.kind === 'object') draggingObj = true;
     }
-    toyDock.classList.toggle('dimmed', draggingShadow);
+    toyDock.classList.toggle('dimmed', draggingObj);
   }
 
-  function toggleDayNight() {
-    isNight = !isNight;
-    btnDayNight.classList.toggle('is-night', isNight);
-    SoundEngine.playDayNight(isNight);
-    const sp = getSunPos(sunT);
-    spawnParticles(sp.x, sp.y, 'star', 14);
-    addWorldCharge(1, sp.x, sp.y);
+  function toggleRoomLight() {
+    roomDark = !roomDark;
+    btnRoomLight.classList.toggle('is-dark', roomDark);
+    SoundEngine.playLightSwitch(roomDark);
+    addPrismCharge(1, W * 0.14, H * 0.12);
   }
 
-  function toggleParade() {
+  function toggleRhythm() {
     SoundEngine.unlock();
-    paradeActive = !paradeActive;
-    paradeStep = 0;
-    paradeTimer = 0;
-    btnParade.classList.toggle('active', paradeActive);
-    if (paradeActive && entities.length === 0) {
-      createEntity('teapot', W * 0.35);
-      createEntity('boot', W * 0.65);
-    }
+    rhythmActive = !rhythmActive;
+    rhythmStep = 0;
+    rhythmTimer = 0;
+    btnParade.classList.toggle('active', rhythmActive);
   }
 
   // ---------- Simulation Update ----------
   function update(dt) {
     time += dt;
-    if (sunDragEdgeCooldown > 0) sunDragEdgeCooldown -= dt;
-    if (sunChargeCooldown > 0) sunChargeCooldown -= dt;
+    if (lampChargeCooldown > 0) lampChargeCooldown -= dt;
 
-    // Great World Henshin state machine (guaranteed <60s even with minimal taps!)
-    giantBounce = Math.max(0, giantBounce - dt * 2.2);
-    giantGiggle = Math.max(0, giantGiggle - dt * 1.15);
+    lampT = lerp(lampT, targetLampT, 1 - Math.exp(-10 * dt));
+
+    // Real room darkness: ONLY user switch OR Theme 0 (Giant Shadow Theater)!
+    const targetDark = (roomDark || (spectacleState === 'active' && spectacleTheme === 0)) ? 1 : 0;
+    darkBlend = lerp(darkBlend, targetDark, 1 - Math.exp(-5.5 * dt));
+
+    // <60s Spectacle state machine
     const bookOpen = !bookModal.classList.contains('hidden');
-
     if (started && !bookOpen) {
-      if (worldState === 'idle') {
-        worldChargeTimer += dt;
-        if (worldChargeTimer >= WORLD_AUTO_CHARGE_SEC) {
-          addWorldCharge(1, W * (0.2 + Math.random() * 0.6), H * 0.12, true);
+      if (spectacleState === 'idle') {
+        prismAutoTimer += dt;
+        if (prismAutoTimer >= PRISM_AUTO_CHARGE_SEC) {
+          const win = getLayout().windowRect;
+          addPrismCharge(1, win.x + win.w * 0.7, win.y + win.h * 0.4);
         }
-      } else if (worldState === 'ready') {
-        worldReadyTimer -= dt;
-        if (worldReadyTimer <= 0) {
-          awakenWorldHenshin();
-        }
-      } else if (worldState === 'active') {
-        worldActiveTimer -= dt;
-        // Ambient magical particles during World Henshin
-        if (Math.random() < dt * 4.5) {
-          const pk = worldTheme === 1 ? 'bubble' : worldTheme === 2 ? 'confetti' : 'star';
-          spawnParticles(W * (0.1 + Math.random() * 0.8), horizonY * (0.15 + Math.random() * 0.65), pk, 1);
-        }
-        if (worldActiveTimer <= 0) {
-          worldState = 'idle';
-          worldCharge = 0;
-          worldChargeTimer = 0;
-          SoundEngine.playWorldFinish();
-          spawnParticles(W * 0.5, horizonY - 40, 'star', 18);
+      } else if (spectacleState === 'ready') {
+        spectacleReadyTimer -= dt;
+        if (spectacleReadyTimer <= 0) triggerRealSpectacle();
+      } else if (spectacleState === 'active') {
+        spectacleTimer -= dt;
+        if (spectacleTheme === 2) windGust = Math.max(windGust, 0.85);
+
+        if (spectacleTimer <= 0) {
+          spectacleState = 'idle';
+          prismCharge = 0;
+          prismAutoTimer = 0;
+          SoundEngine.playSpectacleEnd();
         }
       }
     }
 
-    worldBlend = lerp(worldBlend, worldState === 'active' ? 1 : 0, 1 - Math.exp(-3.8 * dt));
-    if (worldState !== 'active' && worldBlend < 0.005) worldBlend = 0;
+    spectacleBlend = lerp(spectacleBlend, spectacleState === 'active' ? 1 : 0, 1 - Math.exp(-4.5 * dt));
+    if (spectacleState !== 'active' && spectacleBlend < 0.005) spectacleBlend = 0;
 
-    // Update flying rainbow charge orbs
-    for (let i = chargeOrbs.length - 1; i >= 0; i--) {
-      const o = chargeOrbs[i];
-      o.t += dt * 1.9;
-      if (o.t >= 1) {
-        spawnRing(o.tx, o.ty, o.color, 44);
-        chargeOrbs.splice(i, 1);
+    rainbowBeamAngle = lerp(rainbowBeamAngle, targetRainbowBeamAngle, 1 - Math.exp(-4.5 * dt));
+
+    // Hanging glass suncatcher gentle motion & wind/water damping
+    prismAngle += prismSpinVel * dt;
+    prismSpinVel *= Math.exp(-2.2 * dt);
+    windGust = Math.max(0, windGust - dt * 0.85);
+    waterSplash = Math.max(0, waterSplash - dt * 0.9);
+
+    // Xylophone Rhythm Mode
+    if (rhythmActive) {
+      rhythmTimer -= dt;
+      if (rhythmTimer <= 0) {
+        rhythmTimer = RHYTHM_BEAT_SEC;
+        SoundEngine.playXylophoneBeat(rhythmStep);
+        if (entities.length > 0) {
+          rockObject(entities[rhythmStep % entities.length]);
+        }
+        rhythmStep++;
+        if (rhythmStep >= RHYTHM_TOTAL_STEPS) {
+          rhythmActive = false;
+          btnParade.classList.remove('active');
+        }
       }
     }
-
-    // Update ambient world-henshin bubbles/planets
-    worldDecor.forEach((d) => {
-      d.y -= d.speed * dt;
-      if (d.y < -0.1) d.y = 1.1;
-    });
-
-    // Smooth sun & night blend
-    sunT = lerp(sunT, targetSunT, 1 - Math.exp(-10 * dt));
-    nightBlend = lerp(nightBlend, isNight ? 1 : 0, 1 - Math.exp(-4.5 * dt));
-
-    // Shadow-Controls-Reality morph math from Sun arc
-    const sunAlt = Math.sin(sunT * Math.PI); // 0 low .. 1 noon
-    const sunOff = (sunT - 0.5) * 2;         // -1 left .. +1 right
-    const targetStretchY = lerp(1.66, 0.62, Math.pow(sunAlt, 0.9));
-    const targetStretchX = lerp(0.74, 1.36, Math.pow(sunAlt, 0.9));
-    const targetSkew = -sunOff * (1 - sunAlt) * 0.28;
-
-    morphStretchX = lerp(morphStretchX, targetStretchX, 1 - Math.exp(-9 * dt));
-    morphStretchY = lerp(morphStretchY, targetStretchY, 1 - Math.exp(-9 * dt));
-    morphSkew = lerp(morphSkew, targetSkew, 1 - Math.exp(-9 * dt));
 
     const layout = getLayout();
 
-    // Update clouds
-    bgClouds.forEach((c) => {
-      c.x += c.speed * dt;
-      if (c.x > 1.18) c.x = -0.18;
-    });
-
-    // Parade beat scheduler
-    if (paradeActive) {
-      paradeTimer -= dt;
-      if (paradeTimer <= 0) {
-        paradeTimer = PARADE_BEAT_SEC;
-        SoundEngine.playParadeBeat(paradeStep);
-        if (entities.length > 0) {
-          const performer = entities[paradeStep % entities.length];
-          triggerCreatureSing(performer, 1.12);
-          spawnParticles(W * (0.15 + Math.random() * 0.7), H * 0.14, 'confetti', 4);
-        }
-        paradeStep++;
-        if (paradeStep >= PARADE_TOTAL_STEPS) {
-          paradeActive = false;
-          btnParade.classList.remove('active');
-          spawnParticles(W * 0.5, H * 0.25, 'confetti', 22);
-        }
-      }
-    }
-
-    // Update entities
+    // Update real objects physics on oak table
     for (const e of entities) {
-      // Springy squash/stretch return to 1
-      e.squashX = lerp(e.squashX, 1, 1 - Math.exp(-11 * dt));
-      e.squashY = lerp(e.squashY, 1, 1 - Math.exp(-11 * dt));
-      e.singing = Math.max(0, e.singing - dt * 1.4);
-      e.excited = Math.max(0, e.excited - dt * 1.1);
-      if (e.highFiveCooldown > 0) e.highFiveCooldown -= dt;
-
-      // Jump gravity
-      if (e.jumpY > 0 || e.jumpVy !== 0) {
-        e.jumpY += e.jumpVy * dt;
-        e.jumpVy -= 880 * dt;
-        if (e.jumpY <= 0) {
-          e.jumpY = 0;
-          if (Math.abs(e.jumpVy) > 90) {
-            e.squashX = 1.22;
-            e.squashY = 0.80;
+      // Natural physical drop gravity with realistic damped bounce
+      if (e.dropY > 0 || e.dropVy !== 0) {
+        e.dropY += e.dropVy * dt;
+        e.dropVy -= 1050 * dt;
+        if (e.dropY <= 0) {
+          e.dropY = 0;
+          if (Math.abs(e.dropVy) > 140) {
+            e.dropVy = -e.dropVy * 0.24; // Heavy grounded bounce, not cartoon rubber!
+          } else {
+            e.dropVy = 0;
           }
-          e.jumpVy = 0;
         }
       }
 
-      // Check Shadow Puddles!
-      let activePuddle = null;
-      for (const pud of layout.puddles) {
-        const d = Math.hypot(e.x - pud.x, e.shadowY - pud.y);
-        if (d < pud.r + 16) {
-          activePuddle = pud.type;
+      // Natural damped rocking pendulum on the wooden table
+      e.rock += e.rockVel * dt;
+      e.rockVel += (-42 * e.rock - 5.5 * e.rockVel) * dt;
+      if (Math.abs(e.rock) < 0.002 && Math.abs(e.rockVel) < 0.01) {
+        e.rock = 0;
+        e.rockVel = 0;
+      }
+
+      // Check the 3 Real Table Stations (Fan / Magnifying Lens / Glass Water Bowl)
+      let activeStation = null;
+      for (const st of layout.stations) {
+        if (Math.hypot(e.x - st.x, e.tableY - st.y) < st.r + 18) {
+          activeStation = st.type;
           break;
         }
       }
-      if (activePuddle !== e.puddle) {
-        e.puddle = activePuddle;
-        if (activePuddle) {
-          SoundEngine.playPuddleEnter(activePuddle);
-          e.squashX = 1.26;
-          e.squashY = 0.78;
-          e.excited = 1;
-          spawnRing(e.x, e.shadowY, activePuddle === 'wings' ? '#6AD7FF' : activePuddle === 'giant' ? '#FFD25A' : '#FF82C4', 95);
-          spawnParticles(e.x, getEntityBodyY(e) - 45, activePuddle === 'wings' ? 'star' : activePuddle === 'jelly' ? 'bubble' : 'sparkle', 10);
-          addWorldCharge(1, e.x, e.shadowY);
+      if (activeStation !== e.station) {
+        e.station = activeStation;
+        if (activeStation) {
+          SoundEngine.playStationEnter(activeStation);
+          e.rockVel = 4.2;
+          if (activeStation === 'water') waterSplash = 0.85;
+          if (activeStation === 'fan') windGust = Math.max(windGust, 0.5);
+          addPrismCharge(1, e.x, e.tableY - 20);
         }
       }
 
-      // Smooth giant scale & wing flight lift
-      const targetScale = e.puddle === 'giant' ? 1.54 : 1.0;
-      e.puddleScale = lerp(e.puddleScale, targetScale, 1 - Math.exp(-8 * dt));
-      const targetLift = e.puddle === 'wings' ? 66 + Math.sin(time * 3.8 + e.phase) * 14 : 0;
-      e.flightLift = lerp(e.flightLift, targetLift, 1 - Math.exp(-6 * dt));
+      const targetLens = e.station === 'lens' ? 1.62 : 1.0;
+      e.lensScale = lerp(e.lensScale, targetLens, 1 - Math.exp(-8 * dt));
+      const targetWind = (e.station === 'fan' ? 1.0 : 0) + windGust * 0.9;
+      e.windLevel = lerp(e.windLevel, targetWind, 1 - Math.exp(-7 * dt));
     }
 
-    // Check pairwise magnetic shadow fusion & high-five collisions
+    // Pairwise gentle magnetic nesting on oak table
     for (let i = 0; i < entities.length; i++) {
       for (let j = i + 1; j < entities.length; j++) {
         const a = entities[i];
         const b = entities[j];
-        if (!a || !b) continue;
+        if (!a || !b || a.isCombined || b.isCombined) continue;
         const dx = b.x - a.x;
-        const dy = b.shadowY - a.shadowY;
+        const dy = b.tableY - a.tableY;
         const dist = Math.hypot(dx, dy);
 
-        if (!a.isFused && !b.isFused) {
-          // Magnetic pull when close & at least one is being moved (or both free)
-          if (dist < 118 && dist > 54 && (a.grabbedBy !== null || b.grabbedBy !== null)) {
-            const pull = 120 * dt;
-            const nx = dx / (dist || 1);
-            const ny = dy / (dist || 1);
-            if (a.grabbedBy === null) {
-              a.x += nx * pull;
-              a.shadowY += ny * pull;
-            }
-            if (b.grabbedBy === null) {
-              b.x -= nx * pull;
-              b.shadowY -= ny * pull;
-            }
-          }
-          // Instant fusion when overlapping!
-          if (dist <= 58) {
-            fuseEntities(a, b);
-            return;
-          }
-        } else if (dist < 64 && a.highFiveCooldown <= 0 && b.highFiveCooldown <= 0 && (a.grabbedBy !== null || b.grabbedBy !== null)) {
-          // Fused creature + another entity -> Joyful High-Five Star Burst!
-          a.highFiveCooldown = 0.85;
-          b.highFiveCooldown = 0.85;
-          a.jumpVy = 220;
-          b.jumpVy = 220;
-          a.singing = 0.9;
-          b.singing = 0.9;
-          a.squashX = 1.25;
-          b.squashX = 1.25;
-          spawnParticles((a.x + b.x) / 2, horizonY - 58, 'star', 12);
-          SoundEngine.playHighFive();
+        if (dist < 112 && dist > 54 && (a.grabbedBy !== null || b.grabbedBy !== null)) {
+          const pull = 105 * dt;
+          const nx = dx / (dist || 1);
+          const ny = dy / (dist || 1);
+          if (a.grabbedBy === null) { a.x += nx * pull; a.tableY += ny * pull; }
+          if (b.grabbedBy === null) { b.x -= nx * pull; b.tableY -= ny * pull; }
+        }
+        if (dist <= 56) {
+          combineObjects(a, b);
+          return;
         }
       }
     }
 
-    // Update particles
+    // Update particles, ripples, sparks, stars
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i];
-      p.x += p.vx * dt;
+      p.x += (p.vx + windGust * 90) * dt;
       p.y += p.vy * dt;
-      if (p.kind === 'bubble' || p.kind === 'heart' || p.kind === 'note') {
-        p.vy -= 25 * dt; // gently float upward
-        p.vx *= 0.98;
+      if (p.kind === 'mote' || p.kind === 'prism') {
+        p.vy *= 0.96;
+        p.vx *= 0.97;
       } else {
-        p.vy += 320 * dt;
+        p.vy += 360 * dt;
       }
-      p.rot += p.vrot * dt;
       p.life -= p.decay * dt;
       if (p.life <= 0) particles.splice(i, 1);
     }
 
-    // Update rings
-    for (let i = rings.length - 1; i >= 0; i--) {
-      const r = rings[i];
-      r.r = lerp(r.r, r.maxR, 1 - Math.exp(-7 * dt));
-      r.life -= dt * 1.9;
-      if (r.life <= 0) rings.splice(i, 1);
+    for (let i = wallRipples.length - 1; i >= 0; i--) {
+      const r = wallRipples[i];
+      r.r = lerp(r.r, r.maxR, 1 - Math.exp(-6 * dt));
+      r.life -= dt * 1.45;
+      if (r.life <= 0) wallRipples.splice(i, 1);
     }
 
-    // Update flying discovery stars
+    for (let i = chargeSparks.length - 1; i >= 0; i--) {
+      const s = chargeSparks[i];
+      s.t += dt * 2.0;
+      if (s.t >= 1) {
+        spawnWallRipple(s.tx, s.ty, s.color, 36);
+        chargeSparks.splice(i, 1);
+      }
+    }
+
     for (let i = flyingStars.length - 1; i >= 0; i--) {
       const s = flyingStars[i];
       s.t += dt * 1.35;
@@ -1128,934 +1047,726 @@
         btnBook.classList.add('celebrate');
       }
     }
-
-    if (flashAlpha > 0) flashAlpha = Math.max(0, flashAlpha - dt * 1.6);
   }
 
-  // ---------- Rendering ----------
+  // ---------- Rendering the Grounded Real Living Room ----------
   function render() {
     ctx.save();
     ctx.scale(dpr, dpr);
 
     const layout = getLayout();
-    const sunAlt = Math.sin(sunT * Math.PI); // 0 sunset .. 1 noon
-    const sunsetBlend = 1 - Math.min(1, sunAlt * 1.35);
+    const lampPos = getLampPos(lampT);
+    const theaterBlend = spectacleTheme === 0 ? spectacleBlend : 0;
+    const prismBeamBlend = spectacleTheme === 1 ? spectacleBlend : 0;
+    const sunsetWindBlend = spectacleTheme === 2 ? spectacleBlend : 0;
 
-    // 1. Sky Gradient (Day Noon <-> Golden Sunset <-> Velvet Night <-> Great World Henshin!)
-    let skyTop = lerpColor('#FFF6DE', '#FFD0A6', sunsetBlend);
-    let skyBot = lerpColor('#FDE6B8', '#F9A28C', sunsetBlend);
-    skyTop = lerpColor(skyTop, '#171C42', nightBlend);
-    skyBot = lerpColor(skyBot, '#322F68', nightBlend);
+    // 1. Cream Plaster Living Room Wall (crisp contrast: bright daylight vs deep dark theater vs warm sunset)
+    let wallTop = lerpColor('#F5EFE4', '#1E1A24', darkBlend);
+    let wallBot = lerpColor('#EAE0CF', '#15121A', darkBlend);
+    if (sunsetWindBlend > 0.01) {
+      wallTop = lerpColor(wallTop, '#EDAC6E', sunsetWindBlend * 0.85);
+      wallBot = lerpColor(wallBot, '#D47B52', sunsetWindBlend * 0.85);
+    }
+    const wallGrad = ctx.createLinearGradient(0, 0, 0, layout.tableBackY);
+    wallGrad.addColorStop(0, wallTop);
+    wallGrad.addColorStop(1, wallBot);
+    ctx.fillStyle = wallGrad;
+    ctx.fillRect(0, 0, W, layout.tableBackY + 4);
 
-    if (worldBlend > 0.01) {
-      const wTops = ['#FF96C8', '#156A9E', '#3A1E62'];
-      const wBots = ['#9CEEFF', '#52DFD5', '#FF93C4'];
-      skyTop = lerpColor(skyTop, wTops[worldTheme], worldBlend);
-      skyBot = lerpColor(skyBot, wBots[worldTheme], worldBlend);
+    if (wallPattern) {
+      ctx.fillStyle = wallPattern;
+      ctx.fillRect(0, 0, W, layout.tableBackY);
     }
 
-    const skyGrad = ctx.createLinearGradient(0, 0, 0, layout.horizonY);
-    skyGrad.addColorStop(0, skyTop);
-    skyGrad.addColorStop(1, skyBot);
-    ctx.fillStyle = skyGrad;
-    ctx.fillRect(0, 0, W, layout.horizonY + 8);
+    // 2. Real Living Room Window with Outside Sky & Sheer Curtains (Left)
+    drawLivingRoomWindow(layout, sunsetWindBlend);
 
-    // Great World Henshin Sky Spectacle (Rainbow Arch / Underwater Light Rays & Bubbles / Candy Galaxy!)
-    if (worldBlend > 0.02) {
-      drawWorldSkySpectacle(layout);
+    // 3. Real Round Wooden Wall Clock (Right)
+    drawWallClock(layout);
+
+    // 4. Warm Spotlight Pool on the Living Room Wall (becomes ONE crisp bright stage spotlight in Theme 0!)
+    drawLampWallGlow(lampPos, layout, theaterBlend);
+
+    // 5. Real Wooden Baseboard / Wainscot Molding along tableBackY
+    const moldingCol = lerpColor('#C4A582', '#322820', darkBlend);
+    ctx.fillStyle = moldingCol;
+    ctx.fillRect(0, layout.tableBackY - 12, W, 14);
+    ctx.fillStyle = 'rgba(0,0,0,0.14)';
+    ctx.fillRect(0, layout.tableBackY - 13, W, 2);
+
+    // 6. Theme 1 ONLY: ONE Single Crisp Rainbow Prism Spectrum Band across the Quiet Wall (behind shadows!)
+    if (prismBeamBlend > 0.02) {
+      drawSinglePrismRainbowBand(layout, prismBeamBlend);
     }
 
-    // Twinkling stars in Night mode
-    if (nightBlend > 0.05) {
+    // 7. REAL PROJECTED OPTICAL SHADOWS ON THE LIVING ROOM WALL!
+    const sortedByTableY = [...entities].sort((a, b) => a.tableY - b.tableY);
+    sortedByTableY.forEach((e) => drawWallShadow(e, lampPos, layout, theaterBlend));
+
+    // 8. Subtle real water ripple caustics ONLY when an object is right in the Water Bowl station
+    if (waterSplash > 0.05 || entities.some((e) => e.station === 'water')) {
+      drawWaterBowlWallShimmer(layout);
+    }
+
+    // 8. Hanging 5-Facet Real Glass Suncatcher Mobile (Top Center — the 5-step buildup!)
+    drawGlassSuncatcher(layout);
+
+    // 9. Movable Brass Swing-Arm Desk Lamp + Rail
+    drawDeskLamp(lampPos, layout);
+
+    // 10. Real Warm Oak Wooden Living Room Table (Foreground!)
+    drawOakTable(layout, lampPos);
+
+    // 11. The 3 Real Everyday Optical Stations on the Oak Table (Fan / Magnifying Lens / Water Bowl)
+    drawTableStations(layout);
+
+    // 12. Split / Put-Away zones while dragging an object
+    drawDragZones(layout);
+
+    // 13. Gentle magnetic alignment ring when two objects are brought close on the table
+    drawCombineHints();
+
+    // 14. REAL PHYSICAL HOUSEHOLD OBJECTS ON THE OAK TABLE!
+    sortedByTableY.forEach((e) => drawTableObject(e, lampPos, layout));
+
+    // 15. Gentle wordless onboarding hand (before first combination)
+    drawOnboardingHint();
+
+    // 16. Dust motes, wall ripples, charge sparks, flying sketchbook stars
+    drawWallRipples();
+    drawParticles();
+    drawChargeSparks();
+    drawFlyingStars();
+
+    ctx.restore();
+  }
+
+  function drawLivingRoomWindow(layout, sunsetBlend) {
+    const win = layout.windowRect;
+    ctx.save();
+
+    // Outside real sky through the window panes
+    let outTop = lerpColor('#9ED4F2', '#1C2645', darkBlend);
+    let outBot = lerpColor('#E4F3FA', '#353F64', darkBlend);
+    if (sunsetBlend > 0.01) {
+      outTop = lerpColor(outTop, '#D95D4E', sunsetBlend);
+      outBot = lerpColor(outBot, '#FFCF70', sunsetBlend);
+    }
+    const outG = ctx.createLinearGradient(win.x, win.y, win.x, win.y + win.h);
+    outG.addColorStop(0, outTop);
+    outG.addColorStop(1, outBot);
+    ctx.fillStyle = outG;
+    ctx.fillRect(win.x, win.y, win.w, win.h);
+
+    // Distant neighborhood roofline / green tree silhouette outside the window
+    ctx.fillStyle = lerpColor(lerpColor('#7FA878', '#202B2B', darkBlend), '#6E3E3B', sunsetBlend);
+    ctx.beginPath();
+    ctx.arc(win.x + win.w * 0.28, win.y + win.h - 10, 34, Math.PI, 0);
+    ctx.arc(win.x + win.w * 0.65, win.y + win.h - 4, 42, Math.PI, 0);
+    ctx.lineTo(win.x + win.w, win.y + win.h);
+    ctx.lineTo(win.x, win.y + win.h);
+    ctx.closePath();
+    ctx.fill();
+
+    // Crisp 4-pane Golden Sunset Window Light Projection on the wall during Theme 2 (Golden Sunset Wind)!
+    if (sunsetBlend > 0.04) {
       ctx.save();
-      bgStars.forEach((st) => {
-        const tw = 0.45 + 0.55 * Math.sin(time * 3 + st.phase);
-        ctx.fillStyle = `rgba(255, 242, 184, ${(nightBlend * tw).toFixed(2)})`;
-        ctx.beginPath();
-        ctx.arc(st.x * W, st.y * H, st.r, 0, Math.PI * 2);
-        ctx.fill();
-      });
-      ctx.restore();
-    }
-
-    // Soft drifting storybook clouds in Day
-    if (nightBlend < 0.95) {
-      ctx.save();
-      ctx.globalAlpha = (1 - nightBlend) * 0.65;
-      ctx.fillStyle = '#FFFDF6';
-      bgClouds.forEach((c) => {
-        const cx = c.x * W;
-        const cy = c.y * H;
-        const s = 34 * c.scale;
-        ctx.beginPath();
-        ctx.arc(cx - s * 0.7, cy, s * 0.55, 0, Math.PI * 2);
-        ctx.arc(cx, cy - s * 0.25, s * 0.72, 0, Math.PI * 2);
-        ctx.arc(cx + s * 0.75, cy, s * 0.52, 0, Math.PI * 2);
-        ctx.fill();
-      });
-      ctx.restore();
-    }
-
-    // Parade spotlights
-    if (paradeActive) {
-      ctx.save();
-      const beamColors = ['rgba(255, 132, 178, 0.22)', 'rgba(255, 224, 102, 0.22)', 'rgba(116, 232, 212, 0.22)'];
-      for (let i = 0; i < 3; i++) {
-        const bx = W * (0.22 + i * 0.28);
-        const sway = Math.sin(time * 3.4 + i * 2) * 120;
-        ctx.fillStyle = beamColors[i];
-        ctx.beginPath();
-        ctx.moveTo(bx, 0);
-        ctx.lineTo(bx + sway - 90, layout.horizonY);
-        ctx.lineTo(bx + sway + 90, layout.horizonY);
-        ctx.closePath();
-        ctx.fill();
+      ctx.globalAlpha = sunsetBlend * 0.42;
+      const px = win.x + win.w + 36;
+      const py = win.y + 42;
+      const pw = Math.min(W * 0.42, 460);
+      const ph = layout.tableBackY - py - 24;
+      ctx.fillStyle = '#FFE29E';
+      const gap = 14;
+      const cw = (pw - gap) / 2;
+      const ch = (ph - gap) / 2;
+      // Skewed 4 sunlit window-pane parallelograms projected cleanly on the wall!
+      for (let r = 0; r < 2; r++) {
+        for (let c = 0; c < 2; c++) {
+          const rx = px + c * (cw + gap) + r * 28;
+          const ry = py + r * (ch + gap);
+          ctx.beginPath();
+          ctx.moveTo(rx, ry);
+          ctx.lineTo(rx + cw, ry);
+          ctx.lineTo(rx + cw + 24, ry + ch);
+          ctx.lineTo(rx + 24, ry + ch);
+          ctx.closePath();
+          ctx.fill();
+        }
       }
       ctx.restore();
     }
 
-    // 2. Dotted Sun/Moon Sky Arc
-    ctx.save();
-    ctx.strokeStyle = isNight ? 'rgba(255, 234, 152, 0.24)' : 'rgba(222, 146, 56, 0.26)';
-    ctx.lineWidth = 3.5;
-    ctx.setLineDash([8, 12]);
+    // Wooden window frame & mullions
+    ctx.strokeStyle = lerpColor('#B89672', '#473B32', darkBlend);
+    ctx.lineWidth = 7;
+    ctx.strokeRect(win.x, win.y, win.w, win.h);
+    ctx.lineWidth = 4;
     ctx.beginPath();
-    for (let i = 0; i <= 36; i++) {
-      const p = getSunPos(i / 36);
+    ctx.moveTo(win.x + win.w / 2, win.y); ctx.lineTo(win.x + win.w / 2, win.y + win.h);
+    ctx.moveTo(win.x, win.y + win.h * 0.52); ctx.lineTo(win.x + win.w, win.y + win.h * 0.52);
+    ctx.stroke();
+
+    // Sheer White Lace Curtains: calm in normal mode, BOLD unmistakable rightward billow in Theme 2 (Sunset Wind)!
+    const windPush = (windGust * 0.7 + sunsetBlend * 1.15);
+    const pushRight = windPush * 115 + Math.sin(time * (1.8 + windPush * 4.5)) * (4 + windPush * 24);
+    ctx.fillStyle = darkBlend > 0.5 ? 'rgba(220, 215, 232, 0.28)' : 'rgba(255, 253, 248, 0.80)';
+    ctx.strokeStyle = darkBlend > 0.5 ? 'rgba(255, 255, 255, 0.12)' : 'rgba(220, 208, 190, 0.55)';
+    ctx.lineWidth = 1.8;
+    // Left curtain panel
+    ctx.beginPath();
+    ctx.moveTo(win.x - 10, win.y - 8);
+    ctx.lineTo(win.x + win.w * 0.36, win.y - 8);
+    ctx.quadraticCurveTo(win.x + win.w * 0.36 + pushRight * 0.85, win.y + win.h * 0.45, win.x + win.w * 0.28 + pushRight * 1.1, win.y + win.h + 16);
+    ctx.lineTo(win.x - 10 + pushRight * 0.55, win.y + win.h + 16);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Right curtain panel
+    ctx.beginPath();
+    ctx.moveTo(win.x + win.w + 10, win.y - 8);
+    ctx.lineTo(win.x + win.w * 0.68, win.y - 8);
+    ctx.quadraticCurveTo(win.x + win.w * 0.68 + pushRight * 0.9, win.y + win.h * 0.45, win.x + win.w * 0.76 + pushRight * 1.25, win.y + win.h + 16);
+    ctx.lineTo(win.x + win.w + 14 + pushRight * 0.8, win.y + win.h + 16);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Curtain rod
+    ctx.strokeStyle = lerpColor('#8D6C4A', '#3B2F26', darkBlend);
+    ctx.lineWidth = 4.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(win.x - 18, win.y - 10);
+    ctx.lineTo(win.x + win.w + 18, win.y - 10);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  function drawWallClock(layout) {
+    const cx = W * 0.89;
+    const cy = H * 0.20;
+    const r = Math.min(34, W * 0.03);
+    ctx.save();
+    ctx.translate(cx, cy);
+    // Soft wall shadow behind clock
+    ctx.fillStyle = 'rgba(30, 22, 16, 0.14)';
+    ctx.beginPath(); ctx.arc(4, 5, r + 2, 0, Math.PI * 2); ctx.fill();
+
+    ctx.fillStyle = lerpColor('#FCF9F2', '#4D4754', darkBlend);
+    ctx.strokeStyle = lerpColor('#A98258', '#4A3C31', darkBlend);
+    ctx.lineWidth = 4.5;
+    ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+    // Hour markers
+    ctx.strokeStyle = lerpColor('#6E5C4D', '#B2A8B8', darkBlend);
+    ctx.lineWidth = 2;
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * (r - 7), Math.sin(a) * (r - 7));
+      ctx.lineTo(Math.cos(a) * (r - 3), Math.sin(a) * (r - 3));
+      ctx.stroke();
+    }
+    // Live hands (late afternoon 4:15 + gentle ticking second hand!)
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 2.8;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(r * 0.42, r * 0.25); ctx.stroke();
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(r * 0.62, -r * 0.1); ctx.stroke();
+    const secA = -Math.PI / 2 + (time * 0.4) % (Math.PI * 2);
+    ctx.strokeStyle = '#C96852';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(secA) * (r - 8), Math.sin(secA) * (r - 8)); ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawLampWallGlow(lampPos, layout, theaterBlend) {
+    // Normal mode: soft warm tungsten wall wash.
+    // Theme 0 (Giant Shadow Theater): ONE crisp, bright, high-contrast golden spotlight circle so giant shadows pop razor-sharp!
+    const targetX = W * 0.5 + (W * 0.5 - lampPos.x) * (0.30 * (1 - theaterBlend * 0.45));
+    const targetY = layout.tableBackY * (0.58 - theaterBlend * 0.08);
+    const rad = Math.max(W * 0.35, 360) * (1 + theaterBlend * 0.28);
+
+    const glow = ctx.createRadialGradient(targetX, targetY, 20, targetX, targetY, rad);
+    if (theaterBlend > 0.05) {
+      const innerA = 0.28 + darkBlend * 0.35 + theaterBlend * 0.35;
+      glow.addColorStop(0, `rgba(255, 244, 204, ${Math.min(0.95, innerA).toFixed(2)})`);
+      glow.addColorStop(0.68, `rgba(255, 224, 152, ${(innerA * 0.65).toFixed(2)})`);
+      glow.addColorStop(0.86, `rgba(255, 206, 120, ${(innerA * 0.16).toFixed(2)})`);
+      glow.addColorStop(1, 'rgba(255, 200, 110, 0)');
+    } else {
+      const intensity = 0.22 + darkBlend * 0.42;
+      glow.addColorStop(0, `rgba(255, 232, 168, ${intensity.toFixed(2)})`);
+      glow.addColorStop(0.55, `rgba(255, 214, 134, ${(intensity * 0.42).toFixed(2)})`);
+      glow.addColorStop(1, 'rgba(255, 200, 110, 0)');
+    }
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, W, layout.tableBackY);
+  }
+
+  function drawWallShadow(e, lampPos, layout, theaterBlend) {
+    const proj = getOpticalProjection(e, lampPos, layout);
+    const waterWobble = e.station === 'water' ? Math.sin(time * 7 + e.phase) * 0.05 : 0;
+
+    // Razor-sharp contrast during Theme 0 Giant Shadow Theater (0.94 deep crisp umbra!)
+    const shadowAlpha = clamp(0.38 + darkBlend * 0.44 + theaterBlend * 0.14, 0.32, 0.94);
+
+    // Render solid opaque silhouette onto offscreen shadowBuf so overlapping limbs/handles NEVER double-darken!
+    shadowCtx.clearRect(0, 0, 280, 280);
+    shadowCtx.save();
+    shadowCtx.translate(140, 255);
+    Creatures.drawCreature(shadowCtx, e.id, {
+      time,
+      phase: e.phase,
+      isShadow: true,
+      shadowColor: '#161114',
+      wallTint: '#000000',
+      wind: e.windLevel,
+      rock: e.rock,
+    });
+    shadowCtx.restore();
+
+    ctx.save();
+    ctx.translate(proj.wallX, proj.wallY);
+    ctx.transform(proj.scaleX, 0, proj.skew + waterWobble, proj.scaleY, 0, 0);
+
+    // Rocking & hopping physically transfers to the wall shadow!
+    if (e.dropY > 0) ctx.translate(0, -e.dropY * 0.8);
+    ctx.rotate(e.rock * 0.24);
+
+    // Subtle penumbra (tighter & crisper in Theater mode for razor-sharp contour!)
+    const penumbraAlpha = shadowAlpha * (0.24 - theaterBlend * 0.12);
+    if (penumbraAlpha > 0.02) {
+      ctx.globalAlpha = penumbraAlpha;
+      ctx.drawImage(shadowBuf, -143, -258, 286, 284);
+    }
+
+    // Crisp uniform umbra pass
+    ctx.globalAlpha = shadowAlpha;
+    ctx.drawImage(shadowBuf, -140, -255, 280, 280);
+
+    // Punch clean bright eye pinholes for animal shadow-puppets on top
+    if (e.id.includes('+')) {
+      ctx.globalAlpha = 1;
+      const wallTint = theaterBlend > 0.3 ? '#FFF0C2' : lerpColor('#F2E6D2', '#4F4658', darkBlend);
+      Creatures.drawCreature(ctx, e.id, {
+        time,
+        phase: e.phase,
+        isShadow: true,
+        shadowColor: 'rgba(0,0,0,0)',
+        wallTint,
+        wind: e.windLevel,
+        rock: e.rock,
+      });
+    }
+
+    // If object is behind the Magnifying Lens station, clean bright glass caustic rim halo on wall
+    if (e.station === 'lens') {
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = `rgba(255, 246, 208, ${(0.42 + darkBlend * 0.35).toFixed(2)})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, -48, 56, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  // Theme 1 ONLY: ONE SINGLE WIDE, RAZOR-SHARP 5-BAND PRISM RAINBOW SPECTRUM BEAM!
+  function drawSinglePrismRainbowBand(layout, blend) {
+    const sc = layout.suncatcher;
+    const ox = sc.x;
+    const oy = sc.y + 34;
+    const len = Math.max(W, layout.tableBackY) * 1.15;
+    const dirAng = Math.PI / 2 + rainbowBeamAngle;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, W, layout.tableBackY);
+    ctx.clip();
+
+    ctx.translate(ox, oy);
+    ctx.rotate(dirAng - Math.PI / 2);
+
+    // 5 clean, distinct, crisp prism bands fanning straight out of the hanging crystal!
+    const bands = ['#FF5964', '#FF9F43', '#FFE047', '#4CD995', '#48B5FF'];
+    const totalTopW = 28;
+    const totalBotW = Math.min(W * 0.38, 380);
+    const bandTop = totalTopW / bands.length;
+    const bandBot = totalBotW / bands.length;
+
+    bands.forEach((col, i) => {
+      const tx0 = -totalTopW / 2 + i * bandTop;
+      const tx1 = tx0 + bandTop;
+      const bx0 = -totalBotW / 2 + i * bandBot;
+      const bx1 = bx0 + bandBot;
+
+      const grad = ctx.createLinearGradient(0, 0, 0, len);
+      grad.addColorStop(0, `${col}00`);
+      grad.addColorStop(0.08, `${col}${Math.round(blend * 165).toString(16).padStart(2, '0')}`);
+      grad.addColorStop(0.85, `${col}${Math.round(blend * 135).toString(16).padStart(2, '0')}`);
+      grad.addColorStop(1, `${col}00`);
+
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(tx0, 0);
+      ctx.lineTo(tx1, 0);
+      ctx.lineTo(bx1, len);
+      ctx.lineTo(bx0, len);
+      ctx.closePath();
+      ctx.fill();
+    });
+
+    ctx.restore();
+  }
+
+  // Subtle localized water shimmer on wall ONLY right above the Water Bowl station when active
+  function drawWaterBowlWallShimmer(layout) {
+    const waterSt = layout.stations[2];
+    const alpha = Math.min(0.45, (waterSplash * 0.45) + (entities.some((e) => e.station === 'water') ? 0.25 : 0));
+    if (alpha <= 0.02) return;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(waterSt.x - 140, layout.tableBackY - 190, 280, 190);
+    ctx.clip();
+    for (let r = 0; r < 3; r++) {
+      const yBase = layout.tableBackY - 36 - r * 44;
+      ctx.strokeStyle = `rgba(170, 238, 255, ${(alpha * 0.65).toFixed(2)})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      for (let x = waterSt.x - 130; x <= waterSt.x + 130; x += 20) {
+        const wy = yBase + Math.sin(x * 0.04 + time * 5 + r * 1.8) * 7;
+        if (x === waterSt.x - 130) ctx.moveTo(x, wy);
+        else ctx.lineTo(x, wy);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawGlassSuncatcher(layout) {
+    // Real hanging 5-facet glass suncatcher suspended from the ceiling/beam (top center!)
+    const sc = layout.suncatcher;
+    const isReady = spectacleState === 'ready';
+    const isActive = spectacleState === 'active';
+    const sway = Math.sin(time * (2.2 + windGust * 5)) * (3 + windGust * 10);
+
+    ctx.save();
+    ctx.translate(sc.x + sway, sc.y);
+
+    // Fine brass hanging wire from top ceiling
+    ctx.strokeStyle = 'rgba(176, 146, 102, 0.75)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, -sc.y - 10);
+    ctx.lineTo(0, 0);
+    ctx.stroke();
+
+    // Brass crossbar holding 5 faceted crystal droplets
+    ctx.strokeStyle = '#C99E52';
+    ctx.lineWidth = 3.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-64, 0);
+    ctx.lineTo(64, 0);
+    ctx.stroke();
+
+    if (isActive) {
+      // Spinning central crystal pendant + subtle clean circular timer glow
+      const frac = Math.max(0, spectacleTimer / SPECTACLE_DURATION_SEC);
+      ctx.strokeStyle = 'rgba(255, 232, 148, 0.85)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.arc(0, 26, 24, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2);
+      ctx.stroke();
+    }
+
+    const filled = Math.floor(prismCharge);
+    for (let i = 0; i < PRISM_CHARGE_MAX; i++) {
+      const px = (i - 2) * 26;
+      const dropLen = 22 + (2 - Math.abs(i - 2)) * 7;
+      const lit = i < filled || isReady || isActive;
+      const spinX = Math.cos(prismAngle * (1 + i * 0.15) + i) * (isActive || isReady ? 1 : 0.2);
+
+      // Fine string
+      ctx.strokeStyle = 'rgba(190, 165, 125, 0.65)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(px, 0);
+      ctx.lineTo(px, dropLen);
+      ctx.stroke();
+
+      // Faceted glass diamond prism droplet
+      ctx.save();
+      ctx.translate(px, dropLen + 8);
+      ctx.scale(0.65 + 0.35 * Math.abs(spinX), 1);
+
+      if (lit) {
+        const g = ctx.createRadialGradient(0, 0, 2, 0, 0, 22);
+        g.addColorStop(0, `${PRISM_COLORS[i]}BB`);
+        g.addColorStop(1, `${PRISM_COLORS[i]}00`);
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(0, 0, 22, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.fillStyle = lit ? PRISM_COLORS[i] : 'rgba(235, 240, 246, 0.45)';
+      ctx.strokeStyle = lit ? '#FFFFFF' : 'rgba(170, 162, 152, 0.72)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, -11);
+      ctx.lineTo(8, 0);
+      ctx.lineTo(0, 12);
+      ctx.lineTo(-8, 0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  function drawDeskLamp(lampPos, layout) {
+    // Subtle brass guide rail showing where the lamp can slide
+    ctx.save();
+    ctx.strokeStyle = darkBlend > 0.5 ? 'rgba(218, 186, 128, 0.25)' : 'rgba(146, 118, 86, 0.24)';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([6, 10]);
+    ctx.beginPath();
+    for (let i = 0; i <= 28; i++) {
+      const p = getLampPos(0.04 + (i / 28) * 0.92);
       if (i === 0) ctx.moveTo(p.x, p.y);
       else ctx.lineTo(p.x, p.y);
     }
     ctx.stroke();
-    ctx.restore();
+    ctx.setLineDash([]);
 
-    // 3. Draggable Smiling Sun / Moon
-    drawSunOrMoon();
+    // Aim lamp head naturally toward the center of the oak table!
+    const aimX = W * 0.5;
+    const aimY = layout.tableBackY + 40;
+    const angle = Math.atan2(aimY - lampPos.y, aimX - lampPos.x);
 
-    // 4. Rolling Storybook Hills -> Wake up into Giant Living Hill / Whale / Cake during World Henshin!
-    drawHillsOrGiantWorld(layout, sunsetBlend);
+    // Subtle invite wiggle after first combination if lamp hasn't been moved yet
+    const invite = hasCombinedOnce && !hasMovedLamp ? Math.sin(time * 4.5) * 4 : 0;
 
-    // 5. Deep Velvety Shadow World Floor
-    let floorTop = lerpColor(lerpColor('#3E356B', '#4B2E63', sunsetBlend), '#1B1842', nightBlend);
-    let floorBot = lerpColor(lerpColor('#251F46', '#2D1A42', sunsetBlend), '#0F0D2A', nightBlend);
-    if (worldBlend > 0.01) {
-      const fTops = ['#44277A', '#0E3F6B', '#4A1F66'];
-      const fBots = ['#21124A', '#082342', '#260E3D'];
-      floorTop = lerpColor(floorTop, fTops[worldTheme], worldBlend);
-      floorBot = lerpColor(floorBot, fBots[worldTheme], worldBlend);
-    }
-    const floorGrad = ctx.createLinearGradient(0, layout.horizonY, 0, H);
-    floorGrad.addColorStop(0, floorTop);
-    floorGrad.addColorStop(1, floorBot);
-    ctx.fillStyle = floorGrad;
-    ctx.fillRect(0, layout.horizonY, W, H - layout.horizonY);
+    ctx.translate(lampPos.x + invite, lampPos.y);
+    ctx.rotate(angle);
 
-    // Giant Glowing Shadow Reflection on the Shadow Floor during World Henshin!
-    if (worldBlend > 0.02) {
-      drawGiantWorldShadow(layout);
-    }
-
-    // Crisp warm storybook horizon divider line (glows rainbow-gold during World Henshin!)
-    ctx.strokeStyle = worldBlend > 0.2
-      ? `rgba(255, 236, 130, ${(0.75 + 0.25 * Math.sin(time * 6)).toFixed(2)})`
-      : isNight ? 'rgba(255, 232, 146, 0.42)' : 'rgba(255, 245, 214, 0.75)';
-    ctx.lineWidth = worldBlend > 0.2 ? 5.5 : 4;
+    // Soft visible volumetric cone of warm light beaming from the lamp shade!
+    const coneLen = 210 + darkBlend * 110;
+    const coneG = ctx.createLinearGradient(16, 0, coneLen, 0);
+    coneG.addColorStop(0, `rgba(255, 236, 174, ${(0.28 + darkBlend * 0.30).toFixed(2)})`);
+    coneG.addColorStop(1, 'rgba(255, 224, 140, 0)');
+    ctx.fillStyle = coneG;
     ctx.beginPath();
-    ctx.moveTo(0, layout.horizonY);
-    ctx.lineTo(W, layout.horizonY);
+    ctx.moveTo(14, -18);
+    ctx.lineTo(coneLen, -92);
+    ctx.lineTo(coneLen, 92);
+    ctx.lineTo(14, 18);
+    ctx.closePath();
+    ctx.fill();
+
+    // Glowing warm bulb peek inside shade
+    ctx.fillStyle = '#FFF5C4';
+    ctx.beginPath();
+    ctx.arc(16, 0, 12, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Real retro brass & warm-enamel lamp shade
+    const shadeG = ctx.createLinearGradient(-22, -24, 18, 24);
+    shadeG.addColorStop(0, '#E8C476');
+    shadeG.addColorStop(0.5, '#C49242');
+    shadeG.addColorStop(1, '#8C6224');
+    ctx.fillStyle = shadeG;
+    ctx.strokeStyle = '#5E4118';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(-22, -11);
+    ctx.quadraticCurveTo(-8, -14, 16, -24);
+    ctx.lineTo(16, 24);
+    ctx.quadraticCurveTo(-8, 14, -22, 11);
+    ctx.closePath();
+    ctx.fill();
     ctx.stroke();
 
-    // 5b. Wordless 5-Pearl Horizon Rainbow Crown Meter
-    if (started) {
-      drawHorizonCrown(layout);
-    }
-
-    // 6. The 3 Magic Shadow Puddles on the Shadow Floor
-    drawShadowPuddles(layout);
-
-    // 7. Split Bubble & Dismiss Cloud (appear cleanly only while dragging a shadow)
-    drawDragZones(layout);
-
-    // 8. Magnetic Fusion Energy Bridges between nearby base shadows
-    drawFusionBridges();
-
-    // 9. Shadow-to-Reality Glowing Tethers + Shadows
-    const sortedByShadowY = [...entities].sort((a, b) => a.shadowY - b.shadowY);
-    sortedByShadowY.forEach((e) => drawEntityShadow(e));
-
-    // 10. Real Living Objects & Henshin Creatures on the Sunlit Stage
-    sortedByShadowY.forEach((e) => drawEntityReal(e));
-
-    // 11. Wordless Gentle Onboarding Hand Hint (only before first fusion)
-    drawOnboardingHint();
-
-    // 12. Effects: Expanding Rings, Particles, Flying Discovery Stars, Rainbow Charge Orbs
-    drawRings();
-    drawParticles();
-    drawFlyingStars();
-    drawChargeOrbs();
-
-    // 13. Subtle paper grain & Henshin Flash
-    if (paperPattern) {
-      ctx.fillStyle = paperPattern;
-      ctx.fillRect(0, 0, W, H);
-    }
-    if (flashAlpha > 0) {
-      ctx.fillStyle = `rgba(255, 250, 224, ${flashAlpha.toFixed(3)})`;
-      ctx.fillRect(0, 0, W, H);
-    }
+    // Brass back knob / handle
+    ctx.fillStyle = '#5E4118';
+    ctx.beginPath();
+    ctx.arc(-24, 0, 7, 0, Math.PI * 2);
+    ctx.fill();
 
     ctx.restore();
   }
 
-  // ---------- Great World Henshin Renderers ----------
-  function drawWorldSkySpectacle(layout) {
+  function drawOakTable(layout, lampPos) {
+    // Rich warm oak wooden tabletop in subtle perspective
     ctx.save();
-    ctx.globalAlpha = worldBlend;
+    ctx.fillStyle = woodPattern || '#C99E6E';
+    ctx.fillRect(0, layout.tableBackY, W, H - layout.tableBackY);
 
-    if (worldTheme === 0) {
-      // Theme 0: Huge glowing 5-band Rainbow Arch + sparkling stars!
-      const cx = W * 0.5;
-      const cy = layout.horizonY + 20;
-      const baseR = Math.min(W * 0.48, layout.horizonY * 1.05);
-      const bands = ['#FF7BA9', '#FFB454', '#FFE55C', '#6AE8B4', '#72D1FF'];
-      bands.forEach((col, i) => {
-        ctx.strokeStyle = col;
-        ctx.globalAlpha = worldBlend * 0.45;
-        ctx.lineWidth = 22;
-        ctx.beginPath();
-        ctx.arc(cx, cy, baseR - i * 21, Math.PI, 0);
-        ctx.stroke();
-      });
-      ctx.globalAlpha = worldBlend;
-      bgStars.forEach((st, i) => {
-        if (i % 2 !== 0) return;
-        const tw = 0.4 + 0.6 * Math.sin(time * 4.2 + st.phase);
-        ctx.fillStyle = `rgba(255, 252, 210, ${(tw * 0.9).toFixed(2)})`;
-        ctx.beginPath();
-        ctx.arc(st.x * W, st.y * H * 0.9, st.r * 1.35, 0, Math.PI * 2);
-        ctx.fill();
-      });
-    } else if (worldTheme === 1) {
-      // Theme 1: Underwater sunbeams + giant rising iridescent bubbles!
+    // Depth lighting gradient across tabletop (warmer near lamp, darker in evening)
+    const tableShade = ctx.createLinearGradient(0, layout.tableBackY, 0, H);
+    tableShade.addColorStop(0, darkBlend > 0.5 ? 'rgba(28, 20, 26, 0.56)' : 'rgba(92, 60, 32, 0.16)');
+    tableShade.addColorStop(0.5, darkBlend > 0.5 ? 'rgba(24, 18, 24, 0.42)' : 'rgba(255, 244, 224, 0.06)');
+    tableShade.addColorStop(1, darkBlend > 0.5 ? 'rgba(18, 14, 20, 0.68)' : 'rgba(72, 46, 22, 0.24)');
+    ctx.fillStyle = tableShade;
+    ctx.fillRect(0, layout.tableBackY, W, H - layout.tableBackY);
+
+    // Warm lamp specular pool on polished oak table
+    const poolG = ctx.createRadialGradient(lampPos.x, layout.tableBackY + 75, 16, lampPos.x, layout.tableBackY + 95, 260);
+    poolG.addColorStop(0, `rgba(255, 236, 178, ${(0.22 + darkBlend * 0.22).toFixed(2)})`);
+    poolG.addColorStop(1, 'rgba(255, 236, 178, 0)');
+    ctx.fillStyle = poolG;
+    ctx.fillRect(0, layout.tableBackY, W, H - layout.tableBackY);
+
+    // Crisp rear bevel edge of the wooden table
+    ctx.strokeStyle = 'rgba(255, 242, 218, 0.42)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(0, layout.tableBackY + 1);
+    ctx.lineTo(W, layout.tableBackY + 1);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawTableStations(layout) {
+    layout.stations.forEach((st) => {
+      const occupied = entities.some((e) => e.station === st.type);
+
       ctx.save();
-      for (let i = 0; i < 5; i++) {
-        const bx = W * (0.12 + i * 0.19);
-        const sway = Math.sin(time * 1.4 + i) * 32;
-        ctx.fillStyle = 'rgba(182, 252, 255, 0.12)';
-        ctx.beginPath();
-        ctx.moveTo(bx, 0);
-        ctx.lineTo(bx + sway - 55, layout.horizonY);
-        ctx.lineTo(bx + sway + 65, layout.horizonY);
-        ctx.closePath();
-        ctx.fill();
-      }
-      ctx.restore();
+      ctx.translate(st.x, st.y);
 
-      worldDecor.forEach((d) => {
-        const bx = d.x * W + Math.sin(time * 2 + d.phase) * 18;
-        const by = d.y * layout.horizonY;
-        ctx.strokeStyle = 'rgba(230, 254, 255, 0.72)';
-        ctx.fillStyle = 'rgba(190, 250, 255, 0.18)';
+      // Subtle coaster/placement outline on the wooden table
+      ctx.fillStyle = occupied ? 'rgba(255, 246, 218, 0.24)' : 'rgba(56, 36, 18, 0.12)';
+      ctx.strokeStyle = occupied ? 'rgba(255, 238, 186, 0.72)' : 'rgba(255, 244, 224, 0.26)';
+      ctx.lineWidth = occupied ? 3 : 2;
+      ctx.beginPath();
+      ctx.ellipse(0, 4, st.r, st.r * 0.44, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      if (st.type === 'fan') {
+        // 1. REAL RETRO TABLETOP FAN sitting just left of the breeze zone!
+        const fx = -st.r * 0.78;
+        const fy = -8;
+        const spinSpd = 6 + (occupied ? 12 : 0) + windGust * 16;
+
+        // Fan base & neck
+        ctx.fillStyle = '#5F7F7A';
+        ctx.beginPath(); ctx.ellipse(fx, fy + 22, 16, 7, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillRect(fx - 4, fy + 4, 8, 18);
+
+        // Spinning metal blades inside protective wire cage
+        ctx.save();
+        ctx.translate(fx, fy - 12);
+        ctx.fillStyle = 'rgba(235, 244, 242, 0.35)';
+        ctx.beginPath(); ctx.arc(0, 0, 22, 0, Math.PI * 2); ctx.fill();
+        ctx.save();
+        ctx.rotate(time * spinSpd);
+        ctx.fillStyle = '#7FA8A1';
+        for (let b = 0; b < 4; b++) {
+          ctx.rotate(Math.PI / 2);
+          ctx.beginPath();
+          ctx.ellipse(9, 0, 9, 4.5, 0.25, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+        ctx.strokeStyle = '#3B5450';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath(); ctx.arc(0, 0, 22, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = '#D9CBB6';
+        ctx.beginPath(); ctx.arc(0, 0, 5, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+
+        // Visible gentle breeze streaks blowing across the placement spot
+        const streakAlpha = occupied || windGust > 0.1 ? 0.55 : 0.22;
+        ctx.strokeStyle = `rgba(255, 252, 245, ${streakAlpha})`;
+        ctx.lineWidth = 2;
+        ctx.lineCap = 'round';
+        for (let s = 0; s < 3; s++) {
+          const sx = fx + 26 + ((time * (65 + windGust * 90) + s * 32) % 68);
+          const sy = fy - 20 + s * 11 + Math.sin(time * 8 + s) * 2.5;
+          ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(sx + 18, sy); ctx.stroke();
+        }
+      } else if (st.type === 'lens') {
+        // 2. REAL BRASS-RIMMED MAGNIFYING GLASS ON WOODEN STAND!
+        ctx.save();
+        ctx.translate(0, 14);
+        // Wooden stand base
+        ctx.fillStyle = '#7E5432';
+        ctx.beginPath(); ctx.ellipse(0, 12, 24, 8, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#B8893A';
+        ctx.fillRect(-3.5, -2, 7, 14);
+
+        // Convex clear glass lens with bright optical reflection
+        const lg = ctx.createRadialGradient(-8, -28, 4, 0, -24, 24);
+        lg.addColorStop(0, 'rgba(255, 255, 255, 0.65)');
+        lg.addColorStop(0.5, 'rgba(218, 244, 255, 0.28)');
+        lg.addColorStop(1, 'rgba(255, 238, 185, 0.42)');
+        ctx.fillStyle = lg;
+        ctx.strokeStyle = '#C9973E';
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        ctx.arc(0, -24, 23, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Specular curved glass highlight
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
         ctx.lineWidth = 2.5;
         ctx.beginPath();
-        ctx.arc(bx, by, d.r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
-        ctx.beginPath();
-        ctx.arc(bx - d.r * 0.3, by - d.r * 0.3, d.r * 0.25, 0, Math.PI * 2);
-        ctx.fill();
-      });
-    } else {
-      // Theme 2: Cotton-candy galaxy with stars & pastel ringed candy-planets!
-      bgStars.forEach((st) => {
-        const tw = 0.45 + 0.55 * Math.sin(time * 4.5 + st.phase);
-        ctx.fillStyle = `rgba(255, 240, 200, ${(tw * 0.95).toFixed(2)})`;
-        ctx.beginPath();
-        ctx.arc(st.x * W, st.y * H, st.r * 1.25, 0, Math.PI * 2);
-        ctx.fill();
-      });
-      const planets = [
-        { x: W * 0.16, y: H * 0.17, r: 26, c: '#FF9EC7', ring: '#FFE57F' },
-        { x: W * 0.84, y: H * 0.19, r: 22, c: '#8EF0D6', ring: '#FFC0E0' },
-      ];
-      planets.forEach((pl, i) => {
-        const bob = Math.sin(time * 2.2 + i * 2) * 7;
-        ctx.save();
-        ctx.translate(pl.x, pl.y + bob);
-        ctx.fillStyle = pl.c;
-        ctx.beginPath();
-        ctx.arc(0, 0, pl.r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = pl.ring;
-        ctx.lineWidth = 5;
-        ctx.beginPath();
-        ctx.ellipse(0, 0, pl.r * 1.65, pl.r * 0.42, -0.25, 0, Math.PI * 2);
+        ctx.arc(0, -24, 16, Math.PI * 1.12, Math.PI * 1.48);
         ctx.stroke();
         ctx.restore();
-      });
-    }
-    ctx.restore();
-  }
-
-  function drawGiantFace(cx, cy, spread, happy) {
-    const blinkCycle = time % 3.8;
-    const blinking = !happy && blinkCycle > 3.65;
-    ctx.save();
-    // Big rosy cheeks
-    ctx.fillStyle = 'rgba(255, 108, 148, 0.5)';
-    ctx.beginPath();
-    ctx.ellipse(cx - spread - 22, cy + 14, 22, 13, 0, 0, Math.PI * 2);
-    ctx.ellipse(cx + spread + 22, cy + 14, 22, 13, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Giant expressive eyes
-    ctx.fillStyle = '#38224A';
-    ctx.strokeStyle = '#38224A';
-    ctx.lineWidth = 6.5;
-    ctx.lineCap = 'round';
-    for (const dir of [-1, 1]) {
-      const ex = cx + dir * spread;
-      if (happy) {
+      } else if (st.type === 'water') {
+        // 3. REAL 3D CLEAR GLASS BOWL OF SHIMMERING WATER!
+        ctx.save();
+        ctx.translate(0, 6);
+        const bw = st.r * 0.78;
+        const bh = st.r * 0.34;
+        // Curved 3D glass bowl body sitting on wood
+        const bowlG = ctx.createLinearGradient(0, -8, 0, 20);
+        bowlG.addColorStop(0, 'rgba(130, 212, 236, 0.44)');
+        bowlG.addColorStop(1, 'rgba(72, 148, 178, 0.56)');
+        ctx.fillStyle = bowlG;
+        ctx.strokeStyle = 'rgba(235, 250, 255, 0.72)';
+        ctx.lineWidth = 2.2;
         ctx.beginPath();
-        ctx.arc(ex, cy + 4, 15, Math.PI * 1.12, Math.PI * 1.88);
-        ctx.stroke();
-      } else if (blinking) {
-        ctx.beginPath();
-        ctx.moveTo(ex - 14, cy);
-        ctx.lineTo(ex + 14, cy);
-        ctx.stroke();
-      } else {
-        ctx.beginPath();
-        ctx.arc(ex, cy, 13, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#FFFFFF';
-        ctx.beginPath();
-        ctx.arc(ex - 4, cy - 4, 4.8, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#38224A';
-      }
-    }
-
-    // Giant joyful smile / singing mouth
-    if (happy) {
-      ctx.fillStyle = '#FF5E88';
-      ctx.strokeStyle = '#38224A';
-      ctx.lineWidth = 4.5;
-      ctx.beginPath();
-      ctx.arc(cx, cy + 18, 22 + Math.sin(time * 22) * 3, 0, Math.PI);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    } else {
-      ctx.beginPath();
-      ctx.arc(cx, cy + 12, 18, 0.14 * Math.PI, 0.86 * Math.PI);
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-
-  function drawHillsOrGiantWorld(layout, sunsetBlend) {
-    // 1. Base rolling storybook hills (fade smoothly as Giant World rises)
-    const hill1 = lerpColor(lerpColor('#CBE5B8', '#E5B293', sunsetBlend), '#272959', nightBlend);
-    const hill2 = lerpColor(lerpColor('#B6D9A5', '#D69984', sunsetBlend), '#21224A', nightBlend);
-
-    ctx.save();
-    ctx.fillStyle = hill1;
-    ctx.beginPath();
-    ctx.moveTo(0, layout.horizonY);
-    ctx.quadraticCurveTo(W * 0.26, layout.horizonY - 56, W * 0.56, layout.horizonY - 12);
-    ctx.quadraticCurveTo(W * 0.82, layout.horizonY - 62, W, layout.horizonY - 14);
-    ctx.lineTo(W, layout.horizonY + 10);
-    ctx.lineTo(0, layout.horizonY + 10);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.fillStyle = hill2;
-    ctx.beginPath();
-    ctx.moveTo(0, layout.horizonY - 6);
-    ctx.quadraticCurveTo(W * 0.35, layout.horizonY - 26, W * 0.72, layout.horizonY - 4);
-    ctx.quadraticCurveTo(W * 0.88, layout.horizonY - 20, W, layout.horizonY - 6);
-    ctx.lineTo(W, layout.horizonY + 10);
-    ctx.lineTo(0, layout.horizonY + 10);
-    ctx.closePath();
-    ctx.fill();
-
-    // Cheeky lingering secret: after 1st World Henshin, sleepy cute eyes occasionally peek from the left hill!
-    if (worldAwakenCount > 0 && worldBlend < 0.08 && (time % 9.5) < 2.1) {
-      const peek = Math.sin(((time % 9.5) / 2.1) * Math.PI);
-      ctx.globalAlpha = peek * 0.7;
-      ctx.fillStyle = '#38224A';
-      ctx.beginPath();
-      ctx.arc(W * 0.25 - 12, layout.horizonY - 24, 3.6, 0, Math.PI * 2);
-      ctx.arc(W * 0.25 + 12, layout.horizonY - 24, 3.6, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
-
-    if (worldBlend <= 0.03) return;
-
-    // 2. COLOSSAL LIVING WORLD CREATURE RISING OUT OF THE HORIZON!
-    const bounceWave = Math.sin(giantBounce * Math.PI * 2) * 0.12 * giantBounce;
-    const sway = Math.sin(time * 2.6) * 8 * worldBlend;
-    const cx = W * 0.5 + sway;
-    const rise = Math.max(8, worldBlend * Math.min(188, H * 0.255));
-    const happy = giantGiggle > 0.15;
-
-    ctx.save();
-    ctx.translate(cx, layout.horizonY + 8);
-    ctx.scale(1 - bounceWave, 1 + bounceWave * 1.15);
-    ctx.globalAlpha = Math.min(1, worldBlend * 1.25);
-
-    if (worldTheme === 0) {
-      // THEME 0: GIANT RAINBOW LIVING-HILL KING!
-      const rx = Math.max(12, Math.min(W * 0.34, 340));
-      const ry = rise;
-      const bodyGrad = ctx.createLinearGradient(0, -ry, 0, 0);
-      bodyGrad.addColorStop(0, '#7CF0B8');
-      bodyGrad.addColorStop(0.55, '#68D8E8');
-      bodyGrad.addColorStop(1, '#A799FF');
-
-      ctx.fillStyle = bodyGrad;
-      ctx.strokeStyle = '#FFFDF0';
-      ctx.lineWidth = 6;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, rx, ry, 0, Math.PI, 0);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Pastel scalloped rainbow belly stripes
-      ctx.save();
-      ctx.beginPath();
-      ctx.ellipse(0, 0, Math.max(1, rx - 4), Math.max(1, ry - 4), 0, Math.PI, 0);
-      ctx.closePath();
-      ctx.clip();
-      ctx.fillStyle = 'rgba(255, 240, 160, 0.32)';
-      ctx.beginPath();
-      ctx.ellipse(0, 20, Math.max(1, rx * 0.7), Math.max(1, ry * 0.55), 0, Math.PI, 0);
-      ctx.fill();
-      ctx.restore();
-
-      // GIANT SHINY GOLDEN CROWN ON TOP OF THE HILL!
-      ctx.save();
-      ctx.translate(0, -ry + 8);
-      ctx.rotate(Math.sin(time * 3.2) * 0.06);
-      ctx.fillStyle = '#FFD447';
-      ctx.strokeStyle = '#FFF9E2';
-      ctx.lineWidth = 5;
-      ctx.lineJoin = 'round';
-      ctx.beginPath();
-      ctx.moveTo(-58, 0);
-      ctx.lineTo(-70, -56);
-      ctx.lineTo(-26, -26);
-      ctx.lineTo(0, -72);
-      ctx.lineTo(26, -26);
-      ctx.lineTo(70, -56);
-      ctx.lineTo(58, 0);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      // Crown jewels
-      [[-32, -16, '#FF6B9D'], [0, -24, '#6BCBFF'], [32, -16, '#56E0A8']].forEach(([jx, jy, jc]) => {
-        ctx.fillStyle = jc;
-        ctx.beginPath();
-        ctx.arc(jx, jy, 8.5, 0, Math.PI * 2);
-        ctx.fill();
-      });
-      ctx.restore();
-
-      drawGiantFace(0, -ry * 0.50, Math.min(72, rx * 0.25), happy);
-    } else if (worldTheme === 1) {
-      // THEME 1: GIANT SMILING UNDERWATER SEA-WHALE!
-      const rx = Math.min(W * 0.36, 360);
-      const ry = rise * 0.94;
-
-      // Giant splashing whale tail on the right!
-      ctx.save();
-      ctx.translate(rx * 0.85, -ry * 0.42);
-      ctx.rotate(Math.sin(time * 3.8) * 0.16);
-      ctx.fillStyle = '#48C4F0';
-      ctx.strokeStyle = '#E8FCFF';
-      ctx.lineWidth = 5;
-      ctx.beginPath();
-      ctx.moveTo(-20, 20);
-      ctx.quadraticCurveTo(30, -56, 72, -46);
-      ctx.quadraticCurveTo(44, -8, 76, 22);
-      ctx.quadraticCurveTo(26, 36, -20, 26);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-
-      // Bubble spout fountain from top of whale's head!
-      for (let i = 0; i < 6; i++) {
-        const sp = ((time * 1.4 + i * 0.18) % 1);
-        const dir = i % 2 === 0 ? -1 : 1;
-        const sx = dir * sp * 68;
-        const sy = -ry - Math.sin(sp * Math.PI) * 74;
-        ctx.fillStyle = 'rgba(215, 252, 255, 0.72)';
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.arc(sx, sy, 8 + (1 - sp) * 8, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      }
-
-      // Giant round friendly blue whale body
-      const wGrad = ctx.createLinearGradient(0, -ry, 0, 0);
-      wGrad.addColorStop(0, '#5AD2FF');
-      wGrad.addColorStop(1, '#369CE0');
-      ctx.fillStyle = wGrad;
-      ctx.strokeStyle = '#E8FCFF';
-      ctx.lineWidth = 6;
-      ctx.beginPath();
-      ctx.ellipse(-10, 0, rx, ry, 0, Math.PI, 0);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Cream scalloped whale belly
-      ctx.fillStyle = '#D8F8FF';
-      ctx.beginPath();
-      ctx.ellipse(-14, 8, rx * 0.72, ry * 0.34, 0, Math.PI, 0);
-      ctx.closePath();
-      ctx.fill();
-
-      drawGiantFace(-22, -ry * 0.54, Math.min(78, rx * 0.25), happy);
-    } else {
-      // THEME 2: GIANT SMILING STRAWBERRY BIRTHDAY CAKE MOUNTAIN!
-      const bw = Math.min(W * 0.58, 560);
-      const bh = rise * 0.92;
-
-      // Cake sponge base
-      ctx.fillStyle = '#FFEAB8';
-      ctx.strokeStyle = '#FFFDF5';
-      ctx.lineWidth = 6;
-      ctx.beginPath();
-      ctx.moveTo(-bw / 2, 0);
-      ctx.lineTo(-bw / 2 + 24, -bh);
-      ctx.lineTo(bw / 2 - 24, -bh);
-      ctx.lineTo(bw / 2, 0);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Strawberry jam layer
-      ctx.fillStyle = '#FF7DA6';
-      ctx.fillRect(-bw * 0.46, -bh * 0.42, bw * 0.92, 18);
-
-      // Dripping scalloped whipped cream frosting roof
-      ctx.fillStyle = '#FFFDF8';
-      ctx.strokeStyle = '#FF9EC2';
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.moveTo(-bw / 2 + 12, -bh);
-      ctx.lineTo(bw / 2 - 12, -bh);
-      const drips = 9;
-      for (let i = drips; i >= 0; i--) {
-        const dx = -bw / 2 + 12 + ((bw - 24) * i) / drips;
-        const nextX = -bw / 2 + 12 + ((bw - 24) * Math.max(0, i - 1)) / drips;
-        const midX = (dx + nextX) / 2;
-        if (i > 0) ctx.quadraticCurveTo(midX, -bh + 44, nextX, -bh + 18);
-      }
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // 3 Giant glowing rainbow birthday candles!
-      const candleCols = ['#FF6B9D', '#6BCBFF', '#66E3A8'];
-      [-90, 0, 90].forEach((cxOff, i) => {
-        ctx.fillStyle = candleCols[i];
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 3;
-        ctx.fillRect(cxOff - 10, -bh - 52, 20, 52);
-        ctx.strokeRect(cxOff - 10, -bh - 52, 20, 52);
-        // Flickering candle flame
-        const fl = Math.sin(time * 14 + i * 2) * 3;
-        ctx.fillStyle = '#FFE04A';
-        ctx.beginPath();
-        ctx.ellipse(cxOff + fl * 0.4, -bh - 68, 10, 16 + fl * 0.3, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#FFFFFF';
-        ctx.beginPath();
-        ctx.ellipse(cxOff, -bh - 64, 4.5, 8, 0, 0, Math.PI * 2);
-        ctx.fill();
-      });
-
-      drawGiantFace(0, -bh * 0.48, Math.min(76, bw * 0.16), happy);
-    }
-
-    ctx.restore();
-  }
-
-  function drawGiantWorldShadow(layout) {
-    if (worldBlend <= 0.03) return;
-    // Huge shimmering shadow across the Shadow Floor proving the giant shadow awakened the world!
-    const cx = W * 0.5;
-    const rx = Math.max(4, Math.min(W * 0.38, 370) * worldBlend);
-    const ry = Math.max(4, Math.min(130, (H - layout.horizonY) * 0.46) * worldBlend);
-    const ringCol = worldTheme === 1 ? 'rgba(110, 232, 255, 0.55)'
-      : worldTheme === 2 ? 'rgba(255, 152, 206, 0.55)'
-        : 'rgba(255, 224, 112, 0.55)';
-
-    ctx.save();
-    ctx.translate(cx, layout.horizonY + 2);
-    ctx.globalAlpha = worldBlend * 0.55;
-    ctx.fillStyle = 'rgba(14, 10, 36, 0.52)';
-    ctx.strokeStyle = ringCol;
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // Giant glowing starry shadow eyes mirrored below!
-    ctx.fillStyle = '#FFE98A';
-    ctx.beginPath();
-    ctx.arc(-58, ry * 0.46, 5.5, 0, Math.PI * 2);
-    ctx.arc(58, ry * 0.46, 5.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-
-  function drawHorizonCrown(layout) {
-    const pos = getHorizonCrownPos();
-    ctx.save();
-    ctx.translate(pos.x, pos.y);
-
-    if (worldState === 'active') {
-      // Glowing circular countdown crown emblem during active World Henshin
-      const frac = Math.max(0, worldActiveTimer / WORLD_DURATION_SEC);
-      const pulse = 1 + Math.sin(time * 7) * 0.06;
-      ctx.scale(pulse, pulse);
-
-      ctx.fillStyle = 'rgba(32, 22, 66, 0.72)';
-      ctx.beginPath();
-      ctx.arc(0, 0, 26, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.strokeStyle = '#FFE054';
-      ctx.lineWidth = 6;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.arc(0, 0, 22, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2);
-      ctx.stroke();
-
-      // Tiny golden star in center
-      ctx.fillStyle = '#FFF4B2';
-      ctx.beginPath();
-      for (let i = 0; i < 10; i++) {
-        const rad = i % 2 === 0 ? 11 : 5;
-        const a = -Math.PI / 2 + (i / 10) * Math.PI * 2;
-        if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
-        else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
-      }
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
-      return;
-    }
-
-    // Idle / Ready: 5-Pearl Rainbow Horizon Pill Meter (zero text, instantly readable!)
-    const isReady = worldState === 'ready';
-    const scale = isReady ? 1.18 + Math.sin(time * 16) * 0.08 : 1;
-    ctx.scale(scale, scale);
-
-    // Ready rainbow burst aura
-    if (isReady) {
-      const aura = ctx.createRadialGradient(0, 0, 12, 0, 0, 88);
-      aura.addColorStop(0, 'rgba(255, 232, 112, 0.85)');
-      aura.addColorStop(1, 'rgba(255, 232, 112, 0)');
-      ctx.fillStyle = aura;
-      ctx.beginPath();
-      ctx.arc(0, 0, 88, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Plump pill capsule sitting right on the horizon line
-    const pillW = 148;
-    const pillH = 30;
-    const pr = pillH / 2;
-    ctx.fillStyle = isReady ? '#FFF7D6' : 'rgba(34, 24, 62, 0.78)';
-    ctx.strokeStyle = isReady ? '#FFD247' : 'rgba(255, 246, 222, 0.82)';
-    ctx.lineWidth = 3.2;
-    ctx.beginPath();
-    ctx.moveTo(-pillW / 2 + pr, -pr);
-    ctx.lineTo(pillW / 2 - pr, -pr);
-    ctx.arc(pillW / 2 - pr, 0, pr, -Math.PI / 2, Math.PI / 2);
-    ctx.lineTo(-pillW / 2 + pr, pr);
-    ctx.arc(-pillW / 2 + pr, 0, pr, Math.PI / 2, -Math.PI / 2);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    // 5 Glowing Rainbow Pearls
-    const filled = Math.floor(worldCharge);
-    for (let i = 0; i < WORLD_CHARGE_MAX; i++) {
-      const px = (i - 2) * 26;
-      const lit = i < filled || isReady;
-      const partial = !lit && i === filled && (worldCharge - filled) >= 0.4;
-      ctx.fillStyle = lit
-        ? RAINBOW_PEARL_COLORS[i]
-        : partial
-          ? `${RAINBOW_PEARL_COLORS[i]}66`
-          : 'rgba(255, 255, 255, 0.2)';
-      ctx.beginPath();
-      ctx.arc(px, 0, lit ? 9.2 : 7.2, 0, Math.PI * 2);
-      ctx.fill();
-      if (lit) {
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
-        ctx.beginPath();
-        ctx.arc(px - 2.6, -2.6, 2.8, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    // Little golden crown crest perched above the pill
-    ctx.save();
-    ctx.translate(0, -16);
-    ctx.fillStyle = filled >= WORLD_CHARGE_MAX - 1 ? '#FFD447' : 'rgba(255, 222, 118, 0.65)';
-    ctx.strokeStyle = '#FFFDF0';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(-11, 2);
-    ctx.lineTo(-14, -9);
-    ctx.lineTo(-5, -3);
-    ctx.lineTo(0, -13);
-    ctx.lineTo(5, -3);
-    ctx.lineTo(14, -9);
-    ctx.lineTo(11, 2);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-    ctx.restore();
-
-    ctx.restore();
-  }
-
-  function drawChargeOrbs() {
-    chargeOrbs.forEach((o) => {
-      const ease = 1 - Math.pow(1 - o.t, 3);
-      const x = lerp(o.sx, o.tx, ease);
-      const y = lerp(o.sy, o.ty, ease) - Math.sin(o.t * Math.PI) * 65;
-      ctx.save();
-      ctx.fillStyle = o.color;
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.arc(x, y, 9 + (1 - o.t) * 4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.restore();
-    });
-  }
-
-  function drawSunOrMoon() {
-    const pos = getSunPos(sunT);
-    const r = Math.min(44, Math.max(34, H * 0.056));
-
-    // Gentle hint wiggle if player has fused once but hasn't tried dragging the Sun yet
-    const inviteWiggle = hasFusedOnce && !hasMovedSun ? Math.sin(time * 5.2) * 5 : 0;
-    const x = pos.x + inviteWiggle;
-    const y = pos.y;
-
-    ctx.save();
-    ctx.translate(x, y);
-
-    // Outer halo
-    const halo = ctx.createRadialGradient(0, 0, r * 0.6, 0, 0, r * 2.1);
-    if (isNight) {
-      halo.addColorStop(0, 'rgba(255, 238, 150, 0.42)');
-      halo.addColorStop(1, 'rgba(255, 238, 150, 0)');
-    } else {
-      halo.addColorStop(0, 'rgba(255, 212, 82, 0.48)');
-      halo.addColorStop(1, 'rgba(255, 212, 82, 0)');
-    }
-    ctx.fillStyle = halo;
-    ctx.beginPath();
-    ctx.arc(0, 0, r * 2.1, 0, Math.PI * 2);
-    ctx.fill();
-
-    if (nightBlend < 0.5) {
-      // Rotating chunky sun rays
-      ctx.save();
-      ctx.rotate(time * 0.45);
-      ctx.strokeStyle = '#FFD147';
-      ctx.lineWidth = 6.5;
-      ctx.lineCap = 'round';
-      for (let i = 0; i < 12; i++) {
-        const a = (i / 12) * Math.PI * 2;
-        ctx.beginPath();
-        ctx.moveTo(Math.cos(a) * (r + 7), Math.sin(a) * (r + 7));
-        ctx.lineTo(Math.cos(a) * (r + 17), Math.sin(a) * (r + 17));
-        ctx.stroke();
-      }
-      ctx.restore();
-
-      // Sun disc
-      ctx.fillStyle = '#FFD754';
-      ctx.strokeStyle = '#FFF7D6';
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.arc(0, 0, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Cute smiling sun face (puts on star sunglasses during Rainbow World Henshin!)
-      ctx.fillStyle = 'rgba(255, 126, 134, 0.45)';
-      ctx.beginPath();
-      ctx.ellipse(-15, 6, 6, 3.8, 0, 0, Math.PI * 2);
-      ctx.ellipse(15, 6, 6, 3.8, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = '#5B3A29';
-      ctx.strokeStyle = '#5B3A29';
-      ctx.lineWidth = 3;
-      ctx.lineCap = 'round';
-      if (worldBlend > 0.35) {
-        // Cool party star-shades!
-        ctx.fillStyle = '#FF5C93';
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.lineWidth = 2.4;
-        for (const sx of [-13, 13]) {
-          ctx.beginPath();
-          for (let k = 0; k < 10; k++) {
-            const rad = k % 2 === 0 ? 11 : 5;
-            const a = -Math.PI / 2 + (k / 10) * Math.PI * 2;
-            if (k === 0) ctx.moveTo(sx + Math.cos(a) * rad, -3 + Math.sin(a) * rad);
-            else ctx.lineTo(sx + Math.cos(a) * rad, -3 + Math.sin(a) * rad);
-          }
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
-        }
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.beginPath();
-        ctx.moveTo(-4, -3);
-        ctx.lineTo(4, -3);
-        ctx.stroke();
-        ctx.strokeStyle = '#5B3A29';
-      } else {
-        ctx.beginPath();
-        ctx.arc(-11, -3, 3.8, 0, Math.PI * 2);
-        ctx.arc(11, -3, 3.8, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.beginPath();
-      ctx.arc(0, 4, 7.5, 0.12 * Math.PI, 0.88 * Math.PI);
-      ctx.stroke();
-    } else {
-      // Smiling Golden Crescent Moon
-      ctx.fillStyle = '#FFE985';
-      ctx.strokeStyle = '#FFF9D6';
-      ctx.lineWidth = 3.5;
-      ctx.beginPath();
-      ctx.arc(0, 0, r, 0.30 * Math.PI, 1.72 * Math.PI);
-      ctx.quadraticCurveTo(-8, -2, Math.cos(0.30 * Math.PI) * r, Math.sin(0.30 * Math.PI) * r);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // Sleepy happy moon eye & smile
-      ctx.strokeStyle = '#6A4C2C';
-      ctx.lineWidth = 3;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.arc(-16, -4, 4.5, Math.PI * 1.15, Math.PI * 1.85);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(-14, 7, 5, 0.1 * Math.PI, 0.85 * Math.PI);
-      ctx.stroke();
-    }
-    ctx.restore();
-  }
-
-  function drawShadowPuddles(layout) {
-    layout.puddles.forEach((pud) => {
-      const occupied = entities.some((e) => e.puddle === pud.type);
-      const pulse = 1 + Math.sin(time * (occupied ? 6 : 2.6)) * (occupied ? 0.08 : 0.035);
-
-      ctx.save();
-      ctx.translate(pud.x, pud.y);
-      ctx.scale(pulse, pulse * 0.68); // Perspective ellipse on floor!
-
-      // Soft glowing pool fill
-      const grad = ctx.createRadialGradient(0, 0, 8, 0, 0, pud.r);
-      grad.addColorStop(0, occupied ? `${pud.color}55` : `${pud.color}28`);
-      grad.addColorStop(1, `${pud.color}00`);
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.arc(0, 0, pud.r * 1.15, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Ring outline
-      ctx.strokeStyle = occupied ? pud.color : `${pud.color}88`;
-      ctx.lineWidth = occupied ? 5 : 3.2;
-      if (pud.type === 'jelly') {
-        // Wobbly wave ring
-        ctx.beginPath();
-        for (let i = 0; i <= 40; i++) {
-          const a = (i / 40) * Math.PI * 2;
-          const wr = pud.r + Math.sin(a * 6 + time * 5) * 6;
-          const px = Math.cos(a) * wr;
-          const py = Math.sin(a) * wr;
-          if (i === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
+        ctx.moveTo(-bw, -6);
+        ctx.quadraticCurveTo(-bw * 0.82, 22, 0, 22);
+        ctx.quadraticCurveTo(bw * 0.82, 22, bw, -6);
         ctx.closePath();
-        ctx.stroke();
-      } else {
-        ctx.setLineDash(pud.type === 'giant' ? [12, 8] : []);
-        ctx.beginPath();
-        ctx.arc(0, 0, pud.r, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.setLineDash([]);
-      }
-
-      // Iconic wordless symbol inside each puddle
-      ctx.fillStyle = occupied ? `${pud.color}CC` : `${pud.color}70`;
-      ctx.strokeStyle = occupied ? '#FFFFFF' : `${pud.color}AA`;
-      ctx.lineWidth = 3;
-      if (pud.type === 'wings') {
-        for (const dir of [-1, 1]) {
-          ctx.save();
-          ctx.scale(dir, 1);
-          ctx.beginPath();
-          ctx.moveTo(4, 4);
-          ctx.bezierCurveTo(18, -22, 42, -16, 36, 4);
-          ctx.bezierCurveTo(30, 14, 14, 14, 4, 8);
-          ctx.closePath();
-          ctx.fill();
-          ctx.restore();
-        }
-      } else if (pud.type === 'giant') {
-        // Outward magnifying arrows + big star
-        ctx.beginPath();
-        for (let i = 0; i < 4; i++) {
-          const a = i * (Math.PI / 2) + Math.PI / 4;
-          const x1 = Math.cos(a) * 14;
-          const y1 = Math.sin(a) * 14;
-          const x2 = Math.cos(a) * 32;
-          const y2 = Math.sin(a) * 32;
-          ctx.moveTo(x1, y1);
-          ctx.lineTo(x2, y2);
-        }
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(0, 0, 10, 0, Math.PI * 2);
         ctx.fill();
-      } else if (pud.type === 'jelly') {
-        // Playful double ripple waves
-        for (const dy of [-10, 8]) {
+        ctx.stroke();
+
+        // Top oval water surface
+        const wg = ctx.createLinearGradient(0, -20, 0, 10);
+        wg.addColorStop(0, 'rgba(195, 244, 255, 0.70)');
+        wg.addColorStop(1, 'rgba(110, 202, 230, 0.52)');
+        ctx.fillStyle = wg;
+        ctx.strokeStyle = 'rgba(248, 254, 255, 0.88)';
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.ellipse(0, -6, bw, bh, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Animated concentric water ripples inside the bowl
+        const ripCount = occupied || waterSplash > 0.1 ? 3 : 2;
+        for (let k = 0; k < ripCount; k++) {
+          const frac = ((time * (0.7 + waterSplash * 1.2) + k / ripCount) % 1);
+          ctx.strokeStyle = `rgba(255, 255, 255, ${((1 - frac) * 0.7).toFixed(2)})`;
+          ctx.lineWidth = 1.8;
           ctx.beginPath();
-          ctx.moveTo(-26, dy);
-          ctx.quadraticCurveTo(-13, dy - 10, 0, dy);
-          ctx.quadraticCurveTo(13, dy + 10, 26, dy);
+          ctx.ellipse(0, -6, frac * bw * 0.85, frac * bh * 0.78, 0, 0, Math.PI * 2);
           ctx.stroke();
         }
+        ctx.restore();
       }
 
       ctx.restore();
@@ -2063,224 +1774,117 @@
   }
 
   function drawDragZones(layout) {
-    let draggingAnyShadow = null;
-    let draggingFusedShadow = null;
+    let draggingAny = null;
+    let draggingCombined = null;
     for (const d of drags.values()) {
-      if (d.kind === 'shadow') {
-        draggingAnyShadow = d.entity;
-        if (d.entity.isFused) draggingFusedShadow = d.entity;
+      if (d.kind === 'object') {
+        draggingAny = d.entity;
+        if (d.entity.isCombined) draggingCombined = d.entity;
       }
     }
 
-    // Split Bubble on left of shadow floor (only when dragging a fused creature!)
-    if (draggingFusedShadow) {
+    // Separate-objects zone (only when dragging a combined pair)
+    if (draggingCombined) {
       const sz = layout.splitZone;
-      const hot = Math.hypot(draggingFusedShadow.x - sz.x, draggingFusedShadow.shadowY - sz.y) < sz.r + 28;
+      const hot = Math.hypot(draggingCombined.x - sz.x, draggingCombined.tableY - sz.y) < sz.r + 28;
       ctx.save();
       ctx.translate(sz.x, sz.y);
-      const sc = hot ? 1.18 : 1 + Math.sin(time * 6) * 0.05;
-      ctx.scale(sc, sc);
-      ctx.fillStyle = hot ? 'rgba(255, 126, 168, 0.92)' : 'rgba(255, 146, 182, 0.38)';
-      ctx.strokeStyle = '#FFF4FA';
-      ctx.lineWidth = 3.5;
-      ctx.beginPath();
-      ctx.arc(0, 0, sz.r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Icon: two bubbles popping apart
-      ctx.fillStyle = '#FFFFFF';
-      ctx.beginPath();
-      ctx.arc(-14, 0, 10, 0, Math.PI * 2);
-      ctx.arc(14, 0, 10, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#FFE066';
+      ctx.scale(hot ? 1.14 : 1, hot ? 1.14 : 1);
+      ctx.fillStyle = hot ? 'rgba(218, 122, 92, 0.92)' : 'rgba(64, 44, 28, 0.56)';
+      ctx.strokeStyle = '#FAF3E3';
       ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(0, -14); ctx.lineTo(0, -5);
-      ctx.moveTo(0, 5); ctx.lineTo(0, 14);
-      ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 0, sz.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+      ctx.fillStyle = '#FAF3E3';
+      ctx.beginPath(); ctx.arc(-13, 0, 8.5, 0, Math.PI * 2); ctx.arc(13, 0, 8.5, 0, Math.PI * 2); ctx.fill();
       ctx.restore();
     }
 
-    // Dismiss Poof Cloud at bottom center while dragging any shadow
-    if (draggingAnyShadow) {
+    // Put-away tray zone at bottom center
+    if (draggingAny) {
       const dz = layout.dismissZone;
-      const hot = draggingAnyShadow.shadowY > H - dockReserve + 6 && Math.abs(draggingAnyShadow.x - dz.x) < 120;
+      const hot = draggingAny.tableY > H - dockReserve + 6 && Math.abs(draggingAny.x - dz.x) < 120;
       ctx.save();
       ctx.translate(dz.x, dz.y);
-      ctx.scale(hot ? 1.18 : 1, hot ? 1.18 : 1);
-      ctx.fillStyle = hot ? 'rgba(255, 118, 148, 0.92)' : 'rgba(255, 255, 255, 0.25)';
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.scale(hot ? 1.14 : 1, hot ? 1.14 : 1);
+      ctx.fillStyle = hot ? 'rgba(196, 88, 66, 0.92)' : 'rgba(54, 38, 24, 0.52)';
+      ctx.strokeStyle = '#FAF3E3';
       ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(-22, 2, 18, 0, Math.PI * 2);
-      ctx.arc(0, -6, 22, 0, Math.PI * 2);
-      ctx.arc(22, 2, 18, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Simple X inside poof cloud
-      ctx.strokeStyle = '#FFFFFF';
+      ctx.beginPath(); ctx.arc(0, 0, 32, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = '#FAF3E3';
       ctx.lineWidth = 4;
       ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(-8, -8); ctx.lineTo(8, 8);
-      ctx.moveTo(8, -8); ctx.lineTo(-8, 8);
-      ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-9, -9); ctx.lineTo(9, 9); ctx.moveTo(9, -9); ctx.lineTo(-9, 9); ctx.stroke();
       ctx.restore();
     }
   }
 
-  function drawFusionBridges() {
+  function drawCombineHints() {
     for (let i = 0; i < entities.length; i++) {
       for (let j = i + 1; j < entities.length; j++) {
         const a = entities[i];
         const b = entities[j];
-        if (a.isFused || b.isFused) continue;
-        const dist = Math.hypot(b.x - a.x, b.shadowY - a.shadowY);
-        if (dist < 155) {
-          const strength = 1 - dist / 155;
+        if (a.isCombined || b.isCombined) continue;
+        const dist = Math.hypot(b.x - a.x, b.tableY - a.tableY);
+        if (dist < 145) {
+          const strength = 1 - dist / 145;
           ctx.save();
-          ctx.strokeStyle = `rgba(255, 224, 102, ${(0.35 + strength * 0.65).toFixed(2)})`;
-          ctx.lineWidth = 4 + strength * 6;
-          ctx.lineCap = 'round';
-          ctx.setLineDash([10, 10]);
-          ctx.lineDashOffset = -time * 55;
+          ctx.strokeStyle = `rgba(255, 236, 174, ${(0.35 + strength * 0.55).toFixed(2)})`;
+          ctx.lineWidth = 3 + strength * 4;
+          ctx.setLineDash([8, 8]);
           ctx.beginPath();
-          ctx.moveTo(a.x, a.shadowY);
-          ctx.lineTo(b.x, b.shadowY);
+          ctx.moveTo(a.x, a.tableY - 12);
+          ctx.lineTo(b.x, b.tableY - 12);
           ctx.stroke();
-
-          // Glowing midpoint spark
-          const mx = (a.x + b.x) / 2;
-          const my = (a.shadowY + b.shadowY) / 2;
-          ctx.fillStyle = `rgba(255, 240, 150, ${(0.4 + strength * 0.6).toFixed(2)})`;
-          ctx.beginPath();
-          ctx.arc(mx, my, 8 + strength * 12, 0, Math.PI * 2);
-          ctx.fill();
           ctx.restore();
         }
       }
     }
   }
 
-  function drawEntityShadow(e) {
+  function drawTableObject(e, lampPos, layout) {
+    const proj = getOpticalProjection(e, lampPos, layout);
     const grabbed = e.grabbedBy !== null;
-    const bodyY = getEntityBodyY(e);
 
-    // Glowing magic tether connecting Shadow <-> Real Creature!
+    // Grounded ambient occlusion + short directional contact shadow on the wooden tabletop!
     ctx.save();
-    ctx.strokeStyle = grabbed
-      ? 'rgba(255, 224, 112, 0.72)'
-      : isNight
-        ? 'rgba(255, 232, 150, 0.16)'
-        : 'rgba(255, 244, 212, 0.14)';
-    ctx.lineWidth = grabbed ? 4.5 : 2.5;
-    ctx.setLineDash([6, 9]);
-    ctx.lineDashOffset = -time * (grabbed ? 42 : 14);
+    const shadowShift = -proj.lightDir * 14;
+    const contactAlpha = Math.max(0.08, 0.34 - e.dropY * 0.0025);
+    ctx.fillStyle = `rgba(38, 24, 14, ${contactAlpha.toFixed(2)})`;
     ctx.beginPath();
-    ctx.moveTo(e.x, e.shadowY);
-    ctx.lineTo(e.x, bodyY);
-    ctx.stroke();
-    ctx.restore();
+    ctx.ellipse(e.x + shadowShift, e.tableY + 3, 36, 11, 0, 0, Math.PI * 2);
+    ctx.fill();
 
-    // Soft tactile grab ring under shadow
-    ctx.save();
-    ctx.translate(e.x, e.shadowY);
-    if (grabbed || isNight) {
-      ctx.strokeStyle = grabbed ? '#FFE066' : 'rgba(255, 228, 128, 0.45)';
-      ctx.lineWidth = grabbed ? 4 : 2;
+    if (grabbed) {
+      ctx.strokeStyle = 'rgba(255, 238, 178, 0.85)';
+      ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.ellipse(0, 4, 42 * e.puddleScale, 15 * e.puddleScale, 0, 0, Math.PI * 2);
+      ctx.ellipse(e.x, e.tableY + 3, 44, 15, 0, 0, Math.PI * 2);
       ctx.stroke();
     }
-
-    // Cast inverted silhouette shadow matching exact creature shape & Sun stretch!
-    // Perspective flatten vertically by 0.64 so it reads cleanly as a cast floor shadow!
-    const sx = morphStretchX * e.squashX * e.puddleScale;
-    const sy = morphStretchY * e.squashY * e.puddleScale * 0.66;
-    ctx.transform(sx, 0, morphSkew * 1.15, -sy, 0, 0);
-
-    Creatures.drawCreature(ctx, e.id, {
-      time,
-      phase: e.phase,
-      isShadow: true,
-      isNight: isNight || worldBlend > 0.4,
-      shadowColor: grabbed ? '#2C2258' : isNight ? '#241F58' : '#161130',
-      shadowStroke: worldBlend > 0.35
-        ? RAINBOW_PEARL_COLORS[Math.floor((time * 3 + e.uid) % RAINBOW_PEARL_COLORS.length)]
-        : grabbed ? '#FFE27A' : isNight ? 'rgba(255, 224, 122, 0.85)' : 'rgba(232, 220, 255, 0.36)',
-      puddle: e.puddle,
-      singing: e.singing,
-      excited: e.excited,
-    });
-    ctx.restore();
-  }
-
-  function drawEntityReal(e) {
-    const bodyY = getEntityBodyY(e);
-
-    // Subtle ground contact oval on sunlit horizon
-    ctx.save();
-    const groundAlpha = Math.max(0.05, 0.22 - (e.flightLift + e.jumpY) * 0.002);
-    ctx.fillStyle = `rgba(38, 26, 62, ${groundAlpha.toFixed(2)})`;
-    ctx.beginPath();
-    ctx.ellipse(e.x, horizonY - 2, 30 * morphStretchX * e.puddleScale, 6.5, 0, 0, Math.PI * 2);
-    ctx.fill();
     ctx.restore();
 
+    // Draw the real physical household object!
     ctx.save();
-    ctx.translate(e.x, bodyY);
-
-    // Real creature obeys its shadow's exact stretch, squish, skew, and puddle scale!
-    const sx = morphStretchX * e.squashX * e.puddleScale;
-    const sy = morphStretchY * e.squashY * e.puddleScale;
-    ctx.transform(sx, 0, morphSkew, sy, 0, 0);
+    ctx.translate(e.x, e.tableY - e.dropY);
+    if (grabbed) ctx.scale(1.06, 1.06);
+    ctx.rotate(e.rock * 0.14);
 
     Creatures.drawCreature(ctx, e.id, {
       time,
       phase: e.phase,
       isShadow: false,
-      isNight,
-      puddle: e.puddle,
-      singing: e.singing,
-      excited: e.excited,
+      lightDir: proj.lightDir,
+      wind: e.windLevel,
+      rock: e.rock,
     });
-
-    // Floating Golden Super-Crown on every creature during Great World Henshin!
-    if (worldBlend > 0.2) {
-      ctx.save();
-      ctx.globalAlpha = Math.min(1, (worldBlend - 0.2) / 0.45);
-      const crownBob = Math.sin(time * 6 + e.phase) * 4;
-      ctx.translate(0, -104 + crownBob);
-      ctx.fillStyle = '#FFD94A';
-      ctx.strokeStyle = '#FFFDF0';
-      ctx.lineWidth = 2.6;
-      ctx.beginPath();
-      ctx.moveTo(-16, 0);
-      ctx.lineTo(-20, -18);
-      ctx.lineTo(-7, -9);
-      ctx.lineTo(0, -24);
-      ctx.lineTo(7, -9);
-      ctx.lineTo(20, -18);
-      ctx.lineTo(16, 0);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#FF6B9D';
-      ctx.beginPath();
-      ctx.arc(0, -7, 3.4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
     ctx.restore();
   }
 
   function drawOnboardingHint() {
-    if (!started || hasFusedOnce || drags.size > 0 || worldState !== 'idle') return;
+    if (!started || hasCombinedOnce || drags.size > 0 || spectacleState !== 'idle') return;
     if (time - idleSince < 3.0) return;
-    const baseEnts = entities.filter((e) => !e.isFused);
+    const baseEnts = entities.filter((e) => !e.isCombined);
     if (baseEnts.length < 2) return;
 
     const a = baseEnts[0];
@@ -2290,42 +1894,33 @@
     const alpha = cycle < 0.12 ? cycle / 0.12 : cycle > 0.78 ? (1 - cycle) / 0.22 : 1;
 
     const hx = lerp(a.x, b.x, ease);
-    const hy = lerp(a.shadowY, b.shadowY, ease);
+    const hy = lerp(a.tableY, b.tableY, ease);
 
     ctx.save();
-    ctx.globalAlpha = Math.max(0, alpha * 0.85);
-    // Dotted guide arc
-    ctx.strokeStyle = '#FFE484';
-    ctx.lineWidth = 4;
-    ctx.setLineDash([8, 10]);
+    ctx.globalAlpha = Math.max(0, alpha * 0.82);
+    ctx.strokeStyle = '#FFF3CC';
+    ctx.lineWidth = 3.5;
+    ctx.setLineDash([8, 9]);
     ctx.beginPath();
-    ctx.moveTo(a.x, a.shadowY);
-    ctx.lineTo(b.x, b.shadowY);
+    ctx.moveTo(a.x, a.tableY - 12);
+    ctx.lineTo(b.x, b.tableY - 12);
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Cute soft glowing hand pointer circle
-    ctx.fillStyle = '#FFF9E8';
-    ctx.strokeStyle = '#FF8FA8';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.arc(hx, hy + 16, 18, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    // Little pointing finger nub
-    ctx.beginPath();
-    ctx.arc(hx, hy + 2, 9, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    ctx.fillStyle = '#FFFDF8';
+    ctx.strokeStyle = '#C97E36';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath(); ctx.arc(hx, hy + 4, 16, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(hx, hy - 8, 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     ctx.restore();
   }
 
-  function drawRings() {
-    rings.forEach((r) => {
+  function drawWallRipples() {
+    wallRipples.forEach((r) => {
       ctx.save();
       ctx.globalAlpha = Math.max(0, r.life);
       ctx.strokeStyle = r.color;
-      ctx.lineWidth = 5 * r.life + 1;
+      ctx.lineWidth = 3.5 * r.life + 1;
       ctx.beginPath();
       ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2);
       ctx.stroke();
@@ -2337,57 +1932,27 @@
     particles.forEach((p) => {
       ctx.save();
       ctx.globalAlpha = Math.max(0, Math.min(1, p.life));
-      ctx.translate(p.x, p.y);
-      ctx.rotate(p.rot);
       ctx.fillStyle = p.color;
-      const s = p.size * (0.5 + 0.5 * p.life);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size * (0.45 + 0.55 * p.life), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    });
+  }
 
-      if (p.kind === 'heart' || p.kind === 'seed-heart') {
-        ctx.beginPath();
-        ctx.moveTo(0, s * 0.4);
-        ctx.bezierCurveTo(-s, -s * 0.3, -s * 0.5, -s, 0, -s * 0.35);
-        ctx.bezierCurveTo(s * 0.5, -s, s, -s * 0.3, 0, s * 0.4);
-        ctx.fill();
-      } else if (p.kind === 'bubble') {
-        ctx.strokeStyle = '#FFFFFF';
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.38)';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(0, 0, s * 0.7, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      } else if (p.kind === 'note') {
-        ctx.beginPath();
-        ctx.ellipse(-2, 3, s * 0.52, s * 0.38, -0.3, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = p.color;
-        ctx.lineWidth = 2.6;
-        ctx.beginPath();
-        ctx.moveTo(s * 0.3, 2);
-        ctx.lineTo(s * 0.3, -s);
-        ctx.lineTo(s * 0.9, -s * 0.75);
-        ctx.stroke();
-      } else if (p.kind === 'sprinkle' || p.kind === 'confetti') {
-        ctx.fillRect(-s * 0.6, -s * 0.28, s * 1.2, s * 0.56);
-      } else if (p.kind === 'drop') {
-        ctx.fillStyle = '#7CD8FF';
-        ctx.beginPath();
-        ctx.moveTo(0, -s * 0.8);
-        ctx.quadraticCurveTo(s * 0.7, s * 0.2, 0, s * 0.7);
-        ctx.quadraticCurveTo(-s * 0.7, s * 0.2, 0, -s * 0.8);
-        ctx.fill();
-      } else {
-        // 4-point storybook star
-        ctx.beginPath();
-        for (let k = 0; k < 8; k++) {
-          const rad = k % 2 === 0 ? s * 0.85 : s * 0.35;
-          const a = (k / 8) * Math.PI * 2;
-          if (k === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
-          else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
-        }
-        ctx.closePath();
-        ctx.fill();
-      }
+  function drawChargeSparks() {
+    chargeSparks.forEach((s) => {
+      const ease = 1 - Math.pow(1 - s.t, 3);
+      const x = lerp(s.sx, s.tx, ease);
+      const y = lerp(s.sy, s.ty, ease) - Math.sin(s.t * Math.PI) * 55;
+      ctx.save();
+      ctx.fillStyle = s.color;
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(x, y, 7.5 + (1 - s.t) * 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
       ctx.restore();
     });
   }
@@ -2396,16 +1961,16 @@
     flyingStars.forEach((s) => {
       const ease = 1 - Math.pow(1 - s.t, 3);
       const x = lerp(s.sx, s.tx, ease);
-      const y = lerp(s.sy, s.ty, ease) - Math.sin(s.t * Math.PI) * 90;
+      const y = lerp(s.sy, s.ty, ease) - Math.sin(s.t * Math.PI) * 80;
       ctx.save();
       ctx.translate(x, y);
-      ctx.rotate(s.t * 8);
-      ctx.fillStyle = '#FFD447';
-      ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 2.5;
+      ctx.rotate(s.t * 6);
+      ctx.fillStyle = '#E29D3E';
+      ctx.strokeStyle = '#FFFDF8';
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
       for (let i = 0; i < 10; i++) {
-        const rad = i % 2 === 0 ? 18 : 8;
+        const rad = i % 2 === 0 ? 15 : 7;
         const a = (i / 10) * Math.PI * 2;
         if (i === 0) ctx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
         else ctx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
@@ -2436,25 +2001,20 @@
     topHud.classList.remove('hidden');
     toyDock.classList.remove('hidden');
 
-    // Joyful starter bounce
-    entities.forEach((e, i) => {
-      e.jumpVy = 180 + i * 50;
-      e.singing = 0.8;
-    });
-    spawnParticles(W * 0.5, horizonY - 60, 'star', 16);
+    entities.forEach((e) => { e.rockVel = 3.6; });
   }
 
   function init() {
-    buildPaperPattern();
+    buildTextures();
     resize();
     buildToyDock();
     updateBookBadge();
 
-    // Populate the live world immediately so even behind the title Play orb it's alive!
+    // Start with 2 familiar real objects resting on the oak table (Ceramic Teapot + Yellow Rain Boot)
     const layout = getLayout();
-    const sy = layout.shadowTop + (layout.shadowBottom - layout.shadowTop) * 0.28;
-    createEntity('teapot', W * 0.32, sy);
-    createEntity('boot', W * 0.68, sy);
+    const sy = layout.tableTop + (layout.tableBottom - layout.tableTop) * 0.28;
+    createEntity('teapot', W * 0.34, sy);
+    createEntity('boot', W * 0.66, sy);
 
     window.addEventListener('resize', resize);
     canvas.addEventListener('pointerdown', onPointerDown);
@@ -2463,10 +2023,10 @@
     canvas.addEventListener('pointercancel', onPointerUp);
 
     btnStart.addEventListener('click', startGame);
-    btnParade.addEventListener('click', toggleParade);
-    btnDayNight.addEventListener('click', () => {
+    btnParade.addEventListener('click', toggleRhythm);
+    btnRoomLight.addEventListener('click', () => {
       SoundEngine.unlock();
-      toggleDayNight();
+      toggleRoomLight();
     });
     btnBook.addEventListener('click', openBook);
     btnCloseBook.addEventListener('click', closeBook);
