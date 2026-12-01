@@ -76,15 +76,25 @@
       const theme = this._getTheme(world);
 
       ctx.save();
+      // Subtle celebratory lift-off camera wiggle
+      if (world.hill && world.hill.shake > 0.01) {
+        const s = world.hill.shake * 7;
+        ctx.translate((Math.random() - 0.5) * s, (Math.random() - 0.5) * s);
+      }
+
       this._drawSkyAndHills(ctx, world, theme, w, h);
+      this._drawCosmicWeatherBack(ctx, world, w, h);
+      this._drawHillSpiritOrTitan(ctx, world, w, h);
       this._drawParadeWave(ctx, world, w, h);
       this._drawShockwaves(ctx, world);
       this._drawTopBar(ctx, world, theme);
       this._drawModifiers(ctx, world);
       this._drawResidents(ctx, world);
       this._drawDragTethers(ctx, world);
+      this._drawAutoSwaps(ctx, world);
       this._drawBlobs(ctx, world);
       this._drawBubbles(ctx, world);
+      this._drawEnergySparks(ctx, world);
       this._drawParticles(ctx, world);
       this._drawComet(ctx, world);
       this._drawIdleHint(ctx, world);
@@ -107,99 +117,184 @@
     }
 
     _drawSkyAndHills(ctx, world, theme, w, h) {
-      // Sky gradient
-      const skyGrad = ctx.createLinearGradient(0, 0, 0, h * 0.72);
-      skyGrad.addColorStop(0, theme.skyTop);
-      skyGrad.addColorStop(1, theme.skyBottom);
+      const lift = world.hill ? world.hill.liftProgress : 0;
+
+      // Sky gradient (smoothly morphs into deep velvety Cosmic Aurora Sky as the Hill lifts off!)
+      const cosmicTop = '#171C54';
+      const cosmicBottom = '#4F3A8C';
+      const skyGrad = ctx.createLinearGradient(0, 0, 0, h * 0.85);
+      skyGrad.addColorStop(0, lift > 0 ? lerpColor(theme.skyTop, cosmicTop, lift) : theme.skyTop);
+      skyGrad.addColorStop(1, lift > 0 ? lerpColor(theme.skyBottom, cosmicBottom, lift) : theme.skyBottom);
       ctx.fillStyle = skyGrad;
       ctx.fillRect(0, 0, w, h);
 
-      // Twinkling stars (sunset / night / dawn)
-      if (theme.starsAlpha > 0.02) {
-        world.stars.forEach((s) => {
-          const tw = 0.45 + 0.55 * Math.sin(world.time * 2.2 + s.phase);
-          ctx.save();
-          ctx.globalAlpha = theme.starsAlpha * tw;
-          ctx.fillStyle = '#FFFCE0';
-          this._drawFourPointStar(ctx, s.nx * w, s.ny * h, s.r * 1.6);
-          ctx.restore();
-        });
-      }
-
-      // Soft drifting background clouds
-      ctx.save();
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.34)';
-      for (let i = 0; i < 4; i++) {
-        const cx = ((i * 0.28 + world.time * 0.008 * (i % 2 ? 1 : 0.7)) % 1.25 - 0.12) * w;
-        const cy = h * (0.14 + (i % 3) * 0.09);
-        const s = world.unit * (0.045 + (i % 2) * 0.015);
-        [
-          [cx, cy, s],
-          [cx - s * 0.85, cy + s * 0.2, s * 0.72],
-          [cx + s * 0.85, cy + s * 0.22, s * 0.76],
-        ].forEach(([px, py, pr]) => {
-          ctx.beginPath();
-          ctx.arc(px, py, pr, 0, Math.PI * 2);
-          ctx.fill();
-        });
-      }
-      ctx.restore();
-
-      // Far rolling hill
-      ctx.fillStyle = theme.hillFar;
-      ctx.beginPath();
-      ctx.moveTo(0, h);
-      ctx.lineTo(0, h * 0.52);
-      ctx.bezierCurveTo(w * 0.22, h * 0.36, w * 0.48, h * 0.44, w * 0.72, h * 0.38);
-      ctx.bezierCurveTo(w * 0.86, h * 0.34, w * 0.96, h * 0.40, w, h * 0.44);
-      ctx.lineTo(w, h);
-      ctx.closePath();
-      ctx.fill();
-
-      // Mid rolling hill
-      ctx.fillStyle = theme.hillMid;
-      ctx.beginPath();
-      ctx.moveTo(0, h);
-      ctx.lineTo(0, h * 0.58);
-      ctx.bezierCurveTo(w * 0.18, h * 0.49, w * 0.42, h * 0.44, w * 0.64, h * 0.52);
-      ctx.bezierCurveTo(w * 0.80, h * 0.58, w * 0.92, h * 0.50, w, h * 0.54);
-      ctx.lineTo(w, h);
-      ctx.closePath();
-      ctx.fill();
-
-      // Shimmering pond on right for the whale
-      const whale = world.residents.find((r) => r.id === 'whale');
-      if (whale) {
-        const px = whale.x;
-        const py = whale.y + whale.radius * 0.34;
-        const prx = whale.radius * 1.65;
-        const pry = whale.radius * 0.66;
+      // Sweeping silky Cosmic Aurora Ribbons colored by the Giant Titan's current voice!
+      if (lift > 0.02) {
+        const titanVoice = VOICES[world.hill.recipe.voices[0]] || VOICES.harp;
+        const titanVoice2 = world.hill.recipe.voices[1] ? VOICES[world.hill.recipe.voices[1]] : null;
         ctx.save();
-        ctx.fillStyle = theme.pondOuter;
-        ctx.beginPath();
-        ctx.ellipse(px, py, prx, pry, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.fillStyle = theme.pondInner;
-        ctx.beginPath();
-        ctx.ellipse(px, py - pry * 0.06, prx * 0.82, pry * 0.72, 0, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Gentle animated water ripples
-        ctx.strokeStyle = 'rgba(255,255,255,0.55)';
-        ctx.lineWidth = 2.5;
-        for (let i = 0; i < 2; i++) {
-          const rp = ((world.time * 0.45 + i * 0.5) % 1);
-          ctx.globalAlpha = (1 - rp) * 0.65;
+        ctx.globalAlpha = lift * 0.44;
+        for (let band = 0; band < 3; band++) {
+          const baseY = h * (0.14 + band * 0.15);
+          const bandH = h * 0.22;
+          const grad = ctx.createLinearGradient(0, baseY - bandH * 0.35, 0, baseY + bandH);
+          grad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+          grad.addColorStop(0.45, band === 1 && titanVoice2 ? titanVoice2.color : titanVoice.color);
+          grad.addColorStop(0.75, band === 2 ? '#7EF5B5' : titanVoice.accent);
+          grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+          ctx.fillStyle = grad;
           ctx.beginPath();
-          ctx.ellipse(px, py, prx * (0.45 + rp * 0.52), pry * (0.4 + rp * 0.52), 0, 0, Math.PI * 2);
-          ctx.stroke();
+          const steps = 14;
+          for (let i = 0; i <= steps; i++) {
+            const x = (i / steps) * w;
+            const wave = Math.sin(x * 0.0055 + world.time * (0.8 + band * 0.3) + band * 2.1) * h * 0.065;
+            if (i === 0) ctx.moveTo(x, baseY + wave);
+            else ctx.lineTo(x, baseY + wave);
+          }
+          for (let i = steps; i >= 0; i--) {
+            const x = (i / steps) * w;
+            const wave2 = Math.sin(x * 0.0048 + world.time * (0.65 + band * 0.25) + band * 1.4 + 1.2) * h * 0.055;
+            ctx.lineTo(x, baseY + bandH + wave2);
+          }
+          ctx.closePath();
+          ctx.fill();
         }
         ctx.restore();
       }
 
-      // Foreground soft meadow shelf for the 3 sound modifiers
-      ctx.fillStyle = theme.hillNear;
+      // Twinkling stars (bright & plentiful in Cosmos Mode!)
+      const starAlpha = Math.max(theme.starsAlpha, lift);
+      if (starAlpha > 0.02) {
+        world.stars.forEach((s) => {
+          const tw = 0.45 + 0.55 * Math.sin(world.time * 2.6 + s.phase);
+          ctx.save();
+          ctx.globalAlpha = starAlpha * tw;
+          ctx.fillStyle = '#FFFCE0';
+          this._drawFourPointStar(ctx, s.nx * w, s.ny * h * (1 + lift * 0.7), s.r * (1.6 + lift * 0.6));
+          ctx.restore();
+        });
+      }
+
+      // Floating pastel candy planets in Cosmos Mode!
+      if (lift > 0.05 && world.cosmicPlanets) {
+        ctx.save();
+        ctx.globalAlpha = lift;
+        world.cosmicPlanets.forEach((pl) => {
+          const px = pl.nx * w;
+          const py = pl.ny * h + Math.sin(world.time * 1.4 + pl.phase) * 8 - (1 - lift) * 60;
+          const pr = world.unit * pl.r;
+          ctx.save();
+          ctx.translate(px, py);
+          if (pl.ring) {
+            ctx.strokeStyle = 'rgba(255, 248, 195, 0.75)';
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.ellipse(0, 0, pr * 1.65, pr * 0.42, -0.25, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          ctx.fillStyle = pl.color;
+          ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.arc(0, 0, pr, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = 'rgba(255,255,255,0.45)';
+          ctx.beginPath();
+          ctx.arc(-pr * 0.3, -pr * 0.3, pr * 0.28, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        });
+        ctx.restore();
+      }
+
+      // Soft drifting background clouds (fade nicely into starlight haze during Cosmos)
+      if (lift < 0.95) {
+        ctx.save();
+        ctx.globalAlpha = (1 - lift) * 0.34;
+        ctx.fillStyle = '#FFFFFF';
+        for (let i = 0; i < 4; i++) {
+          const cx = ((i * 0.28 + world.time * 0.008 * (i % 2 ? 1 : 0.7)) % 1.25 - 0.12) * w;
+          const cy = h * (0.14 + (i % 3) * 0.09) + lift * h * 0.3;
+          const s = world.unit * (0.045 + (i % 2) * 0.015);
+          [
+            [cx, cy, s],
+            [cx - s * 0.85, cy + s * 0.2, s * 0.72],
+            [cx + s * 0.85, cy + s * 0.22, s * 0.76],
+          ].forEach(([px, py, pr]) => {
+            ctx.beginPath();
+            ctx.arc(px, py, pr, 0, Math.PI * 2);
+            ctx.fill();
+          });
+        }
+        ctx.restore();
+      }
+
+      // Ground hills glide gracefully downward as we soar into the Sound Cosmos!
+      const groundDrop = lift * h * 0.58;
+
+      if (lift < 0.98) {
+        ctx.save();
+        ctx.translate(0, groundDrop);
+        ctx.globalAlpha = Math.max(0, 1 - lift * 1.15);
+
+        // Far rolling hill
+        ctx.fillStyle = theme.hillFar;
+        ctx.beginPath();
+        ctx.moveTo(0, h);
+        ctx.lineTo(0, h * 0.52);
+        ctx.bezierCurveTo(w * 0.22, h * 0.36, w * 0.48, h * 0.44, w * 0.72, h * 0.38);
+        ctx.bezierCurveTo(w * 0.86, h * 0.34, w * 0.96, h * 0.40, w, h * 0.44);
+        ctx.lineTo(w, h);
+        ctx.closePath();
+        ctx.fill();
+
+        // Mid rolling hill
+        ctx.fillStyle = theme.hillMid;
+        ctx.beginPath();
+        ctx.moveTo(0, h);
+        ctx.lineTo(0, h * 0.58);
+        ctx.bezierCurveTo(w * 0.18, h * 0.49, w * 0.42, h * 0.44, w * 0.64, h * 0.52);
+        ctx.bezierCurveTo(w * 0.80, h * 0.58, w * 0.92, h * 0.50, w, h * 0.54);
+        ctx.lineTo(w, h);
+        ctx.closePath();
+        ctx.fill();
+
+        // Shimmering pond on right for the whale
+        const whale = world.residents.find((r) => r.id === 'whale');
+        if (whale) {
+          const px = whale.groundX || whale.x;
+          const py = (whale.groundY || whale.y) + whale.radius * 0.34;
+          const prx = whale.radius * 1.65;
+          const pry = whale.radius * 0.66;
+          ctx.save();
+          ctx.fillStyle = theme.pondOuter;
+          ctx.beginPath();
+          ctx.ellipse(px, py, prx, pry, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.fillStyle = theme.pondInner;
+          ctx.beginPath();
+          ctx.ellipse(px, py - pry * 0.06, prx * 0.82, pry * 0.72, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+          ctx.lineWidth = 2.5;
+          for (let i = 0; i < 2; i++) {
+            const rp = ((world.time * 0.45 + i * 0.5) % 1);
+            ctx.globalAlpha = (1 - rp) * 0.65 * Math.max(0, 1 - lift * 1.2);
+            ctx.beginPath();
+            ctx.ellipse(px, py, prx * (0.45 + rp * 0.52), pry * (0.4 + rp * 0.52), 0, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+        ctx.restore();
+      }
+
+      // Foreground shelf: grassy meadow on ground -> morphs into dreamy pastel Starlight Cloud Shelf in Cosmos!
+      const shelfColor = lift > 0 ? lerpColor(theme.hillNear, '#6A58B8', lift) : theme.hillNear;
+      ctx.fillStyle = shelfColor;
       ctx.beginPath();
       ctx.moveTo(0, h);
       ctx.lineTo(0, h * 0.78);
@@ -209,52 +304,57 @@
       ctx.closePath();
       ctx.fill();
 
-      // Subtle sunny highlight edge on foreground hill
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
-      ctx.lineWidth = 4;
+      // Fluffy glowing starlight cloud edge when in Cosmos!
+      ctx.strokeStyle = lift > 0.3 ? 'rgba(255, 240, 255, 0.55)' : 'rgba(255, 255, 255, 0.28)';
+      ctx.lineWidth = 4 + lift * 2;
       ctx.beginPath();
       ctx.moveTo(0, h * 0.78);
       ctx.bezierCurveTo(w * 0.25, h * 0.73, w * 0.50, h * 0.79, w * 0.76, h * 0.74);
       ctx.bezierCurveTo(w * 0.88, h * 0.72, w * 0.96, h * 0.75, w, h * 0.77);
       ctx.stroke();
 
-      // Swaying grass tufts & tiny dots of wildflowers
-      world.grassTufts.forEach((tuft, idx) => {
-        const gx = tuft.nx * w;
-        const gy = tuft.ny * h;
-        const sway = Math.sin(world.time * 1.9 + tuft.phase) * 0.14 + Math.sin(world.time * 14) * tuft.wiggle * 0.45;
-        const sc = world.unit * 0.015 * tuft.size;
+      // Swaying grass tufts (fade out as we lift into space)
+      if (lift < 0.85) {
         ctx.save();
-        ctx.translate(gx, gy);
-        ctx.rotate(sway);
-        ctx.strokeStyle = 'rgba(42, 118, 64, 0.35)';
-        ctx.lineWidth = 2.6;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.quadraticCurveTo(-sc * 0.6, -sc, -sc * 0.9, -sc * 1.3);
-        ctx.moveTo(0, 0);
-        ctx.quadraticCurveTo(0, -sc * 1.1, sc * 0.1, -sc * 1.55);
-        ctx.moveTo(0, 0);
-        ctx.quadraticCurveTo(sc * 0.6, -sc, sc * 0.95, -sc * 1.2);
-        ctx.stroke();
-
-        // Tiny wildflower dot on every 3rd tuft
-        if (idx % 3 === 0) {
-          ctx.fillStyle = idx % 6 === 0 ? '#FFF4A3' : '#FFD1E6';
+        ctx.globalAlpha = Math.max(0, 1 - lift * 1.3);
+        world.grassTufts.forEach((tuft, idx) => {
+          const gx = tuft.nx * w;
+          const gy = tuft.ny * h + (tuft.ny < 0.75 ? groundDrop : 0);
+          const sway = Math.sin(world.time * 1.9 + tuft.phase) * 0.14 + Math.sin(world.time * 14) * tuft.wiggle * 0.45;
+          const sc = world.unit * 0.015 * tuft.size;
+          ctx.save();
+          ctx.translate(gx, gy);
+          ctx.rotate(sway);
+          ctx.strokeStyle = 'rgba(42, 118, 64, 0.35)';
+          ctx.lineWidth = 2.6;
+          ctx.lineCap = 'round';
           ctx.beginPath();
-          ctx.arc(sc * 0.1, -sc * 1.65, sc * 0.36, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.restore();
-      });
+          ctx.moveTo(0, 0);
+          ctx.quadraticCurveTo(-sc * 0.6, -sc, -sc * 0.9, -sc * 1.3);
+          ctx.moveTo(0, 0);
+          ctx.quadraticCurveTo(0, -sc * 1.1, sc * 0.1, -sc * 1.55);
+          ctx.moveTo(0, 0);
+          ctx.quadraticCurveTo(sc * 0.6, -sc, sc * 0.95, -sc * 1.2);
+          ctx.stroke();
 
-      // Fireflies at starry night
-      if (theme.fireflies) {
+          if (idx % 3 === 0) {
+            ctx.fillStyle = idx % 6 === 0 ? '#FFF4A3' : '#FFD1E6';
+            ctx.beginPath();
+            ctx.arc(sc * 0.1, -sc * 1.65, sc * 0.36, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        });
+        ctx.restore();
+      }
+
+      // Fireflies at starry night or Cosmos!
+      if (theme.fireflies || lift > 0.2) {
+        const fAlpha = Math.max(theme.fireflies ? 1 : 0, lift);
         world.fireflies.forEach((f) => {
           const fx = (f.nx + Math.sin(world.time * f.speed + f.phase) * 0.04) * w;
           const fy = (f.ny + Math.cos(world.time * f.speed * 1.3 + f.phase) * 0.03) * h;
-          const glow = 0.35 + 0.65 * Math.sin(world.time * 3 + f.phase);
+          const glow = (0.35 + 0.65 * Math.sin(world.time * 3 + f.phase)) * fAlpha;
           ctx.save();
           ctx.globalAlpha = glow * 0.85;
           ctx.fillStyle = '#FFF79A';
@@ -1930,6 +2030,376 @@
       }
       ctx.closePath();
       ctx.fill();
+    }
+
+    // --- GIANT SLEEPING HILL -> COSMIC SOUND-TITAN RENDERING ---
+
+    _drawHillSpiritOrTitan(ctx, world, w, h) {
+      const hill = world.hill;
+      if (!hill) return;
+      const t = world.time;
+      const lift = hill.liftProgress;
+
+      // 1. Before full liftoff: cute Sleeping Hill Face & 3 Glowing Awakening Heart-Buds on the green hill!
+      if (lift < 0.92) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, 1 - lift * 1.4);
+        const hx = hill.sleepX;
+        const hy = hill.sleepY - lift * h * 0.15;
+        const r = Math.min(w, h) * 0.088;
+        const breathe = Math.sin(t * 2.1) * 3.5;
+
+        ctx.translate(hx, hy + breathe);
+
+        // Warm awakening aura behind the sleeping hill as energy builds!
+        const energyRatio = Math.min(1, hill.energy / 10);
+        if (energyRatio > 0.05) {
+          const glowR = r * (1.2 + energyRatio * 1.0);
+          const g = ctx.createRadialGradient(0, -r * 0.1, r * 0.2, 0, -r * 0.1, glowR);
+          g.addColorStop(0, `rgba(255, 245, 160, ${0.22 + energyRatio * 0.45})`);
+          g.addColorStop(1, 'rgba(255, 200, 240, 0)');
+          ctx.fillStyle = g;
+          ctx.beginPath();
+          ctx.arc(0, -r * 0.1, glowR, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // 3 Glowing Awakening Heart-Buds arching above the hill's eyes (1 -> 2 -> 3 = LIFTOFF!)
+        const budThresholds = [3.2, 6.5, 9.8];
+        [-0.75, 0, 0.75].forEach((ox, i) => {
+          const bx = ox * r * 0.85;
+          const by = -r * (0.72 + (i === 1 ? 0.18 : 0));
+          const lit = hill.energy >= budThresholds[i];
+          const fillFrac = i === 0
+            ? Math.min(1, hill.energy / 3.2)
+            : i === 1
+            ? Math.max(0, Math.min(1, (hill.energy - 3.2) / 3.3))
+            : Math.max(0, Math.min(1, (hill.energy - 6.5) / 3.5));
+          const pop = 1 + (hill.budAnims[i] || 0) * 0.45;
+
+          ctx.save();
+          ctx.translate(bx, by);
+          ctx.scale(pop, pop);
+
+          // Soft socket ring
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 0.22, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          if (fillFrac > 0.02) {
+            ctx.fillStyle = lit ? (i === 0 ? '#FF85C0' : i === 1 ? '#FFE05C' : '#6FFFE9') : '#FFF4A3';
+            ctx.beginPath();
+            ctx.arc(0, 0, r * 0.2 * (0.35 + fillFrac * 0.65), 0, Math.PI * 2);
+            ctx.fill();
+          }
+          if (lit) {
+            ctx.fillStyle = '#FFFFFF';
+            this._drawFourPointStar(ctx, 0, 0, r * 0.24);
+          }
+          ctx.restore();
+        });
+
+        // Hill Eyes: Stage 0 = both peacefully sleeping; Stage 1 = left eye peeks open!; Stage 2 = BOTH eyes pop wide open!
+        const eyeSep = r * 0.48;
+        const eyeR = r * 0.16;
+        [-1, 1].forEach((side) => {
+          const ex = side * eyeSep;
+          const isOpen = (hill.stage === 1 && side === -1) || hill.stage >= 2;
+          if (isOpen) {
+            ctx.fillStyle = '#2F5E3F';
+            ctx.beginPath();
+            ctx.arc(ex + hill.lookX * 4, 0 + hill.lookY * 4, eyeR, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#FFFFFF';
+            this._drawFourPointStar(ctx, ex + hill.lookX * 4 - eyeR * 0.2, -eyeR * 0.25, eyeR * 0.65);
+          } else {
+            ctx.strokeStyle = '#3B784A';
+            ctx.lineWidth = 4;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.arc(ex, 4, eyeR * 1.15, Math.PI * 0.15, Math.PI * 0.85);
+            ctx.stroke();
+          }
+        });
+
+        // Rosy hill cheeks
+        ctx.fillStyle = hill.stage >= 2 ? 'rgba(255, 130, 185, 0.72)' : 'rgba(255, 150, 180, 0.42)';
+        ctx.beginPath();
+        ctx.ellipse(-r * 0.85, r * 0.14, r * 0.22, r * 0.13, 0, 0, Math.PI * 2);
+        ctx.ellipse(r * 0.85, r * 0.14, r * 0.22, r * 0.13, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Cozy smile (or wide excited grin in Stage 2!)
+        if (hill.stage >= 2) {
+          ctx.fillStyle = '#E05286';
+          ctx.strokeStyle = '#2F5E3F';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(0, r * 0.14, r * 0.24, 0, Math.PI);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        } else {
+          ctx.strokeStyle = '#3B784A';
+          ctx.lineWidth = 3.5;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.arc(0, r * 0.08, r * 0.18, 0.18 * Math.PI, 0.82 * Math.PI);
+          ctx.stroke();
+
+          // Cute floating snoring sound-bubble when peacefully asleep (Stage 0)
+          if (hill.stage === 0) {
+            const p = (t * 0.5) % 1;
+            ctx.globalAlpha = Math.sin(p * Math.PI) * 0.65;
+            ctx.fillStyle = '#FFFFFF';
+            ctx.beginPath();
+            ctx.arc(r * 0.3 + p * r * 0.4, r * 0.05 - p * r * 0.65, r * (0.08 + p * 0.08), 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        ctx.restore();
+      }
+
+      // 2. COSMIC SOUND-TITAN (rises majestically into center sky during & after Stage 3 Liftoff!)
+      if (lift > 0.04) {
+        const r = hill.radius;
+        const primaryVoice = VOICES[hill.recipe.voices[0]] || VOICES.harp;
+        const secondVoice = hill.recipe.voices[1] ? VOICES[hill.recipe.voices[1]] : null;
+        const singProg = hill.singTimer > 0 ? Math.sin((hill.singTimer / hill.singDuration) * Math.PI) : 0;
+        const mouthAmt = Math.max(hill.mouthOpen, singProg);
+        const floatY = Math.sin(t * 2.1) * 10;
+
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, lift * 1.35);
+        ctx.translate(hill.x, hill.y + floatY);
+
+        const popScale = (0.55 + lift * 0.45) * (1 + hill.hoverGlow * 0.08);
+        const sx = popScale * (1 - hill.squash * 0.16);
+        const sy = popScale * (1 + hill.squash * 0.16);
+        ctx.scale(sx, sy);
+
+        if (hill.recipe.wobble) {
+          const sh = Math.sin(t * 11) * 0.12;
+          ctx.transform(1, 0, sh, 1, 0, 0);
+        }
+
+        // Radiant cosmic halo behind the Giant Titan
+        const haloR = r * (1.85 + singProg * 0.35 + hill.hoverGlow * 0.25);
+        const hGrad = ctx.createRadialGradient(0, 0, r * 0.4, 0, 0, haloR);
+        hGrad.addColorStop(0, primaryVoice.light);
+        hGrad.addColorStop(0.55, 'rgba(255, 220, 255, 0.28)');
+        hGrad.addColorStop(1, 'rgba(180, 220, 255, 0)');
+        ctx.fillStyle = hGrad;
+        ctx.beginPath();
+        ctx.arc(0, 0, haloR, 0, Math.PI * 2);
+        ctx.fill();
+
+        // GIANT PASTEL RAINBOW WINGS flapping gracefully on both sides!
+        const flapAngle = Math.sin(t * 3.2 + hill.wingFlap) * 0.22 + singProg * 0.28;
+        const wingColors = ['#FF8EC7', '#FFE066', '#7EF5B5', '#7CE8FF'];
+        [-1, 1].forEach((side) => {
+          ctx.save();
+          ctx.translate(side * r * 0.85, r * 0.05);
+          ctx.scale(side, 1);
+          ctx.rotate(-0.18 + flapAngle);
+          for (let f = 0; f < 4; f++) {
+            ctx.save();
+            ctx.rotate(f * 0.24 - 0.32);
+            ctx.fillStyle = wingColors[f];
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.ellipse(r * (0.68 - f * 0.08), 0, r * (0.66 - f * 0.08), r * 0.22, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+          }
+          ctx.restore();
+        });
+
+        // Harp giant cosmic petal ring BEHIND Titan when wearing Harp!
+        if (hill.recipe.voices.includes('harp')) {
+          this._drawHarpMutationBack(ctx, r * 1.15, t * 0.8);
+        }
+
+        // Giant Fluffy Pastel Cloud-Hill Titan Body (clean seamless silhouette!)
+        const bodyPuffs = [
+          [-r * 0.62, r * 0.18, r * 0.52],
+          [-r * 0.26, -r * 0.32, r * 0.56],
+          [r * 0.26, -r * 0.32, r * 0.56],
+          [r * 0.62, r * 0.18, r * 0.52],
+          [0, r * 0.14, r * 0.72],
+        ];
+        ctx.fillStyle = '#FFFFFF';
+        bodyPuffs.forEach(([px, py, pr]) => {
+          ctx.beginPath();
+          ctx.arc(px, py, pr + 4.5, 0, Math.PI * 2);
+          ctx.fill();
+        });
+
+        const bodyGrad = ctx.createLinearGradient(-r, -r, r, r);
+        bodyGrad.addColorStop(0, primaryVoice.light);
+        bodyGrad.addColorStop(0.55, secondVoice ? secondVoice.light : '#E8FFF6');
+        bodyGrad.addColorStop(1, primaryVoice.color);
+        ctx.fillStyle = bodyGrad;
+        bodyPuffs.forEach(([px, py, pr]) => {
+          ctx.beginPath();
+          ctx.arc(px, py, pr, 0, Math.PI * 2);
+          ctx.fill();
+        });
+
+        // Soft belly shimmer highlight
+        ctx.fillStyle = 'rgba(255,255,255,0.45)';
+        ctx.beginPath();
+        ctx.ellipse(0, -r * 0.38, r * 0.42, r * 0.18, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // GIANT TITAN COSTUME MUTATIONS matching its current voice(s)!
+        const titanFakeRes = { id: 'titan', recipe: hill.recipe };
+        this._drawMutationsOverlay(ctx, titanFakeRes, r * 0.98, t);
+
+        // Giant joyful face with big twinkling star eyes & wide magnetic singing mouth!
+        this._drawSimpleFace(
+          ctx,
+          0,
+          r * 0.08,
+          r * 0.78,
+          Math.max(0.22, mouthAmt),
+          hill.blinking > 0,
+          hill.lookX,
+          hill.lookY,
+          true,
+          hill.recipe.wobble
+        );
+
+        ctx.restore();
+      }
+    }
+
+    // Sky-wide Universe Weather objects spawned by the Giant Cosmic Titan!
+    _drawCosmicWeatherBack(ctx, world, w, h) {
+      if (!world.cosmicEffects || world.cosmicEffects.length === 0) return;
+      world.cosmicEffects.forEach((ef) => {
+        const alpha = Math.min(1, ef.life / 0.6) * Math.min(1, (ef.maxLife - ef.life) * 3.5);
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, alpha);
+        ctx.translate(ef.x, ef.y);
+        ctx.rotate(ef.rot);
+
+        if (ef.kind === 'catConstellation') {
+          const s = ef.size;
+          ctx.strokeStyle = '#FF9CE0';
+          ctx.fillStyle = 'rgba(255, 130, 210, 0.25)';
+          ctx.lineWidth = 3.5;
+          ctx.beginPath();
+          ctx.arc(0, 0, s, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          // Glowing cat ears
+          [-1, 1].forEach((side) => {
+            ctx.beginPath();
+            ctx.moveTo(side * s * 0.85, -s * 0.45);
+            ctx.lineTo(side * s * 0.95, -s * 1.45);
+            ctx.lineTo(side * s * 0.2, -s * 0.92);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          });
+          ctx.fillStyle = '#FFFCE0';
+          this._drawFourPointStar(ctx, -s * 0.35, -s * 0.1, s * 0.22);
+          this._drawFourPointStar(ctx, s * 0.35, -s * 0.1, s * 0.22);
+        } else if (ef.kind === 'steamRing') {
+          ctx.strokeStyle = ef.color;
+          ctx.lineWidth = 6 * (ef.life / ef.maxLife);
+          ctx.beginPath();
+          ctx.arc(0, 0, ef.size, 0, Math.PI * 2);
+          ctx.stroke();
+        } else if (ef.kind === 'auroraDrop') {
+          const s = ef.size;
+          ctx.fillStyle = ef.color;
+          ctx.beginPath();
+          ctx.moveTo(0, -s * 1.4);
+          ctx.quadraticCurveTo(s * 0.9, s * 0.2, 0, s * 0.9);
+          ctx.quadraticCurveTo(-s * 0.9, s * 0.2, 0, -s * 1.4);
+          ctx.fill();
+          ctx.fillStyle = '#FFFFFF';
+          ctx.beginPath();
+          ctx.arc(-s * 0.18, -s * 0.1, s * 0.22, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (ef.kind === 'starFlower') {
+          const s = ef.size;
+          for (let p = 0; p < 6; p++) {
+            ctx.save();
+            ctx.rotate((p / 6) * Math.PI * 2);
+            ctx.fillStyle = p % 2 === 0 ? '#FFE066' : '#FF9AD5';
+            ctx.beginPath();
+            ctx.ellipse(0, -s * 0.65, s * 0.28, s * 0.55, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+          ctx.fillStyle = '#FFFFFF';
+          ctx.beginPath();
+          ctx.arc(0, 0, s * 0.34, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        ctx.restore();
+      });
+    }
+
+    // Glowing golden orbs flying from every player tap into the Sleeping Hill!
+    _drawEnergySparks(ctx, world) {
+      if (!world.energySparks || world.energySparks.length === 0) return;
+      world.energySparks.forEach((sp) => {
+        ctx.save();
+        ctx.fillStyle = 'rgba(255, 240, 140, 0.42)';
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, 16, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#FFFCE0';
+        this._drawFourPointStar(ctx, sp.x, sp.y, 11);
+        ctx.restore();
+      });
+    }
+
+    // Playful visible arcing Sound-Blob tossed by the Hill in Stages 1 & 2 (show-don't-tell!)
+    _drawAutoSwaps(ctx, world) {
+      if (!world.autoSwaps || world.autoSwaps.length === 0) return;
+      world.autoSwaps.forEach((sw) => {
+        const v = VOICES[sw.recipe.voices[0]] || VOICES.meow;
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+        ctx.lineWidth = 4;
+        ctx.setLineDash([8, 8]);
+        ctx.beginPath();
+        ctx.moveTo(sw.sx, sw.sy);
+        ctx.quadraticCurveTo(sw.mx, sw.my, sw.tx, sw.ty);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.translate(sw.x, sw.y);
+        ctx.fillStyle = v.light;
+        ctx.globalAlpha = 0.45;
+        ctx.beginPath();
+        ctx.arc(0, 0, 34, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = v.color;
+        ctx.strokeStyle = '#FFFFFF';
+        ctx.lineWidth = 3.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 24, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        this._drawBlobMiniTrait(ctx, sw.recipe.voices[0], 0, -24, 11, world.time);
+        this._drawSimpleFace(ctx, 0, 2, 20, 0.45, false, 0, 0);
+        ctx.restore();
+      });
     }
   }
 
