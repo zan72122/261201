@@ -1,16 +1,13 @@
-// Warm, storybook Web Audio API toy-orchestra & foley synthesizer
+// Realistic physical Web Audio API foley synthesizer (wood, glass, water, bubbles, popcorn, wind, animals)
 (function (global) {
   'use strict';
 
-  const PENTA = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51];
-  const XYLOPHONE = [523.25, 587.33, 659.25, 698.46, 783.99, 880.0, 987.77, 1046.5];
-
-  class ToyAudio {
+  class FoleyAudio {
     constructor() {
       this.ctx = null;
       this.muted = false;
       this.master = null;
-      this.unlocked = false;
+      this.lastCollisionTime = 0;
     }
 
     ensure() {
@@ -20,24 +17,23 @@
         if (!AudioCtx) return null;
         this.ctx = new AudioCtx();
         this.master = this.ctx.createGain();
-        this.master.gain.value = 0.42;
+        this.master.gain.value = 0.45;
         this.master.connect(this.ctx.destination);
       }
       if (this.ctx.state === 'suspended') {
         this.ctx.resume().catch(() => {});
       }
-      this.unlocked = true;
       return this.ctx;
     }
 
     setMuted(m) {
       this.muted = !!m;
       if (this.master && this.ctx) {
-        this.master.gain.setTargetAtTime(this.muted ? 0 : 0.42, this.ctx.currentTime, 0.03);
+        this.master.gain.setTargetAtTime(this.muted ? 0 : 0.45, this.ctx.currentTime, 0.03);
       }
     }
 
-    tone({ freq = 523, endFreq = null, type = 'sine', duration = 0.24, gain = 0.28, delay = 0, attack = 0.012 }) {
+    tone({ freq = 440, endFreq = null, type = 'sine', duration = 0.14, gain = 0.2, delay = 0, attack = 0.005 }) {
       const ctx = this.ensure();
       if (!ctx) return;
       const t = ctx.currentTime + delay;
@@ -46,7 +42,7 @@
       osc.type = type;
       osc.frequency.setValueAtTime(freq, t);
       if (endFreq !== null) {
-        osc.frequency.exponentialRampToValueAtTime(Math.max(30, endFreq), t + duration);
+        osc.frequency.exponentialRampToValueAtTime(Math.max(24, endFreq), t + duration);
       }
       g.gain.setValueAtTime(0.0001, t);
       g.gain.linearRampToValueAtTime(gain, t + attack);
@@ -57,7 +53,7 @@
       osc.stop(t + duration + 0.02);
     }
 
-    noiseBurst({ duration = 0.14, gain = 0.12, filterFreq = 1200, q = 1.2, delay = 0 }) {
+    noise({ duration = 0.12, gain = 0.15, filterType = 'bandpass', freq = 1200, endFreq = null, q = 1.4, delay = 0, attack = 0.008 }) {
       const ctx = this.ensure();
       if (!ctx) return;
       const t = ctx.currentTime + delay;
@@ -65,254 +61,219 @@
       const buf = ctx.createBuffer(1, len, ctx.sampleRate);
       const data = buf.getChannelData(0);
       for (let i = 0; i < len; i++) {
-        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.45));
+        data[i] = Math.random() * 2 - 1;
       }
       const src = ctx.createBufferSource();
       src.buffer = buf;
       const filt = ctx.createBiquadFilter();
-      filt.type = 'bandpass';
-      filt.frequency.setValueAtTime(filterFreq, t);
+      filt.type = filterType;
+      filt.frequency.setValueAtTime(freq, t);
+      if (endFreq !== null) {
+        filt.frequency.exponentialRampToValueAtTime(Math.max(60, endFreq), t + duration);
+      }
       filt.Q.value = q;
       const g = ctx.createGain();
-      g.gain.setValueAtTime(gain, t);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(gain, t + attack);
       g.gain.exponentialRampToValueAtTime(0.0001, t + duration);
       src.connect(filt);
       filt.connect(g);
       g.connect(this.master);
       src.start(t);
+      src.stop(t + duration + 0.02);
     }
 
-    tap(idx = 0) {
-      const f = PENTA[Math.abs(idx) % PENTA.length];
-      this.tone({ freq: f, endFreq: f * 1.03, type: 'triangle', duration: 0.22, gain: 0.25 });
-      this.tone({ freq: f * 2, type: 'sine', duration: 0.14, gain: 0.09, delay: 0.01 });
+    canCollide() {
+      const now = performance.now();
+      if (now - this.lastCollisionTime < 42) return false;
+      this.lastCollisionTime = now;
+      return true;
     }
 
-    tasselBell() {
-      this.tone({ freq: 1174.66, type: 'sine', duration: 0.45, gain: 0.24 });
-      this.tone({ freq: 1567.98, type: 'sine', duration: 0.42, gain: 0.16, delay: 0.05 });
-      this.tone({ freq: 2349.32, type: 'sine', duration: 0.35, gain: 0.08, delay: 0.08 });
+    woodClack(strength = 0.6) {
+      if (!this.canCollide()) return;
+      const s = Math.min(1, Math.max(0.15, strength));
+      const base = 240 + Math.random() * 110;
+      this.tone({ freq: base, endFreq: base * 0.65, type: 'triangle', duration: 0.065, gain: 0.24 * s, attack: 0.002 });
+      this.noise({ duration: 0.035, gain: 0.14 * s, freq: 950, q: 2.2, attack: 0.002 });
     }
 
-    tasselTick(ratio) {
-      const f = 440 + ratio * 460;
-      this.tone({ freq: f, endFreq: f * 1.08, type: 'sine', duration: 0.08, gain: 0.12 });
+    glassClink(strength = 0.6) {
+      if (!this.canCollide()) return;
+      const s = Math.min(1, Math.max(0.15, strength));
+      const f = 1950 + Math.random() * 750;
+      this.tone({ freq: f, type: 'sine', duration: 0.14, gain: 0.14 * s, attack: 0.002 });
+      this.tone({ freq: f * 1.48, type: 'sine', duration: 0.09, gain: 0.07 * s, attack: 0.002 });
     }
 
-    flip(toSideB) {
-      const notes = toSideB ? [523.25, 659.25, 783.99, 1046.5, 1318.51] : [1318.51, 1046.5, 783.99, 659.25, 523.25];
-      notes.forEach((f, i) => {
-        this.tone({ freq: f, type: 'sine', duration: 0.36, gain: 0.18, delay: i * 0.055 });
-        this.tone({ freq: f * 1.5, type: 'triangle', duration: 0.2, gain: 0.06, delay: i * 0.055 + 0.01 });
-      });
-      this.noiseBurst({ duration: 0.35, gain: 0.09, filterFreq: toSideB ? 900 : 1400, q: 0.8, delay: 0.04 });
-      this.tone({ freq: toSideB ? 392 : 523.25, endFreq: toSideB ? 523.25 : 659.25, type: 'triangle', duration: 0.28, gain: 0.2, delay: 0.44 });
+    metalTap() {
+      this.tone({ freq: 520, endFreq: 490, type: 'triangle', duration: 0.12, gain: 0.18, attack: 0.002 });
+      this.tone({ freq: 1180, type: 'sine', duration: 0.16, gain: 0.09, attack: 0.002 });
     }
 
-    rain() {
-      for (let i = 0; i < 4; i++) {
-        const f = 780 + Math.random() * 680;
-        this.tone({ freq: f, endFreq: f * 1.32, type: 'sine', duration: 0.11, gain: 0.14, delay: i * 0.065 });
+    rubberBounce(strength = 0.7) {
+      const s = Math.min(1, Math.max(0.2, strength));
+      this.tone({ freq: 145 + Math.random() * 25, endFreq: 88, type: 'sine', duration: 0.15, gain: 0.3 * s, attack: 0.004 });
+      this.tone({ freq: 240, endFreq: 160, type: 'triangle', duration: 0.07, gain: 0.12 * s, attack: 0.003 });
+    }
+
+    popcornPop(count = 1) {
+      for (let i = 0; i < count; i++) {
+        const d = i * (0.045 + Math.random() * 0.04);
+        const f = 320 + Math.random() * 290;
+        this.tone({ freq: f * 0.62, endFreq: f * 1.65, type: 'sine', duration: 0.05, gain: 0.24, delay: d, attack: 0.002 });
+        this.noise({ duration: 0.032, gain: 0.18, freq: 1700 + Math.random() * 900, q: 1.5, delay: d, attack: 0.002 });
       }
     }
 
-    munch() {
-      this.noiseBurst({ duration: 0.09, gain: 0.16, filterFreq: 1800, q: 1.5, delay: 0 });
-      this.noiseBurst({ duration: 0.09, gain: 0.16, filterFreq: 2100, q: 1.5, delay: 0.13 });
-      this.tone({ freq: 587.33, endFreq: 880, type: 'triangle', duration: 0.22, gain: 0.22, delay: 0.22 });
-      this.tone({ freq: 1046.5, type: 'sine', duration: 0.3, gain: 0.18, delay: 0.3 });
+    lidRattle() {
+      for (let i = 0; i < 4; i++) {
+        this.tone({ freq: 1450 + (i % 2) * 320, type: 'sine', duration: 0.055, gain: 0.09, delay: i * 0.055, attack: 0.002 });
+        this.noise({ duration: 0.03, gain: 0.07, freq: 2600, q: 2.5, delay: i * 0.055, attack: 0.002 });
+      }
     }
 
-    scoop(level) {
-      const f = 360 + level * 110;
-      this.tone({ freq: f * 0.72, endFreq: f * 1.25, type: 'sine', duration: 0.18, gain: 0.28 });
-      this.tone({ freq: f * 1.5, type: 'triangle', duration: 0.2, gain: 0.14, delay: 0.07 });
+    waterPour() {
+      this.noise({ duration: 0.42, gain: 0.12, filterType: 'bandpass', freq: 1150, endFreq: 1650, q: 1.8, attack: 0.04 });
+      for (let i = 0; i < 5; i++) {
+        const f = 480 + i * 75 + Math.random() * 90;
+        this.tone({ freq: f * 0.85, endFreq: f * 1.28, type: 'sine', duration: 0.075, gain: 0.1, delay: i * 0.06 });
+      }
     }
 
-    knock() {
-      this.tone({ freq: 290, endFreq: 160, type: 'triangle', duration: 0.08, gain: 0.28, delay: 0 });
-      this.tone({ freq: 330, endFreq: 180, type: 'triangle', duration: 0.08, gain: 0.26, delay: 0.11 });
-      [1046.5, 1318.5, 1568].forEach((f, i) => {
-        this.tone({ freq: f, type: 'sine', duration: 0.2, gain: 0.14, delay: 0.2 + i * 0.055 });
-      });
+    waterSplash(size = 0.7) {
+      this.noise({ duration: 0.22, gain: 0.16 * size, filterType: 'bandpass', freq: 1350, endFreq: 680, q: 1.0, attack: 0.008 });
+      this.tone({ freq: 340, endFreq: 560, type: 'sine', duration: 0.08, gain: 0.11 * size, delay: 0.02 });
     }
 
-    musicBox() {
-      const notes = [1046.5, 1318.51, 1567.98, 2093.0];
-      notes.forEach((f, i) => {
-        this.tone({ freq: f, type: 'sine', duration: 0.42, gain: 0.14, delay: i * 0.075 });
-      });
+    soapPump() {
+      this.noise({ duration: 0.11, gain: 0.14, freq: 880, endFreq: 1450, q: 1.6, attack: 0.01 });
+      this.tone({ freq: 260, endFreq: 420, type: 'sine', duration: 0.09, gain: 0.14 });
     }
 
-    boing(pitch = 1) {
+    bubblePop(radius = 20) {
+      const f = Math.max(420, 1280 - radius * 16 + (Math.random() - 0.5) * 140);
+      this.tone({ freq: f * 0.75, endFreq: f * 1.45, type: 'sine', duration: 0.048, gain: 0.19, attack: 0.002 });
+    }
+
+    spongeSquish() {
+      this.noise({ duration: 0.16, gain: 0.13, freq: 920, endFreq: 1700, q: 2.0, attack: 0.02 });
+    }
+
+    duckSqueak() {
+      this.tone({ freq: 860, endFreq: 1180, type: 'triangle', duration: 0.11, gain: 0.18, attack: 0.008 });
+      this.tone({ freq: 1120, endFreq: 760, type: 'triangle', duration: 0.1, gain: 0.14, delay: 0.09, attack: 0.005 });
+    }
+
+    catPurr() {
+      // Gentle natural cat chirp-trill ("prrrt!")
       const ctx = this.ensure();
       if (!ctx) return;
       const t = ctx.currentTime;
       const osc = ctx.createOscillator();
       const lfo = ctx.createOscillator();
-      const lfoGain = ctx.createGain();
+      const lfoG = ctx.createGain();
       const g = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(190 * pitch, t);
-      osc.frequency.exponentialRampToValueAtTime(340 * pitch, t + 0.35);
-      lfo.frequency.value = 18;
-      lfoGain.gain.value = 34 * pitch;
-      lfo.connect(lfoGain);
-      lfoGain.connect(osc.frequency);
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(340, t);
+      osc.frequency.exponentialRampToValueAtTime(520, t + 0.24);
+      lfo.frequency.value = 26;
+      lfoG.gain.value = 28;
+      lfo.connect(lfoG);
+      lfoG.connect(osc.frequency);
       g.gain.setValueAtTime(0.001, t);
-      g.gain.linearRampToValueAtTime(0.28, t + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
+      g.gain.linearRampToValueAtTime(0.14, t + 0.04);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.34);
       osc.connect(g);
       g.connect(this.master);
       osc.start(t);
       lfo.start(t);
-      osc.stop(t + 0.44);
-      lfo.stop(t + 0.44);
+      osc.stop(t + 0.36);
+      lfo.stop(t + 0.36);
     }
 
-    pour() {
+    birdChirp() {
+      // Natural sparrow "chun-chun!"
+      [0, 0.14].forEach(d => {
+        this.tone({ freq: 2400, endFreq: 3350, type: 'sine', duration: 0.06, gain: 0.12, delay: d, attack: 0.004 });
+        this.tone({ freq: 3250, endFreq: 2150, type: 'sine', duration: 0.055, gain: 0.1, delay: d + 0.05, attack: 0.003 });
+      });
+    }
+
+    leafRustle() {
+      this.noise({ duration: 0.18, gain: 0.1, filterType: 'highpass', freq: 1900, q: 0.9, attack: 0.02 });
+    }
+
+    windGust(strength = 0.7) {
+      this.noise({ duration: 0.85, gain: 0.18 * strength, filterType: 'bandpass', freq: 380, endFreq: 820, q: 1.5, attack: 0.18 });
+      this.noise({ duration: 0.65, gain: 0.1 * strength, filterType: 'highpass', freq: 1800, q: 0.8, delay: 0.12, attack: 0.1 });
+    }
+
+    pullChain() {
+      this.tone({ freq: 2200, type: 'sine', duration: 0.045, gain: 0.12, attack: 0.002 });
+      this.tone({ freq: 2850, type: 'sine', duration: 0.05, gain: 0.11, delay: 0.045, attack: 0.002 });
+      this.noise({ duration: 0.04, gain: 0.09, freq: 3400, q: 2.0, delay: 0.02, attack: 0.002 });
+    }
+
+    flipWhoosh() {
+      this.noise({ duration: 0.45, gain: 0.13, filterType: 'bandpass', freq: 320, endFreq: 680, q: 1.1, attack: 0.08 });
+      this.tone({ freq: 190, endFreq: 270, type: 'sine', duration: 0.34, gain: 0.08, attack: 0.04 });
+    }
+
+    stageSwitch() {
+      this.noise({ duration: 0.18, gain: 0.08, freq: 900, q: 1.0, attack: 0.02 });
+      this.woodClack(0.45);
+    }
+
+    readyAlert() {
+      this.tone({ freq: 620, endFreq: 740, type: 'sine', duration: 0.16, gain: 0.14 });
+    }
+
+    cakeRise() {
+      // Soft baking steam hiss -> gentle rising pillowy swell -> crisp glass lid lift clink!
+      this.noise({ duration: 0.9, gain: 0.11, filterType: 'bandpass', freq: 1400, endFreq: 2100, q: 1.5, attack: 0.15 });
+      this.tone({ freq: 165, endFreq: 310, type: 'sine', duration: 0.95, gain: 0.18, delay: 0.08, attack: 0.12 });
+      this.tone({ freq: 1950, type: 'sine', duration: 0.16, gain: 0.12, delay: 0.48, attack: 0.004 });
+      this.tone({ freq: 245, endFreq: 210, type: 'triangle', duration: 0.24, gain: 0.18, delay: 0.92, attack: 0.02 });
+    }
+
+    cakeJiggle() {
+      this.tone({ freq: 175, endFreq: 135, type: 'sine', duration: 0.18, gain: 0.22, attack: 0.008 });
+      this.tone({ freq: 230, endFreq: 185, type: 'triangle', duration: 0.14, gain: 0.1, delay: 0.04 });
+    }
+
+    giantBubbleGrow() {
+      // Slow resonant ascending stretchy soapy hum -> delicate release shimmer
+      this.tone({ freq: 220, endFreq: 510, type: 'sine', duration: 1.15, gain: 0.16, attack: 0.14 });
+      this.tone({ freq: 440, endFreq: 760, type: 'sine', duration: 0.85, gain: 0.07, delay: 0.22, attack: 0.12 });
+      this.noise({ duration: 0.45, gain: 0.06, filterType: 'bandpass', freq: 1200, endFreq: 1800, q: 2.0, delay: 0.1 });
+    }
+
+    giantBubblePop() {
+      // ONE deeply satisfying, crisp, resonant big wet PACHIN! + gentle droplet patter
+      this.tone({ freq: 340, endFreq: 980, type: 'sine', duration: 0.075, gain: 0.34, attack: 0.002 });
+      this.noise({ duration: 0.07, gain: 0.22, filterType: 'bandpass', freq: 1600, q: 1.3, attack: 0.002 });
       for (let i = 0; i < 6; i++) {
-        const f = 420 + i * 75 + Math.random() * 40;
-        this.tone({ freq: f, endFreq: f * 1.28, type: 'sine', duration: 0.11, gain: 0.16, delay: i * 0.055 });
+        const f = 520 + Math.random() * 480;
+        this.tone({ freq: f * 0.85, endFreq: f * 1.25, type: 'sine', duration: 0.07, gain: 0.09, delay: 0.14 + i * 0.055 });
       }
     }
 
-    flame(level) {
-      const f = 660 + level * 140;
-      this.noiseBurst({ duration: 0.1, gain: 0.1, filterFreq: 2400, q: 1.0 });
-      this.tone({ freq: f, endFreq: f * 1.4, type: 'sine', duration: 0.25, gain: 0.2 });
+    sunflowerGrow() {
+      // Botanical leafy stem stretch -> crisp sunlit petal unfurl -> happy sparrow chirp!
+      this.noise({ duration: 0.8, gain: 0.09, filterType: 'bandpass', freq: 950, endFreq: 1750, q: 1.4, attack: 0.12 });
+      this.tone({ freq: 240, endFreq: 480, type: 'triangle', duration: 0.9, gain: 0.14, delay: 0.05, attack: 0.14 });
+      this.tone({ freq: 523.25, type: 'sine', duration: 0.38, gain: 0.11, delay: 0.88, attack: 0.04 });
+      setTimeout(() => this.birdChirp(), 1050);
     }
 
-    bell() {
-      const base = 587.33;
-      this.tone({ freq: base, type: 'sine', duration: 0.9, gain: 0.24 });
-      this.tone({ freq: base * 2.0, type: 'sine', duration: 0.65, gain: 0.13, delay: 0.01 });
-      this.tone({ freq: base * 3.01, type: 'sine', duration: 0.45, gain: 0.07, delay: 0.015 });
-    }
-
-    trumpet() {
-      this.tone({ freq: 340, endFreq: 680, type: 'triangle', duration: 0.28, gain: 0.26 });
-      this.tone({ freq: 680, endFreq: 860, type: 'sine', duration: 0.2, gain: 0.18, delay: 0.14 });
-      for (let i = 0; i < 3; i++) {
-        this.tone({ freq: 880 + i * 180, endFreq: 1120 + i * 210, type: 'sine', duration: 0.1, gain: 0.13, delay: 0.22 + i * 0.06 });
+    waterCanPour() {
+      this.noise({ duration: 0.48, gain: 0.11, filterType: 'bandpass', freq: 1550, endFreq: 2100, q: 1.6, attack: 0.05 });
+      for (let i = 0; i < 4; i++) {
+        this.tone({ freq: 620 + i * 95, endFreq: 760 + i * 95, type: 'sine', duration: 0.07, gain: 0.08, delay: i * 0.07 });
       }
-    }
-
-    pop(level = 1) {
-      const count = 2 + Math.min(3, level);
-      for (let i = 0; i < count; i++) {
-        const d = i * 0.07;
-        const f = 320 + Math.random() * 260 + level * 60;
-        this.tone({ freq: f * 0.6, endFreq: f * 1.7, type: 'sine', duration: 0.075, gain: 0.25, delay: d });
-        this.noiseBurst({ duration: 0.05, gain: 0.12, filterFreq: 1900, q: 1.4, delay: d });
-      }
-    }
-
-    drum() {
-      this.tone({ freq: 170, endFreq: 72, type: 'sine', duration: 0.24, gain: 0.36 });
-      this.tone({ freq: 260, endFreq: 120, type: 'triangle', duration: 0.12, gain: 0.18 });
-      this.noiseBurst({ duration: 0.06, gain: 0.1, filterFreq: 900, q: 1.0 });
-    }
-
-    poof() {
-      this.noiseBurst({ duration: 0.18, gain: 0.15, filterFreq: 1100, q: 0.7 });
-      this.tone({ freq: 523.25, endFreq: 1046.5, type: 'sine', duration: 0.25, gain: 0.2, delay: 0.04 });
-      this.tone({ freq: 1318.5, type: 'triangle', duration: 0.24, gain: 0.14, delay: 0.12 });
-    }
-
-    spin() {
-      const notes = [587.33, 783.99, 987.77, 1174.66, 1567.98];
-      notes.forEach((f, i) => {
-        this.tone({ freq: f, type: 'triangle', duration: 0.16, gain: 0.14, delay: i * 0.045 });
-      });
-    }
-
-    xylophone(idx) {
-      const f = XYLOPHONE[Math.abs(idx) % XYLOPHONE.length];
-      this.tone({ freq: f, type: 'sine', duration: 0.36, gain: 0.26 });
-      this.tone({ freq: f * 3, type: 'sine', duration: 0.12, gain: 0.06 });
-    }
-
-    hopIn() {
-      this.tone({ freq: 440, endFreq: 660, type: 'sine', duration: 0.15, gain: 0.24 });
-      this.tone({ freq: 659.25, endFreq: 880, type: 'triangle', duration: 0.22, gain: 0.22, delay: 0.09 });
-    }
-
-    miracle() {
-      const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98];
-      notes.forEach((f, i) => {
-        this.tone({ freq: f, type: 'sine', duration: 0.5, gain: 0.22, delay: i * 0.07 });
-        this.tone({ freq: f * 2, type: 'sine', duration: 0.3, gain: 0.08, delay: i * 0.07 + 0.02 });
-      });
-    }
-
-    celebration() {
-      const melody = [
-        [523.25, 0.00], [659.25, 0.11], [783.99, 0.22], [1046.5, 0.34],
-        [880.00, 0.50], [1046.5, 0.62], [1318.51, 0.74], [1567.98, 0.90]
-      ];
-      melody.forEach(([f, d]) => {
-        this.tone({ freq: f, type: 'triangle', duration: 0.45, gain: 0.22, delay: d });
-        this.tone({ freq: f * 2, type: 'sine', duration: 0.32, gain: 0.09, delay: d + 0.02 });
-      });
-    }
-
-    worldSwitch() {
-      this.noiseBurst({ duration: 0.18, gain: 0.08, filterFreq: 1300, q: 0.9 });
-      this.tone({ freq: 523.25, type: 'sine', duration: 0.25, gain: 0.18, delay: 0.02 });
-      this.tone({ freq: 783.99, type: 'sine', duration: 0.28, gain: 0.18, delay: 0.09 });
-    }
-
-    chargeSpark(ratio = 0.5) {
-      const f = 620 + ratio * 520;
-      this.tone({ freq: f, endFreq: f * 1.15, type: 'sine', duration: 0.12, gain: 0.09 });
-    }
-
-    chargeReady() {
-      [783.99, 1046.5, 1318.51, 1567.98].forEach((f, i) => {
-        this.tone({ freq: f, type: 'sine', duration: 0.34, gain: 0.18, delay: i * 0.065 });
-      });
-    }
-
-    wonderLaunch() {
-      // Kaleidoscope rising spin fanfare -> joyful PON! chord
-      const sweep = [392.0, 440.0, 523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51, 1567.98];
-      sweep.forEach((f, i) => {
-        this.tone({ freq: f, type: 'triangle', duration: 0.32, gain: 0.16, delay: i * 0.065 });
-        this.tone({ freq: f * 2, type: 'sine', duration: 0.22, gain: 0.07, delay: i * 0.065 + 0.015 });
-      });
-      this.noiseBurst({ duration: 0.65, gain: 0.12, filterFreq: 1350, q: 0.7, delay: 0.15 });
-      // Grand landing rainbow chord!
-      [523.25, 659.25, 783.99, 1046.5, 1567.98].forEach((f, i) => {
-        this.tone({ freq: f, type: 'sine', duration: 0.95, gain: 0.18, delay: 0.76 + i * 0.025 });
-      });
-    }
-
-    wonderExit() {
-      [1046.5, 783.99, 659.25, 523.25].forEach((f, i) => {
-        this.tone({ freq: f, type: 'sine', duration: 0.28, gain: 0.16, delay: i * 0.055 });
-      });
-    }
-
-    ribbonNote(idx = 0) {
-      const f = PENTA[Math.abs(idx) % PENTA.length];
-      this.tone({ freq: f, type: 'sine', duration: 0.28, gain: 0.11 });
-      this.tone({ freq: f * 2, type: 'sine', duration: 0.16, gain: 0.04, delay: 0.01 });
-    }
-
-    somersault() {
-      this.tone({ freq: 440, endFreq: 987.77, type: 'sine', duration: 0.22, gain: 0.22 });
-      this.tone({ freq: 987.77, endFreq: 659.25, type: 'triangle', duration: 0.2, gain: 0.16, delay: 0.14 });
-    }
-
-    sunMoonBoom() {
-      const chord = [523.25, 659.25, 783.99, 1046.5, 1318.51];
-      chord.forEach((f, i) => {
-        this.tone({ freq: f, type: 'triangle', duration: 0.62, gain: 0.19, delay: i * 0.04 });
-        this.tone({ freq: f * 2, type: 'sine', duration: 0.36, gain: 0.07, delay: i * 0.04 + 0.02 });
-      });
     }
   }
 
-  global.ToyAudio = ToyAudio;
+  global.FoleyAudio = FoleyAudio;
 })(window);
