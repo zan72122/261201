@@ -9,8 +9,8 @@
   const LOGICAL_W = 1200;
   const LOGICAL_H = 760;
 
-  const BASE_CYCLE = ['present', 'future', 'past', 'silly', 'dream'];
-  const MAX_ORB = 5;
+  const ALL_TIMES = ['morning', 'noon', 'evening', 'night'];
+  const MAX_DIAL = 5;
 
   const canvas = document.getElementById('game-canvas');
   const ctx = canvas.getContext('2d', { alpha: false });
@@ -37,15 +37,17 @@
   let lastFrame = startTime;
   let currentWorldId = 'garden';
   let bigLensMode = false;
-  let skyPulse = 0;
   let transition = { active: false, progress: 0, targetWorld: null, switched: false };
 
-  // Dynamic base world time state! Flips after each Big Time-Wave!
-  let baseStateIndex = 0;
-  let baseState = BASE_CYCLE[baseStateIndex];
+  // Per-world persistent BEFORE -> AFTER state so each stage delivers crisp, one-at-a-time events!
+  const worldProgress = {
+    garden:  { baseState: 'noon', eventIdx: 0, completed: {} },
+    kitchen: { baseState: 'noon', eventIdx: 0, completed: {} },
+    bath:    { baseState: 'noon', eventIdx: 0, completed: {} }
+  };
 
-  // 5-Star Time-Orb buildup state (guaranteed to trigger within 60s!)
-  const orb = {
+  // 5-Bead Brass Sky-Dial buildup (guaranteed to trigger within 60s!)
+  const dial = {
     charge: 0,
     pending: 0,
     bounce: 0,
@@ -54,63 +56,82 @@
     autoTimer: 0,
     lastSparkAt: -10
   };
-  const orbComets = [];
+  const dialGlints = [];
 
-  // Big Spectacle & World-Flip State Machine
+  // ONE-AT-A-TIME Focal Big Event State Machine
   const bigEvent = {
-    phase: 'idle', // 'idle' | 'gather' | 'expand' | 'party' | 'settle'
+    phase: 'idle', // 'idle' | 'clear' | 'action' | 'after' | 'return'
     t: 0,
     count: 0,
-    partyBubbleTimer: 0,
-    prevBaseState: 'present',
-    lensStarts: []
+    def: null,
+    foamBubblesSpawned: false,
+    lensSaved: []
   };
 
-  // Entity poke decay values (0..1)
+  // Entity poke reaction decay (0..1)
   const entityPoke = {};
-  // Track which entities each lens is currently overlapping for chime-on-enter
   const lensInsideMap = {
-    present: new Set(),
-    past: new Set(),
-    future: new Set(),
-    silly: new Set()
+    morning: new Set(),
+    noon: new Set(),
+    evening: new Set(),
+    night: new Set()
   };
-  // Track overlap states so chimes play freshly when lenses join
   const prevPairOverlap = new Set();
-  let prevTripleOverlap = false;
 
-  // The 3 tactile Time-Lenses
-  const BASE_R = 132;
-  const BIG_R = 192;
+  // 3 Optical Magnifying Lenses showing the 3 OTHER times of day
+  const BASE_R = 128;
+  const BIG_R = 188;
   const lenses = [
-    { kind: 'past',   x: 315, y: 430, r: BASE_R, targetR: BASE_R, vx: 0, vy: 0, seed: 1.1, homeX: 300, homeY: 440, shakeAcc: 0, lastDirX: 0 },
-    { kind: 'future', x: 885, y: 420, r: BASE_R, targetR: BASE_R, vx: 0, vy: 0, seed: 2.7, homeX: 895, homeY: 430, shakeAcc: 0, lastDirX: 0 },
-    { kind: 'silly',  x: 600, y: 265, r: BASE_R, targetR: BASE_R, vx: 0, vy: 0, seed: 4.3, homeX: 600, homeY: 255, shakeAcc: 0, lastDirX: 0 }
+    { kind: 'morning', x: 295, y: 440, r: BASE_R, targetR: BASE_R, vx: 0, vy: 0, seed: 1.1, homeX: 295, homeY: 440, shakeAcc: 0, lastDirX: 0 },
+    { kind: 'evening', x: 900, y: 435, r: BASE_R, targetR: BASE_R, vx: 0, vy: 0, seed: 2.7, homeX: 900, homeY: 435, shakeAcc: 0, lastDirX: 0 },
+    { kind: 'night',   x: 600, y: 265, r: BASE_R, targetR: BASE_R, vx: 0, vy: 0, seed: 4.3, homeX: 600, homeY: 265, shakeAcc: 0, lastDirX: 0 }
   ];
 
-  // Floating mini Time-Bubbles
+  // Floating realistic soap bubbles (mini time-windows)
   const bubbles = [];
-  // Sparkle / heart / note / confetti particles
+  // Subtle foreground physical particles
   const particles = [];
   // Multi-touch pointer tracking
   const pointers = new Map();
 
-  function getOrbPos() {
+  function curWP() {
+    return worldProgress[currentWorldId];
+  }
+
+  function getBaseState() {
+    return curWP().baseState;
+  }
+
+  function getNextFocalEventDef() {
+    const world = Worlds[currentWorldId];
+    const list = world.focalEvents;
+    return list[curWP().eventIdx % list.length];
+  }
+
+  function getDialPreviewKind() {
+    const ev = getNextFocalEventDef();
+    if (ev.shiftsBase) return ev.shiftsBase;
+    // Preview shows the warm active time-progression accent
+    const base = getBaseState();
+    return base === 'noon' ? 'evening' : base === 'night' ? 'morning' : 'noon';
+  }
+
+  function getLensKindsForBase(state) {
+    return ALL_TIMES.filter((s) => s !== state);
+  }
+
+  function syncLensesToBase() {
+    const kinds = getLensKindsForBase(getBaseState());
+    lenses.forEach((l, i) => {
+      l.kind = kinds[i];
+    });
+  }
+
+  function getDialPos() {
     return {
       x: LOGICAL_W * 0.5,
       y: Math.max(66, visTop + 56)
     };
-  }
-
-  function getNextBaseState() {
-    return BASE_CYCLE[(baseStateIndex + 1) % BASE_CYCLE.length];
-  }
-
-  function getLensKindsForBase(state) {
-    if (state === 'future') return ['past', 'present', 'silly'];
-    if (state === 'past')   return ['present', 'future', 'silly'];
-    if (state === 'silly')  return ['past', 'future', 'present'];
-    return ['past', 'future', 'silly'];
   }
 
   function resize() {
@@ -122,7 +143,6 @@
     canvas.style.width = viewW + 'px';
     canvas.style.height = viewH + 'px';
 
-    // Full-bleed landscape cover, graceful fit on very narrow portrait
     const aspect = viewW / Math.max(1, viewH);
     if (aspect >= 1.15) {
       stageScale = Math.max(viewW / LOGICAL_W, viewH / LOGICAL_H);
@@ -137,7 +157,7 @@
     visTop = Math.max(0, -stageOffsetY / stageScale);
     visBottom = Math.min(LOGICAL_H, (viewH - stageOffsetY) / stageScale);
 
-    lenses.forEach(clampLens);
+    if (bigEvent.phase === 'idle') lenses.forEach(clampLens);
   }
 
   function clientToLogical(cx, cy) {
@@ -157,114 +177,143 @@
     if (minY < maxY) lens.y = Math.max(minY, Math.min(maxY, lens.y));
   }
 
-  function spawnParticles(x, y, state, count) {
-    const n = count || 12;
-    const palettes = {
-      present: ['#ffe066', '#ff9ec2', '#8ce0ff', '#a8f08c'],
-      past:    ['#ffd56b', '#ffba73', '#fff2b8', '#a8e68c'],
-      future:  ['#8cf5ff', '#c2b5ff', '#ffe875', '#ffffff'],
-      silly:   ['#ff85c0', '#ffe066', '#7cf2d4', '#98a6ff'],
-      dream:   ['#ff9ed2', '#ffe875', '#8cf5ff', '#d4a6ff'],
-      triple:  ['#ff7eb6', '#ffe866', '#7cf5ff', '#a8f58c', '#ffffff']
-    };
-    const cols = palettes[state] || palettes.present;
-    const shapes =
-      state === 'dream' || state === 'triple' ? ['star', 'note', 'sparkle', 'heart'] :
-      state === 'future' ? ['star', 'sparkle'] :
-      state === 'silly' ? ['dot', 'star', 'heart'] :
-      ['sparkle', 'heart', 'dot'];
-
+  function spawnRealParticles(x, y, kind, count) {
+    const n = count || 8;
     for (let i = 0; i < n; i++) {
-      const ang = (Math.PI * 2 * i) / n + (Math.random() - 0.5) * 0.5;
-      const spd = 70 + Math.random() * 170;
-      particles.push({
-        x, y,
-        vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd - 35,
-        size: 7 + Math.random() * 9,
-        life: 0.65 + Math.random() * 0.5,
-        maxLife: 1.15,
-        color: cols[i % cols.length],
-        shape: shapes[i % shapes.length],
-        rot: Math.random() * Math.PI * 2,
-        vrot: (Math.random() - 0.5) * 6
-      });
+      const ang = (Math.PI * 2 * i) / n + (Math.random() - 0.5) * 0.6;
+      const spd = 40 + Math.random() * 100;
+      if (kind === 'petal') {
+        particles.push({
+          kind: 'petal',
+          x: x + (Math.random() - 0.5) * 35,
+          y: y + (Math.random() - 0.5) * 25,
+          vx: 50 + Math.random() * 95,
+          vy: 16 + Math.random() * 40,
+          size: 7 + Math.random() * 3.5,
+          life: 2.2 + Math.random() * 1.5,
+          maxLife: 3.7,
+          color: Math.random() > 0.35 ? '#fad0dc' : '#f2b3c6',
+          rot: Math.random() * Math.PI * 2,
+          vrot: (Math.random() - 0.5) * 3,
+          gravity: 10,
+          sway: Math.random() * 6
+        });
+      } else if (kind === 'fluff') {
+        particles.push({
+          kind: 'fluff',
+          x: x + (Math.random() - 0.5) * 30,
+          y: y + (Math.random() - 0.5) * 18,
+          vx: 45 + Math.random() * 90,
+          vy: -24 - Math.random() * 28,
+          size: 11 + Math.random() * 4,
+          life: 2.8 + Math.random() * 1.6,
+          maxLife: 4.4,
+          rot: (Math.random() - 0.5) * 0.4,
+          vrot: (Math.random() - 0.5) * 0.5,
+          gravity: -3,
+          sway: Math.random() * 6
+        });
+      } else if (kind === 'steam') {
+        particles.push({
+          kind: 'steam',
+          x: x + (Math.random() - 0.5) * 20,
+          y,
+          vx: (Math.random() - 0.5) * 24,
+          vy: -42 - Math.random() * 38,
+          size: 15 + Math.random() * 14,
+          life: 1.2 + Math.random() * 0.7,
+          maxLife: 1.9,
+          rot: 0,
+          vrot: 0,
+          gravity: -6,
+          sway: Math.random() * 6
+        });
+      } else if (kind === 'droplet') {
+        particles.push({
+          kind: 'droplet',
+          x, y,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 60,
+          size: 3.2 + Math.random() * 3,
+          life: 0.5 + Math.random() * 0.3,
+          maxLife: 0.8,
+          color: '#b8e4f7',
+          rot: 0,
+          vrot: 0,
+          gravity: 250,
+          sway: 0
+        });
+      } else {
+        particles.push({
+          kind: 'glint',
+          x, y,
+          vx: Math.cos(ang) * spd * 0.65,
+          vy: Math.sin(ang) * spd * 0.65 - 18,
+          size: 3 + Math.random() * 3,
+          life: 0.5 + Math.random() * 0.3,
+          maxLife: 0.8,
+          color: '#fff6d6',
+          rot: 0,
+          vrot: 0,
+          gravity: 16,
+          sway: 0
+        });
+      }
     }
   }
 
-  function spawnDust(x, y) {
-    const cols = ['#fff6a6', '#ffd1e8', '#b5f3ff', '#ffffff'];
-    particles.push({
-      x: x + (Math.random() - 0.5) * 14,
-      y: y + (Math.random() - 0.5) * 14,
-      vx: (Math.random() - 0.5) * 28,
-      vy: -24 - Math.random() * 24,
-      size: 6 + Math.random() * 6,
-      life: 0.55 + Math.random() * 0.3,
-      maxLife: 0.85,
-      color: cols[Math.floor(Math.random() * cols.length)],
-      shape: 'sparkle',
-      rot: Math.random() * Math.PI,
-      vrot: (Math.random() - 0.5) * 4
-    });
-  }
-
   function spawnBubble(x, y, kind, vx, vy) {
-    if (bubbles.length >= 10) bubbles.shift();
-    const activeKinds = getLensKindsForBase(baseState);
+    if (bubbles.length >= 8) bubbles.shift();
+    const activeKinds = getLensKindsForBase(getBaseState());
     bubbles.push({
       x, y,
-      r: 56 + Math.random() * 26,
+      r: 48 + Math.random() * 20,
       kind: kind || activeKinds[Math.floor(Math.random() * activeKinds.length)],
-      vx: vx != null ? vx : (52 + Math.random() * 55),
-      vy: vy != null ? vy : (-32 - Math.random() * 32),
+      vx: vx != null ? vx : (42 + Math.random() * 48),
+      vy: vy != null ? vy : (-26 - Math.random() * 28),
       seed: Math.random() * 10,
-      life: 11 + Math.random() * 5
+      life: 10 + Math.random() * 4
     });
   }
 
   function blowBubbleBurst() {
     Audio.playBubbleBlow();
-    const activeKinds = getLensKindsForBase(baseState);
-    const kinds = [activeKinds[0], activeKinds[1], activeKinds[2], activeKinds[1]];
-    for (let i = 0; i < 4; i++) {
+    const activeKinds = getLensKindsForBase(getBaseState());
+    for (let i = 0; i < 3; i++) {
       const startX = visLeft + 95 + i * 26;
-      const startY = visBottom - 105 - i * 22;
+      const startY = visBottom - 105 - i * 24;
       spawnBubble(
         startX,
         startY,
-        kinds[i],
-        105 + Math.random() * 75,
-        -60 - Math.random() * 55
+        activeKinds[i % activeKinds.length],
+        85 + Math.random() * 65,
+        -50 - Math.random() * 45
       );
     }
-    spawnParticles(visLeft + 90, visBottom - 90, 'dream', 10);
-    addOrbSpark(visLeft + 110, visBottom - 100, false);
+    spawnRealParticles(visLeft + 90, visBottom - 95, 'droplet', 6);
+    addDialGlint(visLeft + 110, visBottom - 100, false);
   }
 
-  // ==================== 5-STAR TIME-ORB & BIG TIME-WAVE ====================
-  function addOrbSpark(fromX, fromY, ignoreThrottle) {
-    if (!started || bigEvent.phase !== 'idle' || orb.ready) return;
+  // ==================== 5-BEAD SKY-DIAL & ONE-AT-A-TIME FOCAL EVENT ====================
+  function addDialGlint(fromX, fromY, ignoreThrottle) {
+    if (!started || bigEvent.phase !== 'idle' || dial.ready) return;
     const nowSec = (performance.now() - startTime) / 1000;
-    if (!ignoreThrottle && nowSec - orb.lastSparkAt < 0.52) return;
-    if (orb.charge + orb.pending >= MAX_ORB) return;
+    if (!ignoreThrottle && nowSec - dial.lastSparkAt < 0.52) return;
+    if (dial.charge + dial.pending >= MAX_DIAL) return;
 
-    orb.lastSparkAt = nowSec;
-    orb.autoTimer = 0;
-    orb.pending += 1;
+    dial.lastSparkAt = nowSec;
+    dial.autoTimer = 0;
+    dial.pending += 1;
 
-    const target = getOrbPos();
-    const cols = ['#ff85b3', '#ffe066', '#8cf09a', '#7cd8ff', '#c29eff'];
-    const cIdx = (orb.charge + orb.pending - 1) % cols.length;
-    const midX = (fromX + target.x) * 0.5 + (fromX < target.x ? -75 : 75);
-    const midY = Math.min(fromY, target.y) - 65;
+    const target = getDialPos();
+    const midX = (fromX + target.x) * 0.5 + (fromX < target.x ? -65 : 65);
+    const midY = Math.min(fromY, target.y) - 55;
 
-    orbComets.push({
+    dialGlints.push({
       sx: fromX, sy: fromY,
       cx: midX, cy: midY,
       tx: target.x, ty: target.y,
-      p: 0,
-      color: cols[cIdx]
+      p: 0
     });
   }
 
@@ -272,49 +321,62 @@
     if (bigEvent.phase !== 'idle') return;
     pointers.clear();
     canvas.classList.remove('dragging');
-    orb.ready = false;
-    orb.readyTimer = 0;
-    orb.autoTimer = 0;
-    orb.pending = 0;
-    orbComets.length = 0;
+    dial.ready = false;
+    dial.readyTimer = 0;
+    dial.autoTimer = 0;
+    dial.pending = 0;
+    dialGlints.length = 0;
+    bubbles.length = 0; // Clear stray bubbles so the stage is calm and crystal-clear!
 
-    bigEvent.phase = 'gather';
+    bigEvent.def = getNextFocalEventDef();
+    bigEvent.phase = 'clear';
     bigEvent.t = 0;
-    bigEvent.partyBubbleTimer = 0;
-    bigEvent.prevBaseState = baseState;
-    bigEvent.lensStarts = lenses.map((l) => ({ x: l.x, y: l.y, r: l.r }));
+    bigEvent.foamBubblesSpawned = false;
+    bigEvent.lensSaved = lenses.map((l) => ({ x: l.x, y: l.y, r: l.r }));
 
     Audio.playBigEventGather();
-    const op = getOrbPos();
-    spawnParticles(op.x, op.y, 'triple', 18);
+  }
+
+  function applyCompletedFocalEvent(def) {
+    const wp = curWP();
+    if (def.id === 'petals') wp.completed.petalsFallen = true;
+    else if (def.id === 'dandelion') wp.completed.fluffBlown = true;
+    else if (def.id === 'toast') wp.completed.toastPopped = true;
+    else if (def.id === 'kettle') wp.completed.kettleBoiled = true;
+    else if (def.id === 'fill_tub') wp.completed.tubFilled = true;
+    else if (def.id === 'foam') wp.completed.foamGrown = true;
+    else if (def.id === 'fog_mirror') wp.completed.mirrorFogged = true;
+
+    if (def.resetsCompleted) {
+      wp.completed = {};
+    }
+    if (def.shiftsBase) {
+      wp.baseState = def.shiftsBase;
+      syncLensesToBase();
+    }
+    wp.eventIdx = (wp.eventIdx + 1) % Worlds[currentWorldId].focalEvents.length;
   }
 
   function getTimeStateAt(x, y) {
-    if (bigEvent.phase === 'party') return 'triple';
-
     const hitLenses = [];
-    for (let i = lenses.length - 1; i >= 0; i--) {
-      const l = lenses[i];
-      if (Math.hypot(x - l.x, y - l.y) <= l.r) {
-        hitLenses.push(l);
+    if (bigEvent.phase === 'idle') {
+      for (let i = lenses.length - 1; i >= 0; i--) {
+        const l = lenses[i];
+        if (Math.hypot(x - l.x, y - l.y) <= l.r) hitLenses.push(l);
       }
     }
-    if (hitLenses.length >= 3) return 'triple';
-    if (hitLenses.length === 2) return 'dream';
-    if (hitLenses.length === 1) return hitLenses[0].kind;
-
+    if (hitLenses.length >= 1) return hitLenses[0].kind;
     for (let i = bubbles.length - 1; i >= 0; i--) {
       const b = bubbles[i];
       if (Math.hypot(x - b.x, y - b.y) <= b.r) return b.kind;
     }
-    return baseState;
+    return getBaseState();
   }
 
   function handlePoke(x, y) {
     const world = Worlds[currentWorldId];
     const hitState = getTimeStateAt(x, y);
 
-    // Check entities (generous forgiving hitboxes for 5-year-old hands!)
     let best = null;
     let bestDist = Infinity;
     for (const e of world.entities) {
@@ -329,62 +391,70 @@
 
     if (best) {
       entityPoke[best.id] = 1.0;
-      Audio.playPoke(hitState, best.soundIdx);
-      spawnParticles(x, y, hitState, hitState === 'triple' ? 20 : 14);
-      addOrbSpark(best.x, best.y, false);
+      Audio.playPoke(hitState, best.id, currentWorldId);
+
+      if (best.id === 'tree') spawnRealParticles(x, y, 'petal', 6);
+      else if (best.id === 'dandelion') spawnRealParticles(best.x, best.y - 35, 'fluff', 5);
+      else if (best.id === 'kettle' || best.id === 'pancake') spawnRealParticles(best.x, best.y - 25, 'steam', 4);
+      else if (best.id === 'tub' || best.id === 'shower' || best.id === 'duck' || best.id === 'glass' || best.id === 'sparrow') {
+        spawnRealParticles(x, y, 'droplet', 7);
+      } else if (best.id === 'soap') {
+        spawnBubble(best.x + 25, best.y - 18, null, 40, -52);
+      } else {
+        spawnRealParticles(x, y, 'glint', 5);
+      }
+      addDialGlint(best.x, best.y, false);
     } else {
-      skyPulse = 1.0;
       Audio.playSkyTap(hitState);
-      spawnParticles(x, y, hitState, 10);
-      addOrbSpark(x, y, false);
+      spawnRealParticles(x, y, 'glint', 4);
+      addDialGlint(x, y, false);
     }
   }
 
-  // ==================== INPUT HANDLING (MULTI-TOUCH POINTER EVENTS) ====================
+  // ==================== INPUT HANDLING ====================
   function onPointerDown(ev) {
     if (!started) return;
     Audio.unlock();
     const pos = clientToLogical(ev.clientX, ev.clientY);
 
-    // 0. Check the glowing Time-Orb at top-center!
+    // 0. Tap on the top-center 5-Bead Sky-Dial
     if (bigEvent.phase === 'idle') {
-      const op = getOrbPos();
-      if (Math.hypot(pos.x - op.x, pos.y - op.y) <= 58) {
-        if (orb.ready) {
+      const dp = getDialPos();
+      if (Math.hypot(pos.x - dp.x, pos.y - dp.y) <= 56) {
+        if (dial.ready) {
           startBigEvent();
         } else {
-          orb.bounce = 1.0;
-          addOrbSpark(op.x, op.y + 42, true);
-          spawnParticles(op.x, op.y, getNextBaseState(), 10);
+          dial.bounce = 1.0;
+          addDialGlint(dp.x, dp.y + 42, true);
         }
         return;
       }
     }
 
-    // 1. Check floating bubbles first — tapping pops them immediately!
+    // 1. Tap on floating soap bubbles -> pop!
     for (let i = bubbles.length - 1; i >= 0; i--) {
       const b = bubbles[i];
       if (Math.hypot(pos.x - b.x, pos.y - b.y) <= b.r * 1.15) {
         bubbles.splice(i, 1);
-        Audio.playBubblePop(b.kind);
-        spawnParticles(b.x, b.y, b.kind, 16);
-        addOrbSpark(b.x, b.y, false);
+        Audio.playBubblePop();
+        spawnRealParticles(b.x, b.y, 'droplet', 8);
+        addDialGlint(b.x, b.y, false);
         return;
       }
     }
 
-    // During Big Spectacle, allow tapping any character/sky freely without grabbing lenses
     if (bigEvent.phase !== 'idle') {
-      handlePoke(pos.x, pos.y);
+      // Allow gentle poking during 'after', stay calm during 'clear'/'action'
+      if (bigEvent.phase === 'after') handlePoke(pos.x, pos.y);
       return;
     }
 
-    // 2. Check lenses (topmost first)
+    // 2. Grab an optical lens (topmost first)
     let grabbed = null;
     for (let i = lenses.length - 1; i >= 0; i--) {
       const l = lenses[i];
       const inCircle = Math.hypot(pos.x - l.x, pos.y - l.y) <= l.r + 16;
-      const inBadge = Math.hypot(pos.x - l.x, pos.y - (l.y + l.r - 2)) <= 32;
+      const inBadge = Math.hypot(pos.x - l.x, pos.y - (l.y + l.r - 1)) <= 30;
       if (inCircle || inBadge) {
         let taken = false;
         pointers.forEach((p) => { if (p.lens === l) taken = true; });
@@ -397,9 +467,8 @@
 
     try {
       canvas.setPointerCapture && canvas.setPointerCapture(ev.pointerId);
-    } catch (_) {
-      // Synthetic or unsupported pointer capture can be safely ignored
-    }
+    } catch (_) {}
+
     pointers.set(ev.pointerId, {
       id: ev.pointerId,
       lens: grabbed,
@@ -439,7 +508,6 @@
         p.lens.vx = p.lens.vx * 0.55 + dx * 0.45;
         p.lens.vy = p.lens.vy * 0.55 + dy * 0.45;
 
-        // Shake-to-blow-bubbles detector!
         if (Math.abs(dx) > 12) {
           const dir = Math.sign(dx);
           if (p.lens.lastDirX && dir !== p.lens.lastDirX) {
@@ -447,32 +515,28 @@
             if (p.lens.shakeAcc >= 3) {
               p.lens.shakeAcc = 0;
               spawnBubble(
-                p.lens.x + (Math.random() - 0.5) * 50,
-                p.lens.y + (Math.random() - 0.5) * 50,
+                p.lens.x + (Math.random() - 0.5) * 40,
+                p.lens.y + (Math.random() - 0.5) * 40,
                 p.lens.kind,
-                (Math.random() - 0.5) * 140,
-                -60 - Math.random() * 55
+                (Math.random() - 0.5) * 100,
+                -50 - Math.random() * 40
               );
-              Audio.playBubblePop(p.lens.kind);
-              spawnParticles(p.lens.x, p.lens.y, p.lens.kind, 8);
-              addOrbSpark(p.lens.x, p.lens.y, false);
+              Audio.playBubblePop();
+              addDialGlint(p.lens.x, p.lens.y, false);
             }
           }
           p.lens.lastDirX = dir;
         }
       }
     } else {
-      // Swiping empty background creates magical fairy-dust trail & blows nearby bubbles!
       if (totalMove > 10) p.moved = true;
       if (p.moved) {
         const dx = pos.x - p.lastX;
         const dy = pos.y - p.lastY;
         if (Math.hypot(dx, dy) > 4) {
-          spawnDust(pos.x, pos.y);
           Audio.playDustTinkle(Math.max(0, Math.min(1, pos.x / LOGICAL_W)));
           for (const b of bubbles) {
-            const d = Math.hypot(b.x - pos.x, b.y - pos.y);
-            if (d < 140) {
+            if (Math.hypot(b.x - pos.x, b.y - pos.y) < 140) {
               b.vx += dx * 1.4;
               b.vy += dy * 1.4;
             }
@@ -508,7 +572,6 @@
     Audio.playWelcome();
     welcomeOverlay.classList.add('hidden');
     welcomeOverlay.setAttribute('aria-hidden', 'true');
-    spawnParticles(LOGICAL_W * 0.5, LOGICAL_H * 0.5, 'triple', 24);
   }
 
   welcomeOverlay.addEventListener('pointerdown', (e) => {
@@ -545,10 +608,7 @@
     btnSize.classList.add('pop-bounce');
     Audio.playSizeToggle(bigLensMode);
     const nr = bigLensMode ? BIG_R : BASE_R;
-    lenses.forEach((l) => {
-      l.targetR = nr;
-      spawnParticles(l.x, l.y, l.kind, 6);
-    });
+    lenses.forEach((l) => { l.targetR = nr; });
   });
 
   worldBtns.forEach((btn) => {
@@ -557,6 +617,12 @@
       if (!started) startExperience();
       const target = btn.getAttribute('data-world');
       if (!target || target === currentWorldId || transition.active) return;
+      // Cleanly cancel any mid-flight focal event if switching rooms
+      if (bigEvent.phase !== 'idle') {
+        bigEvent.phase = 'idle';
+        bigEvent.def = null;
+        lenses.forEach((l) => { l.x = l.homeX; l.y = l.homeY; l.r = bigLensMode ? BIG_R : BASE_R; });
+      }
       Audio.playWorldSwitch();
       worldBtns.forEach((b) => b.classList.toggle('active', b === btn));
       transition = { active: true, progress: 0, targetWorld: target, switched: false };
@@ -564,179 +630,144 @@
   });
 
   // ==================== UPDATE SIMULATION ====================
-  function updateBigEvent(dt, t) {
+  function updateBigEvent(dt) {
     bigEvent.t += dt;
-    const cx = LOGICAL_W * 0.5;
-    const cy = LOGICAL_H * 0.5;
+    const def = bigEvent.def;
+    if (!def) { bigEvent.phase = 'idle'; return; }
 
-    if (bigEvent.phase === 'gather') {
-      const p = Math.min(1, bigEvent.t / 1.05);
+    if (bigEvent.phase === 'clear') {
+      // Smoothly tuck the 3 lenses gently below the bottom edge so the whole stage is 100% clear!
+      const p = Math.min(1, bigEvent.t / 0.65);
       const ease = p * p * (3 - 2 * p);
       lenses.forEach((l, i) => {
-        const st = bigEvent.lensStarts[i] || l;
-        const swirl = (1 - ease) * 0.85 * Math.sin(p * Math.PI);
-        const ang = (i * Math.PI * 2) / 3 + swirl * 3;
-        const dist = (1 - ease) * 60;
-        l.x = st.x + (cx + Math.cos(ang) * dist - st.x) * ease;
-        l.y = st.y + (cy + Math.sin(ang) * dist - st.y) * ease;
-        l.r = st.r + (142 - st.r) * ease;
-        l.vx = (cx - l.x) * 0.25;
-        l.vy = (cy - l.y) * 0.25;
-        if (Math.random() < 0.45) spawnDust(l.x, l.y);
+        const st = bigEvent.lensSaved[i] || l;
+        l.x = st.x;
+        l.y = st.y + (visBottom + 165 - st.y) * ease;
+        l.r = st.r * (1 - ease * 0.35);
       });
       if (p >= 1) {
-        bigEvent.phase = 'expand';
+        bigEvent.phase = 'action';
         bigEvent.t = 0;
-        Audio.playBigEventBurst();
-        spawnParticles(cx, cy, 'triple', 36);
+        Audio.playFocalEvent(def.id);
       }
-    } else if (bigEvent.phase === 'expand') {
-      const p = Math.min(1, bigEvent.t / 0.95);
+    } else if (bigEvent.phase === 'action') {
+      const p = Math.min(1, bigEvent.t / def.dur);
+      // For 'foam', lift 3 clean glossy bubbles calmly off the top of the foam mountain
+      if (def.id === 'foam' && !bigEvent.foamBubblesSpawned && p >= 0.72) {
+        bigEvent.foamBubblesSpawned = true;
+        spawnBubble(275, 345, null, 38, -42);
+        spawnBubble(305, 325, null, 58, -55);
+        spawnBubble(250, 330, null, 22, -48);
+      }
       if (p >= 1) {
-        bigEvent.phase = 'party';
-        bigEvent.t = 0;
-        bigEvent.partyBubbleTimer = 0.2;
-      }
-    } else if (bigEvent.phase === 'party') {
-      // Joyful rhythm beat: spawn floating rainbow Time-Bubbles from above for popping!
-      bigEvent.partyBubbleTimer -= dt;
-      if (bigEvent.partyBubbleTimer <= 0) {
-        bigEvent.partyBubbleTimer = 0.72;
-        const bx = visLeft + 120 + Math.random() * Math.max(100, visRight - visLeft - 240);
-        const by = visTop + 70;
-        const kinds = ['past', 'future', 'silly', 'present'];
-        spawnBubble(
-          bx, by,
-          kinds[Math.floor(Math.random() * kinds.length)],
-          (Math.random() - 0.5) * 65,
-          65 + Math.random() * 45
-        );
-      }
-      skyPulse = Math.max(skyPulse, 0.35 + 0.35 * Math.sin(t * Math.PI * 4));
-
-      if (bigEvent.t >= 6.0) {
-        // DONDENGAESHI! Flip the entire base world into the NEXT time-state!
-        bigEvent.phase = 'settle';
-        bigEvent.t = 0;
+        // Lock the sharp persistent AFTER state in place!
+        applyCompletedFocalEvent(def);
         bigEvent.count += 1;
-        baseStateIndex = (baseStateIndex + 1) % BASE_CYCLE.length;
-        baseState = BASE_CYCLE[baseStateIndex];
-
-        const nextKinds = getLensKindsForBase(baseState);
-        lenses.forEach((l, i) => {
-          l.kind = nextKinds[i];
-          l.x = cx;
-          l.y = cy;
-          l.r = 24;
-          l.targetR = bigLensMode ? BIG_R : BASE_R;
-          l.vx = 0;
-          l.vy = 0;
-        });
-
-        // Reset orb for the next transformation cycle!
-        orb.charge = 0;
-        orb.pending = 0;
-        orb.ready = false;
-        orb.readyTimer = 0;
-        orb.autoTimer = 0;
-
-        Audio.playWorldFlip();
-        spawnParticles(cx, cy, baseState, 28);
+        bigEvent.phase = 'after';
+        bigEvent.t = 0;
+        dial.charge = 0;
+        dial.pending = 0;
+        dial.ready = false;
+        dial.readyTimer = 0;
+        dial.autoTimer = 0;
       }
-    } else if (bigEvent.phase === 'settle') {
-      const p = Math.min(1, bigEvent.t / 1.1);
-      // Elastic ease-out so lenses bounce cleanly back into play!
+    } else if (bigEvent.phase === 'after') {
+      // Calm 1.35s admiration beat so the child clearly registers BEFORE -> AFTER!
+      if (bigEvent.t >= 1.35) {
+        bigEvent.phase = 'return';
+        bigEvent.t = 0;
+        Audio.playTimeShiftSettle();
+      }
+    } else if (bigEvent.phase === 'return') {
+      const p = Math.min(1, bigEvent.t / 0.75);
       const ease = 1 - Math.pow(1 - p, 3);
-      lenses.forEach((l) => {
-        l.x = cx + (l.homeX - cx) * ease;
-        l.y = cy + (l.homeY - cy) * ease;
-        l.r = 24 + (l.targetR - 24) * ease;
+      const targetR = bigLensMode ? BIG_R : BASE_R;
+      lenses.forEach((l, i) => {
+        const st = bigEvent.lensSaved[i] || { x: l.homeX, y: l.homeY };
+        l.x = st.x;
+        l.y = (visBottom + 165) + (st.y - (visBottom + 165)) * ease;
+        l.r = targetR * (0.65 + ease * 0.35);
         clampLens(l);
       });
       if (p >= 1) {
         bigEvent.phase = 'idle';
+        bigEvent.def = null;
         bigEvent.t = 0;
       }
     }
   }
 
   function update(dt, t) {
-    // Decay pokes, sky pulse & orb bounce
     for (const k in entityPoke) {
-      if (entityPoke[k] > 0) {
-        entityPoke[k] = Math.max(0, entityPoke[k] - dt * 1.65);
-      }
+      if (entityPoke[k] > 0) entityPoke[k] = Math.max(0, entityPoke[k] - dt * 1.6);
     }
-    if (skyPulse > 0) skyPulse = Math.max(0, skyPulse - dt * 1.8);
-    if (orb.bounce > 0) orb.bounce = Math.max(0, orb.bounce - dt * 3.2);
+    if (dial.bounce > 0) dial.bounce = Math.max(0, dial.bounce - dt * 3.2);
 
-    // Update flying orb star comets
-    for (let i = orbComets.length - 1; i >= 0; i--) {
-      const cm = orbComets[i];
-      cm.p += dt * 2.35;
+    // Update flying sunlit glints into the 5-Bead Sky-Dial
+    for (let i = dialGlints.length - 1; i >= 0; i--) {
+      const cm = dialGlints[i];
+      cm.p += dt * 2.3;
       const u = Math.min(1, cm.p);
       const inv = 1 - u;
       cm.x = inv * inv * cm.sx + 2 * inv * u * cm.cx + u * u * cm.tx;
       cm.y = inv * inv * cm.sy + 2 * inv * u * cm.cy + u * u * cm.ty;
-      if (Math.random() < 0.5) spawnDust(cm.x, cm.y);
 
       if (cm.p >= 1) {
-        orbComets.splice(i, 1);
-        orb.pending = Math.max(0, orb.pending - 1);
-        if (bigEvent.phase === 'idle' && orb.charge < MAX_ORB) {
-          orb.charge += 1;
-          orb.bounce = 1.0;
-          Audio.playOrbCharge(orb.charge);
-          spawnParticles(cm.tx, cm.ty, getNextBaseState(), 9);
-          if (orb.charge >= MAX_ORB) {
-            orb.ready = true;
-            orb.readyTimer = 0;
-            spawnParticles(cm.tx, cm.ty, 'triple', 16);
+        dialGlints.splice(i, 1);
+        dial.pending = Math.max(0, dial.pending - 1);
+        if (bigEvent.phase === 'idle' && dial.charge < MAX_DIAL) {
+          dial.charge += 1;
+          dial.bounce = 1.0;
+          Audio.playDialStep(dial.charge);
+          spawnRealParticles(cm.tx, cm.ty, 'glint', 5);
+          if (dial.charge >= MAX_DIAL) {
+            dial.ready = true;
+            dial.readyTimer = 0;
           }
         }
       }
     }
 
-    // Guaranteed <60s buildup timer + auto-trigger when ready!
+    // Guaranteed <60s trigger: 5 touches (~10-20s) OR auto-assist every 5.8s (~31s max)!
     if (started && bigEvent.phase === 'idle') {
-      if (orb.ready) {
-        orb.readyTimer += dt;
-        if (orb.readyTimer >= 2.4) {
+      if (dial.ready) {
+        dial.readyTimer += dt;
+        if (dial.readyTimer >= 2.2) {
           startBigEvent();
         }
       } else {
-        orb.autoTimer += dt;
-        // Every 5.8s without player spark, a friendly spark drifts up from an entity
-        // => Guaranteed full 5/5 by ~29s and burst by ~32s even with zero taps!
-        if (orb.autoTimer >= 5.8) {
-          orb.autoTimer = 0;
+        dial.autoTimer += dt;
+        if (dial.autoTimer >= 5.8) {
+          dial.autoTimer = 0;
           const world = Worlds[currentWorldId];
           const ent = world.entities[Math.floor(Math.random() * world.entities.length)];
-          addOrbSpark(ent.x, ent.y, true);
+          addDialGlint(ent.x, ent.y, true);
         }
       }
     }
 
-    // Update Big Event spectacle if active
     if (bigEvent.phase !== 'idle') {
-      updateBigEvent(dt, t);
+      updateBigEvent(dt);
     }
 
-    // World switch curtain transition
+    // Smooth room switch
     if (transition.active) {
-      transition.progress += dt * 2.3;
+      transition.progress += dt * 2.4;
       if (!transition.switched && transition.progress >= 0.5) {
         transition.switched = true;
         currentWorldId = transition.targetWorld;
+        syncLensesToBase();
         bubbles.length = 0;
+        particles.length = 0;
+        dial.charge = 0;
+        dial.pending = 0;
+        dial.ready = false;
+        dial.autoTimer = 0;
         for (const k in entityPoke) entityPoke[k] = 0;
       }
-      if (transition.progress >= 1) {
-        transition.active = false;
-      }
+      if (transition.progress >= 1) transition.active = false;
     }
 
-    // Update lenses in normal idle play
     const draggedSet = new Set();
     pointers.forEach((p) => { if (p.lens && p.moved) draggedSet.add(p.lens); });
 
@@ -746,376 +777,279 @@
         l.shakeAcc = Math.max(0, l.shakeAcc - dt * 2.2);
 
         if (!started) {
-          l.x = l.homeX + Math.sin(t * 0.7 + idx * 2.1) * 95;
-          l.y = l.homeY + Math.cos(t * 0.9 + idx * 1.7) * 58;
-          l.vx = Math.cos(t * 0.7 + idx * 2.1) * 2;
-          l.vy = -Math.sin(t * 0.9 + idx * 1.7) * 2;
+          l.x = l.homeX + Math.sin(t * 0.55 + idx * 2.1) * 68;
+          l.y = l.homeY + Math.cos(t * 0.7 + idx * 1.7) * 40;
         } else if (!draggedSet.has(l)) {
-          l.x += l.vx * 0.6;
-          l.y += l.vy * 0.6;
-          l.vx *= Math.pow(0.06, dt);
-          l.vy *= Math.pow(0.06, dt);
+          l.x += l.vx * 0.55;
+          l.y += l.vy * 0.55;
+          l.vx *= Math.pow(0.05, dt);
+          l.vy *= Math.pow(0.05, dt);
           clampLens(l);
         }
       });
-    }
 
-    // Check lens crossing entities & overlaps -> chimes + orb sparks!
-    if (started && bigEvent.phase === 'idle') {
-      const world = Worlds[currentWorldId];
-      for (const l of lenses) {
-        const prev = lensInsideMap[l.kind] || new Set();
-        const next = new Set();
-        for (const e of world.entities) {
-          if (Math.hypot(l.x - e.x, l.y - e.y) < l.r + Math.min(e.rx, e.ry) * 0.55) {
-            next.add(e.id);
-            if (!prev.has(e.id) && draggedSet.has(l)) {
-              Audio.playLensCross(l.kind);
-              spawnParticles(e.x, e.y, l.kind, 6);
-              addOrbSpark(e.x, e.y, false);
+      if (started) {
+        const world = Worlds[currentWorldId];
+        for (const l of lenses) {
+          const prev = lensInsideMap[l.kind] || new Set();
+          const next = new Set();
+          for (const e of world.entities) {
+            if (Math.hypot(l.x - e.x, l.y - e.y) < l.r + Math.min(e.rx, e.ry) * 0.55) {
+              next.add(e.id);
+              if (!prev.has(e.id) && draggedSet.has(l)) {
+                Audio.playLensCross(l.kind);
+                addDialGlint(e.x, e.y, false);
+              }
+            }
+          }
+          lensInsideMap[l.kind] = next;
+        }
+
+        const currPairs = new Set();
+        for (let i = 0; i < lenses.length; i++) {
+          for (let j = i + 1; j < lenses.length; j++) {
+            const a = lenses[i], b = lenses[j];
+            if (Math.hypot(a.x - b.x, a.y - b.y) < a.r + b.r - 14) {
+              const key = a.kind < b.kind ? a.kind + ':' + b.kind : b.kind + ':' + a.kind;
+              currPairs.add(key);
+              if (!prevPairOverlap.has(key)) {
+                Audio.playOverlap();
+                addDialGlint((a.x + b.x) * 0.5, (a.y + b.y) * 0.5, false);
+              }
             }
           }
         }
-        lensInsideMap[l.kind] = next;
+        prevPairOverlap.clear();
+        currPairs.forEach((k) => prevPairOverlap.add(k));
       }
-
-      const currPairs = new Set();
-      let pairCount = 0;
-      for (let i = 0; i < lenses.length; i++) {
-        for (let j = i + 1; j < lenses.length; j++) {
-          const a = lenses[i], b = lenses[j];
-          if (Math.hypot(a.x - b.x, a.y - b.y) < a.r + b.r - 12) {
-            const key = a.kind < b.kind ? a.kind + ':' + b.kind : b.kind + ':' + a.kind;
-            currPairs.add(key);
-            pairCount++;
-            if (!prevPairOverlap.has(key)) {
-              Audio.playOverlap(false);
-              const mx = (a.x + b.x) * 0.5;
-              const my = (a.y + b.y) * 0.5;
-              spawnParticles(mx, my, 'dream', 12);
-              addOrbSpark(mx, my, false);
-            }
-          }
-        }
-      }
-      prevPairOverlap.clear();
-      currPairs.forEach((k) => prevPairOverlap.add(k));
-
-      const isTripleNow = pairCount === 3 && hasTripleIntersection();
-      if (isTripleNow && !prevTripleOverlap) {
-        Audio.playOverlap(true);
-        const cx = (lenses[0].x + lenses[1].x + lenses[2].x) / 3;
-        const cy = (lenses[0].y + lenses[1].y + lenses[2].y) / 3;
-        spawnParticles(cx, cy, 'triple', 24);
-        addOrbSpark(cx, cy, true);
-      }
-      prevTripleOverlap = isTripleNow;
     }
 
-    // Update floating bubbles
+    // Update floating soap bubbles
     for (let i = bubbles.length - 1; i >= 0; i--) {
       const b = bubbles[i];
       b.life -= dt;
-      b.x += (b.vx + Math.sin(t * 2 + b.seed) * 22) * dt;
-      b.y += (b.vy + Math.cos(t * 1.7 + b.seed) * 16) * dt;
-      b.vx *= Math.pow(0.7, dt);
-      b.vy *= Math.pow(0.7, dt);
-      b.vx += (bigEvent.phase === 'party' ? 0 : 18) * dt;
-      b.vy += (bigEvent.phase === 'party' ? 14 : -8) * dt;
+      b.x += (b.vx + Math.sin(t * 2 + b.seed) * 18) * dt;
+      b.y += (b.vy + Math.cos(t * 1.5 + b.seed) * 12) * dt;
+      b.vx *= Math.pow(0.75, dt);
+      b.vy *= Math.pow(0.75, dt);
+      b.vx += 10 * dt;
+      b.vy -= 7 * dt;
 
-      if (b.y < visTop + b.r) { b.y = visTop + b.r; b.vy = Math.abs(b.vy) * 0.6 + 15; }
-      if (b.y > visBottom - b.r) { b.y = visBottom - b.r; b.vy = -Math.abs(b.vy) * 0.6 - 15; }
-      if (b.x < visLeft + b.r) { b.x = visLeft + b.r; b.vx = Math.abs(b.vx) * 0.6 + 25; }
-      if (b.x > visRight - b.r) { b.x = visRight - b.r; b.vx = -Math.abs(b.vx) * 0.6 - 25; }
+      if (b.y < visTop + b.r) { b.y = visTop + b.r; b.vy = Math.abs(b.vy) * 0.5 + 10; }
+      if (b.y > visBottom - b.r) { b.y = visBottom - b.r; b.vy = -Math.abs(b.vy) * 0.5 - 10; }
+      if (b.x < visLeft + b.r) { b.x = visLeft + b.r; b.vx = Math.abs(b.vx) * 0.5 + 18; }
+      if (b.x > visRight - b.r) { b.x = visRight - b.r; b.vx = -Math.abs(b.vx) * 0.5 - 18; }
 
       if (b.life <= 0) {
-        spawnParticles(b.x, b.y, b.kind, 8);
+        spawnRealParticles(b.x, b.y, 'droplet', 4);
         bubbles.splice(i, 1);
       }
     }
 
-    // Update particles
+    // Update foreground particles
     for (let i = particles.length - 1; i >= 0; i--) {
       const pt = particles[i];
       pt.life -= dt;
-      if (pt.life <= 0) {
+      if (pt.life <= 0 || pt.x > LOGICAL_W + 90 || pt.y > LOGICAL_H + 90 || pt.y < -120) {
         particles.splice(i, 1);
         continue;
       }
-      pt.x += pt.vx * dt;
+      const windSway = pt.sway ? Math.sin(t * 3 + pt.sway) * 20 : 0;
+      pt.x += (pt.vx + windSway) * dt;
       pt.y += pt.vy * dt;
-      pt.vy += 90 * dt;
-      pt.vx *= Math.pow(0.25, dt);
+      pt.vy += (pt.gravity || 0) * dt;
+      if (pt.kind === 'glint' || pt.kind === 'droplet') pt.vx *= Math.pow(0.35, dt);
       pt.rot += pt.vrot * dt;
     }
   }
 
-  function hasTripleIntersection() {
-    const [a, b, c] = lenses;
-    const pts = [
-      { x: (a.x + b.x + c.x) / 3, y: (a.y + b.y + c.y) / 3 },
-      { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
-      { x: (b.x + c.x) / 2, y: (b.y + c.y) / 2 },
-      { x: (a.x + c.x) / 2, y: (a.y + c.y) / 2 }
-    ];
-    return pts.some((p) =>
-      Math.hypot(p.x - a.x, p.y - a.y) < a.r - 4 &&
-      Math.hypot(p.x - b.x, p.y - b.y) < b.r - 4 &&
-      Math.hypot(p.x - c.x, p.y - c.y) < c.r - 4
-    );
-  }
-
-  function getNearestLens(e) {
-    let best = lenses[0];
-    let bestD = Infinity;
-    for (const l of lenses) {
-      const d = Math.hypot(l.x - e.x, l.y - e.y);
-      if (d < bestD) { bestD = d; best = l; }
-    }
-    return best;
-  }
-
-  function drawWorldPass(state, t, clipBounds, isTriple, isDancing) {
+  function drawWorldPass(state, t, clipBounds, ev) {
     const world = Worlds[currentWorldId];
-    world.drawBackdrop(ctx, state, t, LOGICAL_W, LOGICAL_H, skyPulse);
+    world.drawBackdrop(ctx, state, t, LOGICAL_W, LOGICAL_H, ev);
 
-    for (let i = 0; i < world.entities.length; i++) {
-      const e = world.entities[i];
+    for (const e of world.entities) {
       if (clipBounds) {
         if (
-          e.x + e.rx + 40 < clipBounds.minX ||
-          e.x - e.rx - 40 > clipBounds.maxX ||
-          e.y + e.ry + 40 < clipBounds.minY ||
-          e.y - e.ry - 40 > clipBounds.maxY
+          e.x + e.rx + 50 < clipBounds.minX ||
+          e.x - e.rx - 50 > clipBounds.maxX ||
+          e.y + e.ry + 50 < clipBounds.minY ||
+          e.y - e.ry - 50 > clipBounds.maxY
         ) {
           continue;
         }
       }
-      let poke = entityPoke[e.id] || 0;
-      if (isDancing) {
-        // Joyful synchronized party dance bounce!
-        const dance = Math.abs(Math.sin(t * Math.PI * 2 + i * 0.55)) * 0.52;
-        poke = Math.max(poke, dance);
-      }
-      const look = getNearestLens(e);
-      world.drawEntity(ctx, e, state, t, poke, look, isTriple);
-    }
-
-    // Extra festive star confetti rain inside Triple-Overlap & Full-Screen Cosmic Party!
-    if (isTriple) {
-      const cols = ['#ff7eb6', '#ffe866', '#7cf5ff', '#a8f58c', '#ffffff'];
-      for (let i = 0; i < 20; i++) {
-        const cx = ((i * 97 + t * 44) % LOGICAL_W);
-        const cy = ((i * 73 + t * 118) % LOGICAL_H);
-        Art.drawStar(ctx, cx, cy, 8.5, 3.8, 5, cols[i % cols.length], t * 4 + i);
-      }
+      const poke = entityPoke[e.id] || 0;
+      world.drawEntity(ctx, e, state, t, poke, ev);
     }
   }
 
   function drawParticles() {
     for (const pt of particles) {
-      const alpha = Math.max(0, Math.min(1, pt.life / (pt.maxLife * 0.55)));
+      const alpha = Math.max(0, Math.min(1, pt.life / Math.min(0.6, pt.maxLife * 0.45)));
       ctx.save();
       ctx.globalAlpha = alpha;
-      const s = pt.size * (0.55 + 0.45 * alpha);
-      if (pt.shape === 'star') {
-        Art.drawStar(ctx, pt.x, pt.y, s, s * 0.45, 5, pt.color, pt.rot);
-      } else if (pt.shape === 'heart') {
-        Art.drawHeart(ctx, pt.x, pt.y, s * 1.15, pt.color, pt.rot * 0.25);
-      } else if (pt.shape === 'note') {
-        Art.drawNote(ctx, pt.x, pt.y, s * 1.2, pt.color);
-      } else if (pt.shape === 'sparkle') {
-        Art.drawSparkle(ctx, pt.x, pt.y, s, pt.color, pt.rot);
+      if (pt.kind === 'petal') {
+        Art.drawCherryPetal(ctx, pt.x, pt.y, pt.size, pt.rot, pt.color);
+      } else if (pt.kind === 'fluff') {
+        Art.drawDandelionFluff(ctx, pt.x, pt.y, pt.size, pt.rot);
+      } else if (pt.kind === 'steam') {
+        Art.drawSteamPuff(ctx, pt.x, pt.y, pt.size * (1.35 - 0.35 * alpha), 0.32 * alpha);
       } else {
         ctx.fillStyle = pt.color;
         ctx.beginPath();
-        ctx.arc(pt.x, pt.y, s * 0.55, 0, Math.PI * 2);
+        ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
     }
   }
 
-  function drawOrbComets(t) {
-    for (const cm of orbComets) {
+  function drawDialGlints() {
+    for (const cm of dialGlints) {
       if (cm.x == null) continue;
-      Art.drawStar(ctx, cm.x, cm.y, 13, 5.5, 5, cm.color, t * 8);
-      Art.drawSparkle(ctx, cm.x, cm.y, 7, '#ffffff', -t * 5);
+      ctx.save();
+      const g = ctx.createRadialGradient(cm.x, cm.y, 2, cm.x, cm.y, 14);
+      g.addColorStop(0, 'rgba(255, 248, 210, 0.95)');
+      g.addColorStop(0.55, 'rgba(255, 212, 102, 0.50)');
+      g.addColorStop(1, 'rgba(255, 212, 102, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(cm.x, cm.y, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(cm.x, cm.y, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
+  }
+
+  /**
+   * Subtle, natural visual focus vignette during a single focal event so the child's
+   * eye goes straight to the ONE thing changing — zero flashy noise!
+   */
+  function drawGentleSpotlight(def, alpha) {
+    if (!def || alpha <= 0.01 || def.focusR > 500) return;
+    ctx.save();
+    const g = ctx.createRadialGradient(def.focusX, def.focusY, def.focusR * 0.55, def.focusX, def.focusY, def.focusR * 1.6);
+    g.addColorStop(0, 'rgba(20, 18, 15, 0)');
+    g.addColorStop(1, `rgba(20, 18, 15, ${0.22 * alpha})`);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
+    ctx.restore();
   }
 
   // ==================== RENDER LOOP ====================
   function render(t) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = '#fdf6e9';
+    ctx.fillStyle = '#eae4d8';
     ctx.fillRect(0, 0, viewW, viewH);
 
     ctx.save();
     ctx.translate(stageOffsetX, stageOffsetY);
     ctx.scale(stageScale, stageScale);
 
-    const cx = LOGICAL_W * 0.5;
-    const cy = LOGICAL_H * 0.5;
+    const wp = curWP();
+    const baseState = wp.baseState;
+    const isAction = bigEvent.phase === 'action' && bigEvent.def;
+    const baseEv = {
+      activeId: isAction ? bigEvent.def.id : null,
+      p: isAction ? Math.min(1, bigEvent.t / bigEvent.def.dur) : 0,
+      completed: wp.completed,
+      useCompleted: true
+    };
 
-    if (bigEvent.phase === 'party') {
-      // FULL-SCREEN COSMIC PARTY PARADE!
-      drawWorldPass('dream', t, null, true, true);
-      for (const b of bubbles) {
-        ctx.save();
-        Art.buildLensPath(ctx, b.x, b.y, b.r, t, b.seed, b.vx * 0.08, b.vy * 0.08);
-        ctx.clip();
-        drawWorldPass(b.kind, t, {
-          minX: b.x - b.r, maxX: b.x + b.r,
-          minY: b.y - b.r, maxY: b.y + b.r
-        }, false, false);
-        ctx.restore();
-        Art.drawBubbleRim(ctx, b, t);
-      }
-    } else if (bigEvent.phase === 'expand') {
-      // GIANT RAINBOW TIME-WAVE SWALLOWING THE ENTIRE SCREEN!
-      drawWorldPass(baseState, t, null, false, false);
-      const p = Math.min(1, bigEvent.t / 0.95);
-      const ease = 1 - Math.pow(1 - p, 3);
-      const waveR = 125 + ease * 820;
+    // 1. Base Stage World (shows persistent AFTER states cleanly!)
+    drawWorldPass(baseState, t, null, baseEv);
 
+    // 2. Gentle focus vignette ONLY during 'action' & fading out during 'after'
+    if (bigEvent.phase === 'action' && bigEvent.def) {
+      drawGentleSpotlight(bigEvent.def, Math.min(1, bigEvent.t * 2.5));
+    } else if (bigEvent.phase === 'after' && bigEvent.def) {
+      drawGentleSpotlight(bigEvent.def, Math.max(0, 1 - bigEvent.t / 1.1));
+    }
+
+    // 3. Floating Soap Bubbles (calm mini time-windows)
+    for (const b of bubbles) {
       ctx.save();
-      ctx.beginPath();
-      ctx.arc(cx, cy, waveR, 0, Math.PI * 2);
+      Art.buildLensPath(ctx, b.x, b.y, b.r, t, b.seed, b.vx * 0.06, b.vy * 0.06);
       ctx.clip();
-      drawWorldPass('dream', t, null, true, true);
+      drawWorldPass(b.kind, t, {
+        minX: b.x - b.r, maxX: b.x + b.r,
+        minY: b.y - b.r, maxY: b.y + b.r
+      }, { activeId: null, p: 0, completed: wp.completed, useCompleted: b.kind !== 'morning' });
       ctx.restore();
-      Art.drawTimeWaveRing(ctx, cx, cy, waveR, t);
-    } else if (bigEvent.phase === 'settle') {
-      // WORLD-FLIP WAVE: Cosmic Party settles into the NEW FULL-SCREEN BASE TIME!
-      drawWorldPass('dream', t, null, true, true);
-      const p = Math.min(1, bigEvent.t / 1.1);
-      const ease = 1 - Math.pow(1 - p, 3);
-      const waveR = ease * 960;
+      Art.drawSoapBubbleRim(ctx, b, t);
+    }
 
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(cx, cy, waveR, 0, Math.PI * 2);
-      ctx.clip();
-      drawWorldPass(baseState, t, null, false, false);
-      ctx.restore();
-      Art.drawTimeWaveRing(ctx, cx, cy, waveR, t);
-
-      // New swapped lenses pop smoothly out from the center!
+    // 4. Optical Magnifying Lenses (tucked smoothly away during 'action'/'after' for 100% clear view!)
+    const showLenses = bigEvent.phase === 'idle' || bigEvent.phase === 'clear' || bigEvent.phase === 'return';
+    if (showLenses) {
       for (const l of lenses) {
         ctx.save();
         Art.buildLensPath(ctx, l.x, l.y, l.r, t, l.seed, l.vx, l.vy);
         ctx.clip();
+        // Peeking through the Morning lens ALWAYS shows the clean BEFORE state (great contrast!)
         drawWorldPass(l.kind, t, {
           minX: l.x - l.r, maxX: l.x + l.r,
           minY: l.y - l.r, maxY: l.y + l.r
-        }, false, false);
-        Art.drawLensInteriorTint(ctx, l, t);
-        ctx.restore();
-        Art.drawLensFrame(ctx, l, t, false, false);
-      }
-    } else {
-      // NORMAL PLAY (OR 'gather' PHASE AS LENSES SWOOP TOGETHER!)
-      // 1. Base World (Present, or flipped to Future / Past / Silly / Dream!)
-      drawWorldPass(baseState, t, null, false, false);
-
-      // 2. Floating Mini Time-Bubbles
-      for (const b of bubbles) {
-        ctx.save();
-        Art.buildLensPath(ctx, b.x, b.y, b.r, t, b.seed, b.vx * 0.08, b.vy * 0.08);
-        ctx.clip();
-        drawWorldPass(b.kind, t, {
-          minX: b.x - b.r, maxX: b.x + b.r,
-          minY: b.y - b.r, maxY: b.y + b.r
-        }, false, false);
-        ctx.restore();
-        Art.drawBubbleRim(ctx, b, t);
-      }
-
-      // 3. Individual Time-Lenses
-      for (const l of lenses) {
-        ctx.save();
-        Art.buildLensPath(ctx, l.x, l.y, l.r, t, l.seed, l.vx, l.vy);
-        ctx.clip();
-        drawWorldPass(l.kind, t, {
-          minX: l.x - l.r, maxX: l.x + l.r,
-          minY: l.y - l.r, maxY: l.y + l.r
-        }, false, false);
-        Art.drawLensInteriorTint(ctx, l, t);
+        }, { activeId: null, p: 0, completed: wp.completed, useCompleted: l.kind !== 'morning' && l.kind !== 'noon' });
+        Art.drawLensInteriorTint(ctx, l);
         ctx.restore();
       }
 
-      // 4. Pairwise Overlapping Lenses -> DREAM-TIME!
-      const overlapState = baseState === 'dream' ? 'present' : 'dream';
-      for (let i = 0; i < lenses.length; i++) {
-        for (let j = i + 1; j < lenses.length; j++) {
-          const a = lenses[i];
-          const b = lenses[j];
-          if (Math.hypot(a.x - b.x, a.y - b.y) < a.r + b.r - 4) {
-            ctx.save();
-            Art.buildLensPath(ctx, a.x, a.y, a.r, t, a.seed, a.vx, a.vy);
-            ctx.clip();
-            Art.buildLensPath(ctx, b.x, b.y, b.r, t, b.seed, b.vx, b.vy);
-            ctx.clip();
-            drawWorldPass(overlapState, t, {
-              minX: Math.max(a.x - a.r, b.x - b.r),
-              maxX: Math.min(a.x + a.r, b.x + b.r),
-              minY: Math.max(a.y - a.r, b.y - b.r),
-              maxY: Math.min(a.y + a.r, b.y + b.r)
-            }, false, false);
-            ctx.fillStyle = 'rgba(255, 224, 255, 0.08)';
-            ctx.fillRect(0, 0, LOGICAL_W, LOGICAL_H);
-            ctx.restore();
+      // Calm overlapping lens contrast (no strobe — shows Night cleanly if Morning+Evening overlap!)
+      if (bigEvent.phase === 'idle') {
+        for (let i = 0; i < lenses.length; i++) {
+          for (let j = i + 1; j < lenses.length; j++) {
+            const a = lenses[i], b = lenses[j];
+            if (Math.hypot(a.x - b.x, a.y - b.y) < a.r + b.r - 6) {
+              const pairKinds = new Set([a.kind, b.kind]);
+              const overlapKind = !pairKinds.has('night') ? 'night' : !pairKinds.has('evening') ? 'evening' : 'morning';
+              ctx.save();
+              Art.buildLensPath(ctx, a.x, a.y, a.r, t, a.seed, a.vx, a.vy);
+              ctx.clip();
+              Art.buildLensPath(ctx, b.x, b.y, b.r, t, b.seed, b.vx, b.vy);
+              ctx.clip();
+              drawWorldPass(overlapKind, t, {
+                minX: Math.max(a.x - a.r, b.x - b.r),
+                maxX: Math.min(a.x + a.r, b.x + b.r),
+                minY: Math.max(a.y - a.r, b.y - b.r),
+                maxY: Math.min(a.y + a.r, b.y + b.r)
+              }, { activeId: null, p: 0, completed: wp.completed, useCompleted: overlapKind !== 'morning' });
+              ctx.restore();
+            }
           }
         }
       }
 
-      // 5. Triple Overlap -> COSMIC PARTY TIME!
-      if (hasTripleIntersection()) {
-        const [a, b, c] = lenses;
-        ctx.save();
-        Art.buildLensPath(ctx, a.x, a.y, a.r, t, a.seed, a.vx, a.vy);
-        ctx.clip();
-        Art.buildLensPath(ctx, b.x, b.y, b.r, t, b.seed, b.vx, b.vy);
-        ctx.clip();
-        Art.buildLensPath(ctx, c.x, c.y, c.r, t, c.seed, c.vx, c.vy);
-        ctx.clip();
-        drawWorldPass('dream', t, {
-          minX: Math.max(a.x - a.r, b.x - b.r, c.x - c.r),
-          maxX: Math.min(a.x + a.r, b.x + b.r, c.x + c.r),
-          minY: Math.max(a.y - a.r, b.y - b.r, c.y - c.r),
-          maxY: Math.min(a.y + a.r, b.y + b.r, c.y + c.r)
-        }, true, true);
-        ctx.restore();
-      }
-
-      // 6. Tactile Glass Frames & Badges
       const draggedSet = new Set();
       pointers.forEach((p) => { if (p.lens && p.moved) draggedSet.add(p.lens); });
       const showHint = started && !hasDraggedLens && bigEvent.phase === 'idle' && (t > 2.2);
       for (const l of lenses) {
-        Art.drawLensFrame(ctx, l, t, draggedSet.has(l), showHint);
+        Art.drawOpticalLensFrame(ctx, l, t, draggedSet.has(l) && bigEvent.phase === 'idle', showHint && l === lenses[0]);
       }
     }
 
-    // 7. 5-Star Time-Orb at Top-Center (visible during active play!)
+    // 5. 5-Bead Brass Sky-Dial at Top-Center
     if (started && bigEvent.phase === 'idle') {
-      const op = getOrbPos();
-      Art.drawTimeOrb(ctx, op.x, op.y, orb.charge, MAX_ORB, t, orb.bounce, orb.ready, getNextBaseState());
+      const dp = getDialPos();
+      Art.drawSkyDial(ctx, dp.x, dp.y, dial.charge, MAX_DIAL, t, dial.bounce, dial.ready, getDialPreviewKind());
     }
 
-    // 8. Flying Star Comets, Particles & Subtle Paper Grain
-    drawOrbComets(t);
+    // 6. Subtle Foreground Particles & Paper Texture
+    drawDialGlints();
     drawParticles();
-    Art.drawPaperGrain(ctx, LOGICAL_W, LOGICAL_H);
+    Art.drawSubtleTexture(ctx, LOGICAL_W, LOGICAL_H);
 
-    // 9. Smooth Iris Curtain Transition when switching worlds
+    // 7. Smooth World Switch Iris Curtain
     if (transition.active) {
       const p = transition.progress;
       const amt = p < 0.5 ? p * 2 : (1 - p) * 2;
       const maxR = Math.hypot(LOGICAL_W, LOGICAL_H) * 0.65;
       const holeR = Math.max(0, maxR * (1 - amt));
       ctx.save();
-      ctx.fillStyle = '#fff5e4';
+      ctx.fillStyle = '#f2ece1';
       ctx.beginPath();
       ctx.rect(0, 0, LOGICAL_W, LOGICAL_H);
       ctx.arc(LOGICAL_W * 0.5, LOGICAL_H * 0.5, holeR, 0, Math.PI * 2, true);
@@ -1135,16 +1069,18 @@
     requestAnimationFrame(loop);
   }
 
-  // Lightweight read-only state inspector
   TL.getState = function () {
+    const wp = curWP();
     return {
       started,
       worldId: currentWorldId,
-      baseState,
-      nextBaseState: getNextBaseState(),
-      orbCharge: orb.charge,
-      orbReady: orb.ready,
+      baseState: wp.baseState,
+      completed: Object.assign({}, wp.completed),
+      nextEventId: getNextFocalEventDef().id,
+      dialCharge: dial.charge,
+      dialReady: dial.ready,
       bigEventPhase: bigEvent.phase,
+      bigEventId: bigEvent.def ? bigEvent.def.id : null,
       bigEventCount: bigEvent.count,
       lensKinds: lenses.map((l) => l.kind)
     };
