@@ -262,6 +262,56 @@
       this.tone({ freq: 523.25, type: 'sine', duration: 0.25, gain: 0.18, delay: 0.02 });
       this.tone({ freq: 783.99, type: 'sine', duration: 0.28, gain: 0.18, delay: 0.09 });
     }
+
+    chargeSpark(ratio = 0.5) {
+      const f = 620 + ratio * 520;
+      this.tone({ freq: f, endFreq: f * 1.15, type: 'sine', duration: 0.12, gain: 0.09 });
+    }
+
+    chargeReady() {
+      [783.99, 1046.5, 1318.51, 1567.98].forEach((f, i) => {
+        this.tone({ freq: f, type: 'sine', duration: 0.34, gain: 0.18, delay: i * 0.065 });
+      });
+    }
+
+    wonderLaunch() {
+      // Kaleidoscope rising spin fanfare -> joyful PON! chord
+      const sweep = [392.0, 440.0, 523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51, 1567.98];
+      sweep.forEach((f, i) => {
+        this.tone({ freq: f, type: 'triangle', duration: 0.32, gain: 0.16, delay: i * 0.065 });
+        this.tone({ freq: f * 2, type: 'sine', duration: 0.22, gain: 0.07, delay: i * 0.065 + 0.015 });
+      });
+      this.noiseBurst({ duration: 0.65, gain: 0.12, filterFreq: 1350, q: 0.7, delay: 0.15 });
+      // Grand landing rainbow chord!
+      [523.25, 659.25, 783.99, 1046.5, 1567.98].forEach((f, i) => {
+        this.tone({ freq: f, type: 'sine', duration: 0.95, gain: 0.18, delay: 0.76 + i * 0.025 });
+      });
+    }
+
+    wonderExit() {
+      [1046.5, 783.99, 659.25, 523.25].forEach((f, i) => {
+        this.tone({ freq: f, type: 'sine', duration: 0.28, gain: 0.16, delay: i * 0.055 });
+      });
+    }
+
+    ribbonNote(idx = 0) {
+      const f = PENTA[Math.abs(idx) % PENTA.length];
+      this.tone({ freq: f, type: 'sine', duration: 0.28, gain: 0.11 });
+      this.tone({ freq: f * 2, type: 'sine', duration: 0.16, gain: 0.04, delay: 0.01 });
+    }
+
+    somersault() {
+      this.tone({ freq: 440, endFreq: 987.77, type: 'sine', duration: 0.22, gain: 0.22 });
+      this.tone({ freq: 987.77, endFreq: 659.25, type: 'triangle', duration: 0.2, gain: 0.16, delay: 0.14 });
+    }
+
+    sunMoonBoom() {
+      const chord = [523.25, 659.25, 783.99, 1046.5, 1318.51];
+      chord.forEach((f, i) => {
+        this.tone({ freq: f, type: 'triangle', duration: 0.62, gain: 0.19, delay: i * 0.04 });
+        this.tone({ freq: f * 2, type: 'sine', duration: 0.36, gain: 0.07, delay: i * 0.04 + 0.02 });
+      });
+    }
   }
 
   global.ToyAudio = ToyAudio;
