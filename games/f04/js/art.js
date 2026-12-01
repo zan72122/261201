@@ -2138,9 +2138,689 @@
     ctx.restore();
   }
 
+  // =========================================================================
+  // DREAM-SEED ORB (3-STAR BUILD-UP HANGING IN BEDROOM)
+  // =========================================================================
+  function drawDreamSeedOrb(ctx, x, y, charge, t, scale) {
+    const c = Math.max(0, Math.min(3, charge || 0));
+    const litStars = Math.floor(c + 0.001);
+    const sc = (scale || 1) * (1 + c * 0.11);
+    const ready = c >= 3;
+
+    ctx.save();
+    ctx.translate(x, y);
+
+    // Delicate golden hanging thread up to mobile
+    ctx.strokeStyle = 'rgba(255, 236, 186, 0.55)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, -48 * (scale || 1));
+    ctx.lineTo(0, -18 * sc);
+    ctx.stroke();
+
+    // Expanding warm dream aura as charge builds
+    const auraR = (36 + c * 18) * (scale || 1) * (ready ? 1.15 + Math.sin(t * 7) * 0.14 : 1);
+    const aura = ctx.createRadialGradient(0, 0, 4, 0, 0, auraR);
+    if (ready) {
+      aura.addColorStop(0, 'rgba(255, 250, 210, 0.92)');
+      aura.addColorStop(0.45, 'rgba(255, 175, 224, 0.55)');
+      aura.addColorStop(1, 'rgba(130, 235, 255, 0)');
+    } else if (c > 0) {
+      aura.addColorStop(0, 'rgba(255, 238, 168, 0.65)');
+      aura.addColorStop(0.55, 'rgba(212, 168, 255, 0.25)');
+      aura.addColorStop(1, 'rgba(212, 168, 255, 0)');
+    } else {
+      aura.addColorStop(0, 'rgba(220, 210, 255, 0.24)');
+      aura.addColorStop(1, 'rgba(220, 210, 255, 0)');
+    }
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(0, 0, auraR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Central translucent Dream-Seed Glass Orb
+    const r = 20 * sc * (ready ? 1 + Math.sin(t * 8) * 0.08 : 1);
+    const og = ctx.createRadialGradient(-r * 0.3, -r * 0.3, 2, 0, 0, r * 1.05);
+    if (ready) {
+      og.addColorStop(0, '#ffffff');
+      og.addColorStop(0.4, '#ffe89e');
+      og.addColorStop(0.8, '#ff9ed2');
+      og.addColorStop(1, '#9beeff');
+    } else {
+      og.addColorStop(0, 'rgba(255, 252, 238, 0.85)');
+      og.addColorStop(0.55, c >= 2 ? 'rgba(255, 210, 155, 0.72)' : 'rgba(186, 174, 242, 0.45)');
+      og.addColorStop(1, 'rgba(138, 122, 214, 0.68)');
+    }
+    ctx.fillStyle = og;
+    ctx.strokeStyle = c > 0 ? '#fff6d6' : 'rgba(255, 248, 232, 0.48)';
+    ctx.lineWidth = ready ? 3.2 : 2.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Cute miniature sleeping cloud-whale silhouette waking inside the orb!
+    ctx.save();
+    ctx.globalAlpha = 0.28 + (c / 3) * 0.65;
+    ctx.scale(sc * 0.75, sc * 0.75);
+    ctx.fillStyle = ready ? '#fffef5' : '#e6dcff';
+    ctx.beginPath();
+    ctx.ellipse(-2, 2, 13, 9, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(9, 2);
+    ctx.lineTo(17, -5);
+    ctx.lineTo(16, 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // 3 Clear Orbiting Star Slots (1 -> 2 -> 3 visual progression, zero numbers!)
+    const orbitR = r + 13 * (scale || 1);
+    for (let i = 0; i < 3; i++) {
+      const baseA = -Math.PI * 0.5 + (i - 1) * 1.05;
+      const a = ready ? baseA + t * 2.8 : baseA + Math.sin(t * 1.4 + i) * 0.08;
+      const sx = Math.cos(a) * orbitR;
+      const sy = Math.sin(a) * orbitR;
+      const isLit = i < litStars;
+
+      if (isLit) {
+        const sg = ctx.createRadialGradient(sx, sy, 1, sx, sy, 14);
+        sg.addColorStop(0, 'rgba(255, 244, 165, 0.9)');
+        sg.addColorStop(1, 'rgba(255, 244, 165, 0)');
+        ctx.fillStyle = sg;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 14, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      drawStarShape(ctx, sx, sy, isLit ? 9.5 : 6.8, isLit ? 4.5 : 3.2, 5, isLit ? Math.sin(t * 3 + i) * 0.25 : 0);
+      ctx.fillStyle = isLit ? '#ffe97d' : 'rgba(232, 224, 255, 0.22)';
+      ctx.fill();
+      ctx.strokeStyle = isLit ? '#fffdf0' : 'rgba(255, 248, 232, 0.42)';
+      ctx.lineWidth = isLit ? 1.8 : 1.3;
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // BIG DREAM SKY WORLD (ROOM DISSOLVES INTO ENDLESS FLOATING SKY!)
+  // =========================================================================
+  function drawPuffyCloud(ctx, x, y, scale, fill, stroke) {
+    const blobs = [
+      [-34, 6, 22],
+      [-12, -8, 28],
+      [18, -4, 25],
+      [38, 8, 19],
+    ];
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+
+    // Clean seam-free silhouette outline (expanded shadow circles under main fill)
+    if (stroke) {
+      ctx.fillStyle = stroke;
+      ctx.beginPath();
+      blobs.forEach(([bx, by, br]) => {
+        ctx.moveTo(bx + br + 2.6, by);
+        ctx.arc(bx, by, br + 2.6, 0, Math.PI * 2);
+      });
+      ctx.roundRect(-44.6, 1.4, 91.2, 27.2, 13.6);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    blobs.forEach(([bx, by, br]) => {
+      ctx.moveTo(bx + br, by);
+      ctx.arc(bx, by, br, 0, Math.PI * 2);
+    });
+    ctx.roundRect(-42, 4, 86, 22, 11);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawDreamSkyWorld(ctx, w, h, t, state) {
+    const whaleDream = state.whaleDream || 'native';
+    const u = state.unit;
+
+    // 1. Vast Luminous Pastel-Twilight Dream Sky (reacts to the Giant Sky-Whale's dream!)
+    const sky = ctx.createLinearGradient(0, 0, 0, h);
+    if (whaleDream === 'tea') {
+      sky.addColorStop(0, '#2e1d52');
+      sky.addColorStop(0.42, '#693d78');
+      sky.addColorStop(0.76, '#c97c9c');
+      sky.addColorStop(1, '#f7bfa8');
+    } else if (whaleDream === 'dance') {
+      sky.addColorStop(0, '#2a164a');
+      sky.addColorStop(0.42, '#6d2a73');
+      sky.addColorStop(0.76, '#d95d8e');
+      sky.addColorStop(1, '#ffb184');
+    } else if (whaleDream === 'yarn') {
+      sky.addColorStop(0, '#231b54');
+      sky.addColorStop(0.45, '#593c88');
+      sky.addColorStop(0.78, '#b578b8');
+      sky.addColorStop(1, '#f8c398');
+    } else if (whaleDream === 'ocean') {
+      sky.addColorStop(0, '#0f2854');
+      sky.addColorStop(0.45, '#1d5d8c');
+      sky.addColorStop(0.78, '#46a8bd');
+      sky.addColorStop(1, '#9be8df');
+    } else if (whaleDream === 'star') {
+      sky.addColorStop(0, '#0e113d');
+      sky.addColorStop(0.45, '#2b2b7a');
+      sky.addColorStop(0.78, '#6a52ab');
+      sky.addColorStop(1, '#c996d8');
+    } else {
+      // Native Dream-Sky: dreamy lavender-aurora to warm rose-peach horizon!
+      sky.addColorStop(0, '#191b4f');
+      sky.addColorStop(0.42, '#3d337d');
+      sky.addColorStop(0.74, '#885ca8');
+      sky.addColorStop(1, '#e89ec0');
+    }
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, w, h);
+
+    // 2. Sweeping Rainbow Milky-Way Ribbon across the sky
+    ctx.save();
+    const mw = ctx.createLinearGradient(0, h * 0.12, w, h * 0.56);
+    mw.addColorStop(0, 'rgba(130, 232, 255, 0.20)');
+    mw.addColorStop(0.35, 'rgba(255, 234, 152, 0.24)');
+    mw.addColorStop(0.7, 'rgba(255, 166, 214, 0.24)');
+    mw.addColorStop(1, 'rgba(182, 164, 255, 0.18)');
+    ctx.strokeStyle = mw;
+    ctx.lineWidth = h * 0.22;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.08, h * 0.44 + Math.sin(t * 0.6) * 18);
+    ctx.bezierCurveTo(w * 0.3, h * 0.14, w * 0.68, h * 0.52, w * 1.08, h * 0.18);
+    ctx.stroke();
+    ctx.restore();
+
+    // 3. Soft Glowing Twinkling Sky Stars
+    ctx.save();
+    for (let i = 0; i < 36; i++) {
+      const sx = ((i * 197.3) % w);
+      const sy = ((i * 83.7) % (h * 0.68)) + 16;
+      const tw = 0.4 + 0.6 * Math.sin(t * (1.8 + (i % 4) * 0.5) + i * 2.1);
+      ctx.fillStyle = `rgba(255, 251, 224, ${tw * 0.85})`;
+      drawFourPointStar(ctx, sx, sy, 2.2 + (i % 3) * 1.9);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // 4. Drifting Mid-Sky Pastel Clouds
+    ctx.save();
+    for (let i = 0; i < 6; i++) {
+      const speed = 10 + (i % 3) * 6;
+      const cx = ((i * (w / 4.5) + t * speed) % (w + 260)) - 130;
+      const cy = h * (0.18 + (i % 3) * 0.22) + Math.sin(t * 0.7 + i) * 8;
+      const sc = (0.85 + (i % 3) * 0.35) * (u / 92);
+      drawPuffyCloud(ctx, cx, cy, sc, 'rgba(255, 240, 250, 0.18)');
+    }
+    ctx.restore();
+
+    // 5. Dream-Fest Aurora Boost (if bubble fusion also active!)
+    if (state.festTimer > 0) {
+      const alpha = Math.min(1, state.festTimer / 1.2) * 0.45;
+      const pA = DREAM_PALETTES[state.festDreams[0]] || DREAM_PALETTES.star;
+      const pB = DREAM_PALETTES[state.festDreams[1]] || DREAM_PALETTES.ocean;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      const ag = ctx.createLinearGradient(0, 0, 0, h * 0.44);
+      ag.addColorStop(0, pA.glow);
+      ag.addColorStop(0.55, pB.main + '99');
+      ag.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = ag;
+      ctx.fillRect(0, 0, w, h * 0.46);
+      ctx.restore();
+    }
+
+    // 6. Rolling Fluffy Cloud Sea along the bottom horizon
+    ctx.save();
+    const seaGrad = ctx.createLinearGradient(0, h * 0.78, 0, h);
+    seaGrad.addColorStop(0, 'rgba(255, 236, 248, 0.48)');
+    seaGrad.addColorStop(1, 'rgba(218, 198, 252, 0.78)');
+    ctx.fillStyle = seaGrad;
+    ctx.beginPath();
+    ctx.moveTo(0, h);
+    const bumps = 8;
+    for (let i = 0; i <= bumps; i++) {
+      const bx = (w / bumps) * i;
+      const by = h * 0.89 + Math.sin(t * 0.8 + i * 1.3) * 10;
+      ctx.arc(bx, by, w / (bumps * 1.45), Math.PI, 0, false);
+    }
+    ctx.lineTo(w, h);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // 7. Magical Flying Furniture Platforms under the 3 lower Sleepers!
+    const tp = state.spots.teapot;
+    const cp = state.spots.cat;
+    const bp = state.spots.boots;
+
+    // 7a. Winged Floating Table under Teapot!
+    if (tp) {
+      ctx.save();
+      const flap = Math.sin(t * 4.5) * 0.25;
+      const ty = tp.y + u * 0.50;
+      const tw = u * 1.85;
+      // Cute fluffy cloud-wings flapping on left & right of the table!
+      [-1, 1].forEach((side) => {
+        ctx.save();
+        ctx.translate(tp.x + side * (tw * 0.48), ty + 4);
+        ctx.rotate(side * (-0.15 + flap));
+        ctx.fillStyle = '#fff5fa';
+        ctx.strokeStyle = '#9e7fc2';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.ellipse(side * 22, -4, 24, 12, side * -0.2, 0, Math.PI * 2);
+        ctx.ellipse(side * 16, 7, 17, 9, side * 0.1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      });
+      // Floating tabletop
+      const tblGrad = ctx.createLinearGradient(tp.x, ty - 10, tp.x, ty + 20);
+      tblGrad.addColorStop(0, '#c28aa8');
+      tblGrad.addColorStop(1, '#7a4d78');
+      ctx.fillStyle = tblGrad;
+      ctx.strokeStyle = '#472852';
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.roundRect(tp.x - tw * 0.5, ty - 6, tw, u * 0.24, 12);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(255, 248, 236, 0.9)';
+      ctx.beginPath();
+      ctx.ellipse(tp.x, ty - 5, tw * 0.34, u * 0.07, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 7b. Flying Magic Carpet with Golden Tassels under Croissant-Cat!
+    if (cp) {
+      ctx.save();
+      const cy = cp.y + u * 0.38;
+      const wave = Math.sin(t * 2.8) * 5;
+      ctx.fillStyle = '#6f42a6';
+      ctx.strokeStyle = '#ffe58f';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(cp.x - u * 1.45, cy + wave);
+      ctx.quadraticCurveTo(cp.x, cy - u * 0.34 - wave * 0.5, cp.x + u * 1.45, cy - wave);
+      ctx.quadraticCurveTo(cp.x, cy + u * 0.54 + wave * 0.5, cp.x - u * 1.45, cy + wave);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Golden corner tassels fluttering
+      ctx.fillStyle = '#ffe58f';
+      ctx.beginPath();
+      ctx.arc(cp.x - u * 1.48, cy + wave + 3, 6.5, 0, Math.PI * 2);
+      ctx.arc(cp.x + u * 1.48, cy - wave + 3, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 7c. Fluffy Riding Cloud under Red Boots!
+    if (bp) {
+      drawPuffyCloud(
+        ctx,
+        bp.x,
+        bp.y + u * 0.44,
+        (u / 80) * 1.12,
+        'rgba(255, 244, 252, 0.92)',
+        '#b89ce0'
+      );
+    }
+  }
+
+  // =========================================================================
+  // GIANT SLEEPING SKY-WHALE (6 UNMISTAKABLE FORMS!)
+  // =========================================================================
+  function drawSkyWhale(ctx, dream, t, scale, squishX, squishY, excited, facingRight) {
+    ctx.save();
+    const breath = Math.sin(t * 1.9) * 0.03;
+    const dir = facingRight ? 1 : -1;
+    ctx.scale(dir * (scale || 1) * (squishX || 1) * (1 - breath * 0.5), (scale || 1) * (squishY || 1) * (1 + breath));
+
+    // Dance dream: happy rhythmic sky-waltz bounce!
+    if (dream === 'dance') {
+      ctx.translate(0, -Math.abs(Math.sin(t * 4.8)) * 12);
+      ctx.rotate(Math.sin(t * 4.8) * 0.06);
+    } else {
+      ctx.rotate(Math.sin(t * 1.4) * 0.035);
+    }
+
+    // Soft glowing whale aura
+    const aura = ctx.createRadialGradient(0, 0, 35, 0, 0, 165);
+    const pal = DREAM_PALETTES[dream] || { glow: '#d8b4ff' };
+    aura.addColorStop(0, pal.glow + '55');
+    aura.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 165, 105, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Dance dream: 4 GIANT cherry-red dancing boots kicking under the whale's belly!
+    if (dream === 'dance') {
+      const k = Math.sin(t * 4.8) * 0.35;
+      drawMiniBoot(ctx, -58, 56, 1.05, true, k);
+      drawMiniBoot(ctx, -18, 60, 1.05, false, -k);
+      drawMiniBoot(ctx, 22, 60, 1.05, false, k);
+      drawMiniBoot(ctx, 60, 54, 1.05, false, -k);
+    }
+
+    // Animated Blowhole Fountain Spray (always alive & themed to dream!)
+    const bhX = 48;
+    const bhY = -56;
+    ctx.save();
+    for (let i = 0; i < 4; i++) {
+      const p = (t * 0.9 + i * 0.25) % 1;
+      const spread = (i % 2 === 0 ? -1 : 1) * (14 + p * 38);
+      const sy = bhY - 8 - Math.sin(p * Math.PI) * 48 - p * 14;
+      ctx.globalAlpha = (1 - p) * 0.9;
+      if (dream === 'tea') {
+        ctx.fillStyle = '#fff3eb';
+        drawHeart(ctx, bhX + spread, sy, 7 + p * 4);
+        ctx.fill();
+      } else if (dream === 'dance') {
+        drawMusicNote(ctx, bhX + spread, sy, 0.95, '#ffe57f');
+      } else if (dream === 'yarn') {
+        drawMiniYarnBall(ctx, bhX + spread, sy, 8.5, t + i, i % 2 === 0);
+      } else if (dream === 'ocean') {
+        ctx.fillStyle = 'rgba(185, 255, 252, 0.65)';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(bhX + spread, sy, 5 + p * 6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = '#fff9c4';
+        drawFourPointStar(ctx, bhX + spread, sy, 6 + (1 - p) * 4);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+
+    // Sweeping Whale Tail Fluke (left side, gently waving!)
+    ctx.save();
+    ctx.translate(-96, 2);
+    ctx.rotate(Math.sin(t * 2.5) * 0.16);
+    const tailCol = dream === 'tea'
+      ? '#f3c6de'
+      : dream === 'dance'
+      ? '#ff85a2'
+      : dream === 'yarn'
+      ? '#f5b363'
+      : dream === 'ocean'
+      ? '#64dce2'
+      : dream === 'star'
+      ? '#393e8f'
+      : '#b197f5';
+    ctx.fillStyle = tailCol;
+    ctx.strokeStyle = dream === 'star' ? '#ffe885' : '#4a3268';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(14, 0);
+    ctx.quadraticCurveTo(-18, -14, -44, -42);
+    ctx.quadraticCurveTo(-56, -24, -28, -2);
+    ctx.quadraticCurveTo(-56, 22, -40, 38);
+    ctx.quadraticCurveTo(-14, 14, 14, 10);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Main Giant Plump Whale Body
+    function traceWhaleBodyPath() {
+      ctx.beginPath();
+      ctx.moveTo(-98, 6);
+      ctx.bezierCurveTo(-88, -42, -20, -68, 52, -56);
+      ctx.bezierCurveTo(106, -46, 122, -8, 114, 24);
+      ctx.bezierCurveTo(104, 54, 48, 56, -18, 48);
+      ctx.bezierCurveTo(-68, 42, -98, 28, -98, 6);
+      ctx.closePath();
+    }
+
+    ctx.save();
+    traceWhaleBodyPath();
+
+    const bg = ctx.createLinearGradient(0, -66, 0, 56);
+    if (dream === 'tea') {
+      bg.addColorStop(0, '#fff7f2');
+      bg.addColorStop(0.65, '#f6d4e6');
+      bg.addColorStop(1, '#d9a4c9');
+    } else if (dream === 'dance') {
+      bg.addColorStop(0, '#ffb8cb');
+      bg.addColorStop(0.65, '#ff7d9e');
+      bg.addColorStop(1, '#db547e');
+    } else if (dream === 'yarn') {
+      bg.addColorStop(0, '#ffe3a8');
+      bg.addColorStop(0.65, '#f7b768');
+      bg.addColorStop(1, '#d98444');
+    } else if (dream === 'ocean') {
+      bg.addColorStop(0, 'rgba(212, 255, 254, 0.90)');
+      bg.addColorStop(0.55, 'rgba(98, 224, 232, 0.72)');
+      bg.addColorStop(1, 'rgba(48, 148, 194, 0.86)');
+    } else if (dream === 'star') {
+      bg.addColorStop(0, '#5a62c7');
+      bg.addColorStop(0.6, '#2e327a');
+      bg.addColorStop(1, '#1c1d54');
+    } else {
+      // Cozy pastel lavender-sky native Dream-Whale!
+      bg.addColorStop(0, '#d9c8ff');
+      bg.addColorStop(0.6, '#9c86e8');
+      bg.addColorStop(1, '#6f5cc2');
+    }
+    ctx.fillStyle = bg;
+    ctx.fill();
+
+    // Clipped interior details per dream!
+    ctx.save();
+    ctx.clip();
+
+    if (dream === 'ocean') {
+      // Crystal Aquarium Whale with gentle sloshing sea & 3 tiny glowing fish inside!
+      ctx.fillStyle = 'rgba(56, 186, 214, 0.42)';
+      ctx.beginPath();
+      ctx.moveTo(-110, 4);
+      ctx.quadraticCurveTo(-30, -10 + Math.sin(t * 2.5) * 8, 25, 4);
+      ctx.quadraticCurveTo(75, 16 - Math.sin(t * 2.5) * 8, 130, 0);
+      ctx.lineTo(130, 70);
+      ctx.lineTo(-110, 70);
+      ctx.closePath();
+      ctx.fill();
+      drawTinyFish(ctx, -28 + Math.sin(t * 1.4) * 26, 14, 0.95, '#ff9f6e', Math.cos(t * 1.4) >= 0 ? 1 : -1);
+      drawTinyFish(ctx, 28 + Math.cos(t * 1.2) * 22, -6, 0.8, '#ffe07d', -Math.sin(t * 1.2) >= 0 ? 1 : -1);
+      drawTinyFish(ctx, 0 + Math.sin(t * 1.7 + 1) * 20, 28, 0.72, '#ff9ebb', Math.cos(t * 1.7 + 1) >= 0 ? 1 : -1);
+    } else if (dream === 'star') {
+      // Glowing golden constellation lines across the Galaxy Whale!
+      ctx.strokeStyle = 'rgba(255, 238, 150, 0.72)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-64, 4);
+      ctx.lineTo(-32, -22);
+      ctx.lineTo(8, -12);
+      ctx.lineTo(38, -28);
+      ctx.lineTo(18, 14);
+      ctx.lineTo(-28, 18);
+      ctx.closePath();
+      ctx.stroke();
+      [[-64, 4], [-32, -22], [8, -12], [38, -28], [18, 14], [-28, 18]].forEach(([sx, sy]) => {
+        ctx.fillStyle = '#fff9c4';
+        drawFourPointStar(ctx, sx, sy, 6);
+        ctx.fill();
+      });
+    } else if (dream === 'yarn') {
+      // Cozy knitted pastel tabby stripes!
+      ctx.strokeStyle = 'rgba(255, 235, 245, 0.45)';
+      ctx.lineWidth = 8;
+      for (let sx = -52; sx <= 28; sx += 26) {
+        ctx.beginPath();
+        ctx.moveTo(sx, -66);
+        ctx.quadraticCurveTo(sx - 8, -16, sx + 4, 20);
+        ctx.stroke();
+      }
+    }
+
+    // Soft creamy pleated whale belly (for non-ocean)
+    if (dream !== 'ocean') {
+      ctx.fillStyle = dream === 'star' ? 'rgba(255, 240, 175, 0.22)' : 'rgba(255, 249, 238, 0.72)';
+      ctx.beginPath();
+      ctx.ellipse(26, 44, 88, 26, -0.05, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = dream === 'star' ? 'rgba(255, 238, 165, 0.35)' : 'rgba(130, 96, 158, 0.24)';
+      ctx.lineWidth = 2.2;
+      for (let i = -30; i <= 80; i += 18) {
+        ctx.beginPath();
+        ctx.moveTo(i, 24);
+        ctx.quadraticCurveTo(i + 4, 40, i + 10, 56);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+
+    // Crisp storybook outline (re-trace outer body contour cleanly!)
+    traceWhaleBodyPath();
+    ctx.strokeStyle = dream === 'star' ? '#ffe885' : '#4a3268';
+    ctx.lineWidth = 3.4;
+    ctx.stroke();
+
+    // Soft glossy back highlight
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(-6, -38, 42, 11, -0.08, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Head Crown / Hats per Dream!
+    if (dream === 'tea') {
+      // Giant porcelain teapot lid on top of the Whale's head!
+      drawTeapotLid(ctx, 24, -58, 1.55, 0.08);
+    } else if (dream === 'yarn') {
+      // Giant cute fluffy cat ears + whiskers!
+      ctx.save();
+      ctx.translate(46, -42);
+      drawCatEars(ctx, -14, 24, '#f7b768', '#ffa6c1');
+      ctx.restore();
+      ctx.strokeStyle = '#5a3520';
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(96, -2);
+      ctx.lineTo(124, -8);
+      ctx.moveTo(96, 6);
+      ctx.lineTo(123, 8);
+      ctx.stroke();
+    } else {
+      // Dainty tilted golden dream-crown on its forehead!
+      ctx.save();
+      ctx.translate(22, -57);
+      ctx.rotate(-0.12);
+      ctx.fillStyle = '#ffe57f';
+      ctx.strokeStyle = '#6e4c2e';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(-16, 4);
+      ctx.lineTo(-20, -16);
+      ctx.lineTo(-7, -6);
+      ctx.lineTo(0, -21);
+      ctx.lineTo(7, -6);
+      ctx.lineTo(20, -16);
+      ctx.lineTo(16, 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Gentle Flapping Side Fin
+    ctx.save();
+    ctx.translate(22, 24);
+    ctx.rotate(Math.sin(t * 2.4) * 0.22);
+    ctx.fillStyle = tailCol;
+    ctx.strokeStyle = dream === 'star' ? '#ffe885' : '#4a3268';
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(-24, 18, -32, 34);
+    ctx.quadraticCurveTo(-8, 36, 16, 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Giant Peaceful Sleepy Whale Face (on right cheek!)
+    ctx.save();
+    ctx.translate(76, 0);
+    // Rosy cheek
+    ctx.fillStyle = 'rgba(255, 134, 168, 0.55)';
+    ctx.beginPath();
+    ctx.ellipse(-8, 12, 12, 7.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Closed curved sleepy eye (or happy ^ when tickled/fed!)
+    ctx.strokeStyle = dream === 'star' ? '#fff7c2' : '#3d2852';
+    ctx.lineWidth = 3.8;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    if (excited) {
+      ctx.arc(0, -2, 10, Math.PI * 1.12, Math.PI * 1.88);
+    } else {
+      ctx.arc(0, -6, 10, Math.PI * 0.12, Math.PI * 0.88);
+    }
+    ctx.stroke();
+    // Big gentle sleepy smile curving along the whale's mouth
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(36, 14);
+    ctx.quadraticCurveTo(22, 26, 4, 22);
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.restore();
+  }
+
+  // =========================================================================
+  // CLOUD-SHOCKWAVE TRANSITION (BEDROOM MELTS INTO BIG DREAM SKY!)
+  // =========================================================================
+  function drawCloudBurstWave(ctx, w, h, cx, cy, progress) {
+    if (progress <= 0 || progress >= 1) return;
+    const maxR = Math.hypot(w, h) * 0.85;
+    const ringR = progress * maxR;
+    const fade = progress < 0.45 ? progress / 0.45 : (1 - progress) / 0.55;
+
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, fade * 0.88);
+    const puffs = 18;
+    for (let i = 0; i < puffs; i++) {
+      const a = (Math.PI * 2 * i) / puffs + progress * 0.45;
+      const px = cx + Math.cos(a) * ringR;
+      const py = cy + Math.sin(a) * ringR;
+      const pr = 54 + (i % 3) * 26;
+      const cg = ctx.createRadialGradient(px, py, 6, px, py, pr);
+      cg.addColorStop(0, 'rgba(255, 248, 255, 0.92)');
+      cg.addColorStop(0.6, 'rgba(255, 220, 244, 0.55)');
+      cg.addColorStop(1, 'rgba(255, 220, 244, 0)');
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.arc(px, py, pr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   window.DreamArt = {
     DREAM_PALETTES: DREAM_PALETTES,
     drawRoom: drawRoom,
+    drawDreamSkyWorld: drawDreamSkyWorld,
+    drawDreamSeedOrb: drawDreamSeedOrb,
+    drawSkyWhale: drawSkyWhale,
+    drawCloudBurstWave: drawCloudBurstWave,
     drawPaperGrain: drawPaperGrain,
     drawSleeper: drawSleeper,
     drawDreamBubble: drawDreamBubble,
