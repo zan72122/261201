@@ -2,15 +2,15 @@
   window.Kuuki = window.Kuuki || {};
 
   const PENTATONIC = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51];
-  const LOW_PENTA = [196.0, 220.0, 261.63, 293.66, 329.63, 392.0];
 
-  class SoundEngine {
+  class RealisticSoundEngine {
     constructor() {
       this.ctx = null;
       this.master = null;
       this.noiseBuffer = null;
       this.muted = false;
       this.lastWindTime = 0;
+      this.lastChimeTime = 0;
       this.popStreak = 0;
       this.lastPopTime = 0;
     }
@@ -24,28 +24,27 @@
       const comp = this.ctx.createDynamicsCompressor();
       comp.threshold.value = -16;
       comp.knee.value = 18;
-      comp.ratio.value = 6;
-      comp.attack.value = 0.005;
-      comp.release.value = 0.12;
+      comp.ratio.value = 5;
+      comp.attack.value = 0.004;
+      comp.release.value = 0.14;
 
       this.master = this.ctx.createGain();
       this.master.gain.value = this.muted ? 0 : 0.72;
-
       this.master.connect(comp);
       comp.connect(this.ctx.destination);
 
-      // Build reusable soft pink-ish noise buffer (2 seconds)
+      // Soft pink-weighted noise buffer (2.5s)
       const sr = this.ctx.sampleRate;
-      const len = sr * 2;
+      const len = Math.floor(sr * 2.5);
       const buf = this.ctx.createBuffer(1, len, sr);
       const data = buf.getChannelData(0);
       let b0 = 0, b1 = 0, b2 = 0;
       for (let i = 0; i < len; i++) {
         const w = Math.random() * 2 - 1;
-        b0 = 0.997 * b0 + w * 0.029;
-        b1 = 0.985 * b1 + w * 0.032;
-        b2 = 0.950 * b2 + w * 0.048;
-        data[i] = (b0 + b1 + b2 + w * 0.18) * 1.4;
+        b0 = 0.996 * b0 + w * 0.03;
+        b1 = 0.984 * b1 + w * 0.033;
+        b2 = 0.948 * b2 + w * 0.05;
+        data[i] = (b0 + b1 + b2 + w * 0.2) * 1.35;
       }
       this.noiseBuffer = buf;
     }
@@ -64,7 +63,7 @@
       }
       if (!this.muted) {
         this.unlock();
-        this.playBubblePop(2);
+        this.playBubblePop();
       }
       return this.muted;
     }
@@ -79,20 +78,19 @@
       return arr[Math.floor(Math.random() * arr.length)];
     }
 
-    // Filtered noise burst helper
-    noiseBurst(t, dur, filterType, freqStart, freqEnd, q, gainPeak) {
+    noiseBurst(t, dur, filterType, fStart, fEnd, q, peak, attack = 0.02) {
       if (!this.noiseBuffer) return;
       const src = this.ctx.createBufferSource();
       src.buffer = this.noiseBuffer;
       const flt = this.ctx.createBiquadFilter();
       flt.type = filterType;
       flt.Q.value = q;
-      flt.frequency.setValueAtTime(freqStart, t);
-      flt.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), t + dur);
+      flt.frequency.setValueAtTime(Math.max(40, fStart), t);
+      flt.frequency.exponentialRampToValueAtTime(Math.max(40, fEnd), t + dur);
 
       const g = this.ctx.createGain();
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(gainPeak, t + Math.min(0.03, dur * 0.25));
+      g.gain.linearRampToValueAtTime(peak, t + Math.min(attack, dur * 0.35));
       g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
 
       src.connect(flt);
@@ -102,8 +100,7 @@
       src.stop(t + dur + 0.06);
     }
 
-    // Simple melodic voice helper
-    tone(t, dur, type, fStart, fEnd, gainPeak, attack = 0.015) {
+    tone(t, dur, type, fStart, fEnd, peak, attack = 0.012) {
       const osc = this.ctx.createOscillator();
       const g = this.ctx.createGain();
       osc.type = type;
@@ -112,7 +109,7 @@
         osc.frequency.exponentialRampToValueAtTime(Math.max(30, fEnd), t + dur);
       }
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(gainPeak, t + attack);
+      g.gain.linearRampToValueAtTime(peak, t + attack);
       g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
       osc.connect(g);
       g.connect(this.master);
@@ -120,47 +117,37 @@
       osc.stop(t + dur + 0.04);
     }
 
-    // Air-Maker signature puffs
-    playMakerPuff(airType) {
+    // 5 Real Household Air Tools!
+    playToolPuff(airType) {
       if (!this.ready()) return;
       const t = this.ctx.currentTime;
 
-      if (airType === 'float') {
-        // Silky airy breeze + dreamy breathy fifth
-        this.noiseBurst(t, 0.32, 'bandpass', 500, 1400, 2.2, 0.24);
-        const f = this.pick([523.25, 587.33, 659.25]);
-        this.tone(t + 0.02, 0.36, 'sine', f * 0.96, f, 0.14, 0.04);
-        this.tone(t + 0.07, 0.38, 'triangle', f * 1.5, f * 1.52, 0.08, 0.05);
-      } else if (airType === 'toot') {
-        // Playful brassy horn BA-DOOT!
-        const base = this.pick([261.63, 293.66, 329.63, 392.0]);
-        this._brassNote(t, 0.11, base * 0.85, base * 0.9, 0.2);
-        this._brassNote(t + 0.09, 0.24, base * 1.02, base * 1.0, 0.24);
-      } else if (airType === 'fizz') {
-        // Soda fizz + rising mini-pops
-        this.noiseBurst(t, 0.26, 'highpass', 2400, 5200, 1.0, 0.18);
-        for (let i = 0; i < 3; i++) {
-          const dt = t + i * 0.055;
-          const f = 480 + i * 210 + Math.random() * 80;
-          this.tone(dt, 0.09, 'sine', f * 0.7, f * 1.45, 0.15, 0.008);
-        }
-      } else if (airType === 'chime') {
-        // Crystal twinkling celesta
-        const idx = Math.floor(Math.random() * 5);
-        this._chimeNote(t, PENTATONIC[idx], 0.55, 0.16);
-        this._chimeNote(t + 0.08, PENTATONIC[idx + 2], 0.62, 0.14);
-      } else if (airType === 'giggle') {
-        // Bouncy goofy whoopee-boing + ticklish giggle chirps!
-        this.tone(t, 0.13, 'triangle', 190, 340, 0.2, 0.01);
-        for (let i = 0; i < 3; i++) {
-          const dt = t + 0.07 + i * 0.072;
-          const f = 560 + (i % 2) * 140 + i * 50;
-          this.tone(dt, 0.065, 'sine', f * 0.85, f * 1.25, 0.14, 0.01);
-        }
+      if (airType === 'pump') {
+        // Hand pump: mechanical rubber piston "shuko-PSHH!"
+        this.noiseBurst(t, 0.08, 'bandpass', 650, 1450, 2.6, 0.2, 0.01);
+        this.noiseBurst(t + 0.06, 0.16, 'bandpass', 1500, 700, 1.8, 0.26, 0.015);
+        this.tone(t + 0.04, 0.09, 'sine', 210, 130, 0.14, 0.008);
+      } else if (airType === 'helium') {
+        // Pressurized helium valve: silky bright "pssshhhh!"
+        this.noiseBurst(t, 0.34, 'bandpass', 2400, 4200, 3.2, 0.22, 0.025);
+        this.tone(t + 0.02, 0.32, 'sine', 780, 1180, 0.07, 0.04);
+      } else if (airType === 'soap') {
+        // Bubble wand: wet soapy "bloop-blip!"
+        this.noiseBurst(t, 0.16, 'bandpass', 1100, 2400, 2.0, 0.12, 0.015);
+        this.tone(t, 0.09, 'sine', 380, 740, 0.16, 0.008);
+        this.tone(t + 0.07, 0.1, 'sine', 520, 960, 0.14, 0.008);
+      } else if (airType === 'warm') {
+        // Hairdryer: soft warm fan hum + smooth breeze "whoooosh!"
+        this.noiseBurst(t, 0.36, 'bandpass', 380, 980, 1.4, 0.24, 0.05);
+        this.tone(t, 0.34, 'triangle', 148, 172, 0.1, 0.04);
+      } else if (airType === 'horn') {
+        // Real rolled paper party blower / whistle: cheerful "paa-puu!"
+        const base = this.pick([329.63, 392.0, 440.0, 523.25]);
+        this._reedNote(t, 0.26, base * 0.94, base * 1.04, 0.2);
       }
     }
 
-    _brassNote(t, dur, fStart, fEnd, peak) {
+    _reedNote(t, dur, fStart, fEnd, peak) {
       const osc = this.ctx.createOscillator();
       const flt = this.ctx.createBiquadFilter();
       const g = this.ctx.createGain();
@@ -168,15 +155,15 @@
       osc.frequency.setValueAtTime(fStart, t);
       osc.frequency.exponentialRampToValueAtTime(fEnd, t + dur);
 
-      flt.type = 'lowpass';
-      flt.Q.value = 3.2;
-      flt.frequency.setValueAtTime(fStart * 2.1, t);
-      flt.frequency.exponentialRampToValueAtTime(fEnd * 5.2, t + dur * 0.35);
-      flt.frequency.exponentialRampToValueAtTime(fEnd * 2.4, t + dur);
+      flt.type = 'bandpass';
+      flt.Q.value = 3.6;
+      flt.frequency.setValueAtTime(fStart * 2.4, t);
+      flt.frequency.exponentialRampToValueAtTime(fEnd * 3.8, t + dur * 0.4);
+      flt.frequency.exponentialRampToValueAtTime(fEnd * 2.2, t + dur);
 
       g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(peak, t + 0.02);
-      g.gain.setValueAtTime(peak * 0.85, t + dur * 0.7);
+      g.gain.linearRampToValueAtTime(peak, t + 0.018);
+      g.gain.setValueAtTime(peak * 0.85, t + dur * 0.72);
       g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
 
       osc.connect(flt);
@@ -186,99 +173,95 @@
       osc.stop(t + dur + 0.04);
     }
 
-    _chimeNote(t, freq, dur, peak) {
-      this.tone(t, dur, 'sine', freq, freq, peak, 0.006);
-      this.tone(t, dur * 0.65, 'sine', freq * 2.0, freq * 2.0, peak * 0.42, 0.005);
-      this.tone(t, dur * 0.35, 'triangle', freq * 3.01, freq * 3.0, peak * 0.16, 0.004);
-    }
-
-    playGulp(level, airType) {
+    playInflate(level, kind, airType) {
       if (!this.ready()) return;
       const t = this.ctx.currentTime;
-      const pitchBoost = 1 + (level - 1) * 0.22;
-      // Juicy suction + inflating bloop!
-      this.noiseBurst(t, 0.14, 'bandpass', 420 * pitchBoost, 1300 * pitchBoost, 2.5, 0.16);
-      this.tone(t, 0.17, 'sine', 210 * pitchBoost, 480 * pitchBoost, 0.24, 0.012);
-      this.tone(t + 0.11, 0.16, 'triangle', 430 * pitchBoost, 620 * pitchBoost, 0.18, 0.01);
+      const pitch = 1 + (level - 1) * 0.22;
 
-      // Subtle flavor sparkle after gulp
-      setTimeout(() => this.playToyPerform([airType], level), 110);
-    }
+      if (kind === 'bag') {
+        // Realistic crinkly plastic bag puffing open!
+        this.noiseBurst(t, 0.18, 'highpass', 2600, 4800, 1.4, 0.18, 0.012);
+        this.noiseBurst(t + 0.06, 0.14, 'bandpass', 1800, 3200, 2.2, 0.16, 0.01);
+        this.tone(t, 0.14, 'sine', 190 * pitch, 340 * pitch, 0.12, 0.01);
+      } else if (kind === 'kamifusen') {
+        // Crisp light Japanese paper balloon "pafu-pon!"
+        this.noiseBurst(t, 0.12, 'bandpass', 1200, 2400, 1.8, 0.16, 0.01);
+        this.tone(t + 0.04, 0.15, 'sine', 260 * pitch, 410 * pitch, 0.2, 0.01);
+      } else {
+        // Taut rubber/vinyl inflation "fwoooop-bloop!"
+        this.noiseBurst(t, 0.16, 'bandpass', 480 * pitch, 1400 * pitch, 2.2, 0.15, 0.015);
+        this.tone(t, 0.18, 'sine', 195 * pitch, 430 * pitch, 0.22, 0.014);
+        if (level >= 2) {
+          // Subtle rubber stretch squeak when getting big!
+          this.tone(t + 0.12, 0.09, 'sine', 760 * pitch, 980 * pitch, 0.07, 0.01);
+        }
+      }
 
-    playFlatWiggle() {
-      if (!this.ready()) return;
-      const t = this.ctx.currentTime;
-      this.tone(t, 0.09, 'triangle', 165, 225, 0.15, 0.008);
-      this.tone(t + 0.06, 0.09, 'triangle', 200, 155, 0.12, 0.008);
-    }
-
-    playSquishPop(airType) {
-      if (!this.ready()) return;
-      const t = this.ctx.currentTime;
-      // Balloon rubber squeak + pop out!
-      this.tone(t, 0.14, 'sine', 520, 880, 0.15, 0.015);
-      this.tone(t + 0.12, 0.1, 'sine', 340, 740, 0.22, 0.006);
-      this.noiseBurst(t + 0.11, 0.09, 'bandpass', 900, 1900, 2.0, 0.14);
-      if (airType === 'chime') {
-        this._chimeNote(t + 0.14, this.pick(PENTATONIC), 0.32, 0.1);
+      if (airType === 'horn') {
+        setTimeout(() => this._reedNote(this.ctx.currentTime, 0.18, 440, 470, 0.14), 100);
+      } else if (airType === 'soap') {
+        setTimeout(() => this.playBubblePop(), 110);
       }
     }
 
-    playMergePuff() {
+    playTapObject(kind, inflated, airs) {
       if (!this.ready()) return;
       const t = this.ctx.currentTime;
-      this.tone(t, 0.18, 'sine', 360, 720, 0.18, 0.01);
-      this._chimeNote(t + 0.06, 783.99, 0.35, 0.13);
-      this._chimeNote(t + 0.13, 1046.5, 0.4, 0.14);
+
+      if (!inflated) {
+        // Soft flat thud / rustle on floor
+        if (kind === 'bag' || kind === 'kamifusen') {
+          this.noiseBurst(t, 0.1, 'highpass', 2400, 4200, 1.5, 0.14, 0.008);
+        } else {
+          this.tone(t, 0.09, 'triangle', 145, 110, 0.16, 0.006);
+        }
+        return;
+      }
+
+      if (kind === 'kamifusen') {
+        // Iconic hollow paper balloon "PON!"
+        this.tone(t, 0.14, 'sine', 310, 195, 0.24, 0.005);
+        this.noiseBurst(t, 0.06, 'bandpass', 1800, 2600, 2.0, 0.1, 0.005);
+      } else if (kind === 'bag') {
+        // Crinkly floating bag "kasha!"
+        this.noiseBurst(t, 0.12, 'highpass', 2800, 5200, 1.3, 0.18, 0.008);
+        this.tone(t, 0.1, 'sine', 260, 320, 0.09, 0.008);
+      } else if (kind === 'beachball') {
+        // Bouncy glossy vinyl "boing-ponk!"
+        this.tone(t, 0.16, 'sine', 240, 150, 0.26, 0.006);
+        this.tone(t, 0.08, 'triangle', 480, 340, 0.1, 0.005);
+      } else {
+        // Rubber balloon / glove / swim ring hollow bounce "boing!"
+        this.tone(t, 0.15, 'sine', 270, 175, 0.24, 0.006);
+        this.tone(t + 0.02, 0.09, 'sine', 540, 620, 0.07, 0.008);
+      }
+
+      if (airs && airs.includes('horn')) {
+        this._reedNote(t + 0.02, 0.18, this.pick([392, 440, 523.25]), 540, 0.15);
+      }
     }
 
-    playToyPerform(airTypes, level = 1) {
+    playSquishRelease() {
       if (!this.ready()) return;
       const t = this.ctx.currentTime;
-      const unique = [...new Set(airTypes)];
-      const big = level >= 2 ? 0.85 : 1.05; // Bigger toys sound slightly rounder/deeper!
-
-      unique.forEach((type, idx) => {
-        const dt = t + idx * 0.06;
-        if (type === 'float') {
-          const f = this.pick([523.25, 659.25, 783.99]) * big;
-          this.tone(dt, 0.34, 'sine', f * 0.94, f * 1.06, 0.14, 0.03);
-          this.noiseBurst(dt, 0.22, 'bandpass', 700, 1500, 2.4, 0.11);
-        } else if (type === 'toot') {
-          const f = this.pick(LOW_PENTA) * (level >= 2 ? 0.9 : 1.15);
-          this._brassNote(dt, 0.22, f * 0.95, f * 1.03, 0.22);
-        } else if (type === 'fizz') {
-          this.noiseBurst(dt, 0.16, 'highpass', 2600, 5600, 1.2, 0.12);
-          this.tone(dt, 0.09, 'sine', 520, 960, 0.15, 0.008);
-          this.tone(dt + 0.06, 0.09, 'sine', 680, 1180, 0.13, 0.008);
-        } else if (type === 'chime') {
-          const f = this.pick(PENTATONIC);
-          this._chimeNote(dt, f, 0.52, 0.15);
-          if (level >= 2) {
-            this._chimeNote(dt + 0.09, f * 1.25, 0.55, 0.12);
-          }
-        } else if (type === 'giggle') {
-          const base = 440 + Math.random() * 140;
-          for (let k = 0; k < 3; k++) {
-            this.tone(dt + k * 0.065, 0.06, 'sine', base * (0.9 + k * 0.12), base * (1.2 + k * 0.14), 0.14, 0.008);
-          }
-        }
-      });
+      // Realistic pinched balloon neck squeak + air release!
+      this.tone(t, 0.15, 'sine', 640, 1120, 0.14, 0.012);
+      this.noiseBurst(t + 0.08, 0.14, 'bandpass', 1100, 2200, 2.4, 0.18, 0.01);
     }
 
     playOverinflateSqueak() {
       if (!this.ready()) return;
       const t = this.ctx.currentTime;
-      this.tone(t, 0.11, 'sine', 780, 1180, 0.13, 0.01);
-      this.tone(t + 0.13, 0.11, 'sine', 920, 1340, 0.13, 0.01);
+      this.tone(t, 0.1, 'sine', 840, 1280, 0.12, 0.01);
+      this.tone(t + 0.12, 0.1, 'sine', 960, 1420, 0.12, 0.01);
     }
 
-    playBalloonZip(airTypes) {
+    playBalloonZip() {
       if (!this.ready()) return;
       const t = this.ctx.currentTime;
-      const dur = 2.05;
+      const dur = 2.0;
 
-      // 1) Hilarious sputtering balloon reed-flutter!
+      // Authentic flapping rubber balloon neck "PFFFRRRRRBBBBTTTT!"
       const osc = this.ctx.createOscillator();
       const lfo = this.ctx.createOscillator();
       const lfoGain = this.ctx.createGain();
@@ -286,24 +269,24 @@
       const g = this.ctx.createGain();
 
       osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(340, t);
-      osc.frequency.linearRampToValueAtTime(520, t + 0.35);
-      osc.frequency.linearRampToValueAtTime(240, t + 0.9);
-      osc.frequency.linearRampToValueAtTime(420, t + 1.35);
-      osc.frequency.exponentialRampToValueAtTime(115, t + dur);
+      osc.frequency.setValueAtTime(320, t);
+      osc.frequency.linearRampToValueAtTime(510, t + 0.35);
+      osc.frequency.linearRampToValueAtTime(220, t + 0.9);
+      osc.frequency.linearRampToValueAtTime(410, t + 1.35);
+      osc.frequency.exponentialRampToValueAtTime(110, t + dur);
 
       lfo.type = 'sine';
-      lfo.frequency.setValueAtTime(28, t);
-      lfo.frequency.linearRampToValueAtTime(16, t + dur);
-      lfoGain.gain.value = 58;
+      lfo.frequency.setValueAtTime(30, t);
+      lfo.frequency.linearRampToValueAtTime(15, t + dur);
+      lfoGain.gain.value = 64;
       lfo.connect(lfoGain);
       lfoGain.connect(osc.frequency);
 
       flt.type = 'bandpass';
-      flt.frequency.setValueAtTime(950, t);
-      flt.frequency.linearRampToValueAtTime(1500, t + 0.5);
-      flt.frequency.exponentialRampToValueAtTime(420, t + dur);
-      flt.Q.value = 2.4;
+      flt.frequency.setValueAtTime(980, t);
+      flt.frequency.linearRampToValueAtTime(1600, t + 0.5);
+      flt.frequency.exponentialRampToValueAtTime(400, t + dur);
+      flt.Q.value = 2.3;
 
       g.gain.setValueAtTime(0.0001, t);
       g.gain.linearRampToValueAtTime(0.24, t + 0.04);
@@ -318,56 +301,56 @@
       osc.stop(t + dur + 0.05);
       lfo.stop(t + dur + 0.05);
 
-      // 2) Air rush jet noise
-      this.noiseBurst(t, dur * 0.95, 'bandpass', 1800, 620, 1.4, 0.2);
-
-      // 3) Musical confetti bursts matching the mixed airs!
-      for (let i = 0; i < 6; i++) {
-        const dt = t + 0.16 + i * 0.28;
-        const f = PENTATONIC[(i * 2) % PENTATONIC.length];
-        if (airTypes.includes('chime') || i % 2 === 0) {
-          this._chimeNote(dt, f, 0.32, 0.09);
-        }
-        if (airTypes.includes('toot') && i % 2 === 1) {
-          this._brassNote(dt, 0.14, f * 0.5, f * 0.52, 0.12);
-        }
-      }
+      this.noiseBurst(t, dur * 0.95, 'bandpass', 1800, 600, 1.5, 0.2, 0.03);
     }
 
     playPlop() {
       if (!this.ready()) return;
       const t = this.ctx.currentTime;
-      this.tone(t, 0.14, 'sine', 260, 95, 0.26, 0.006);
-      this.tone(t + 0.05, 0.1, 'triangle', 180, 110, 0.12, 0.005);
+      this.tone(t, 0.12, 'sine', 210, 90, 0.22, 0.006);
     }
 
-    playBubblePop(customIdx) {
+    playBubblePop() {
       if (!this.ready()) return;
       const t = this.ctx.currentTime;
-      if (t - this.lastPopTime > 1.2) {
-        this.popStreak = 0;
-      }
+      if (t - this.lastPopTime > 1.1) this.popStreak = 0;
       this.lastPopTime = t;
-      const idx = customIdx !== undefined ? customIdx : this.popStreak++;
-      const freq = PENTATONIC[idx % PENTATONIC.length];
-      this.tone(t, 0.085, 'sine', freq * 0.72, freq * 1.32, 0.18, 0.005);
-      this.tone(t + 0.015, 0.14, 'sine', freq, freq * 1.02, 0.09, 0.005);
+      const freq = PENTATONIC[(this.popStreak++) % PENTATONIC.length];
+      this.tone(t, 0.075, 'sine', freq * 0.75, freq * 1.38, 0.16, 0.004);
     }
 
-    playBounceDuet(airA, airB) {
+    playBounce(soft = false) {
       if (!this.ready()) return;
       const t = this.ctx.currentTime;
-      const idx = Math.floor(Math.random() * 5);
-      const f1 = PENTATONIC[idx];
-      const f2 = PENTATONIC[idx + 2];
-      this.tone(t, 0.16, 'sine', f1 * 0.85, f1, 0.14, 0.008);
-      this.tone(t + 0.04, 0.22, 'triangle', f2 * 0.9, f2, 0.12, 0.01);
-      if (airA === 'toot' || airB === 'toot') {
-        this._brassNote(t, 0.14, f1 * 0.5, f1 * 0.51, 0.12);
+      this.tone(t, 0.11, 'sine', soft ? 210 : 260, soft ? 125 : 140, soft ? 0.11 : 0.18, 0.005);
+    }
+
+    // Authentic mechanical Japanese stand-fan button "KACHIK!"
+    playFanClick(powerLevel) {
+      if (!this.ready()) return;
+      const t = this.ctx.currentTime;
+      // Crisp plastic-spring switch click
+      this.noiseBurst(t, 0.032, 'bandpass', 1800, 900, 3.0, 0.32, 0.003);
+      this.tone(t, 0.04, 'triangle', powerLevel === 2 ? 520 : powerLevel === 1 ? 420 : 280, 160, 0.22, 0.003);
+      if (powerLevel === 2) {
+        // Big satisfying deep motor spin-up + clean rushing fan wind!
+        this.tone(t + 0.04, 1.4, 'triangle', 72, 138, 0.14, 0.18);
+        this.noiseBurst(t + 0.06, 2.6, 'bandpass', 240, 880, 1.1, 0.28, 0.35);
+      } else if (powerLevel === 1) {
+        this.tone(t + 0.04, 0.7, 'triangle', 68, 98, 0.08, 0.12);
+        this.noiseBurst(t + 0.05, 0.85, 'bandpass', 220, 480, 1.3, 0.12, 0.18);
+      } else {
+        // Motor winding down smoothly to quiet stillness!
+        this.tone(t + 0.02, 0.65, 'triangle', 128, 52, 0.09, 0.03);
+        this.noiseBurst(t + 0.02, 0.55, 'lowpass', 620, 140, 1.0, 0.12, 0.04);
       }
-      if (airA === 'chime' || airB === 'chime') {
-        this._chimeNote(t + 0.03, f2, 0.4, 0.11);
-      }
+    }
+
+    // Subtle continuous fan breeze pulse while fan is on HIGH (gentle, never harsh)
+    playFanWindPulse() {
+      if (!this.ready()) return;
+      const t = this.ctx.currentTime;
+      this.noiseBurst(t, 1.4, 'bandpass', 380, 560, 1.1, 0.12, 0.35);
     }
 
     playWindSwish(speed) {
@@ -375,82 +358,10 @@
       const t = this.ctx.currentTime;
       if (t - this.lastWindTime < 0.16) return;
       this.lastWindTime = t;
-      const norm = Math.min(1, speed / 35);
-      const f1 = 420 + norm * 700;
-      const f2 = f1 + 350;
-      this.noiseBurst(t, 0.22, 'bandpass', f1, f2, 3.0, 0.05 + norm * 0.09);
-    }
-
-    playWhirlReset() {
-      if (!this.ready()) return;
-      const t = this.ctx.currentTime;
-      this.noiseBurst(t, 0.85, 'bandpass', 380, 1800, 1.8, 0.24);
-      PENTATONIC.forEach((f, i) => {
-        this._chimeNote(t + i * 0.055, f, 0.42, 0.11);
-      });
-    }
-
-    playHarmonySparkle() {
-      if (!this.ready()) return;
-      const t = this.ctx.currentTime;
-      const chord = [523.25, 659.25, 783.99, 1046.5, 1318.51];
-      chord.forEach((f, i) => {
-        this._chimeNote(t + i * 0.07, f, 0.95, 0.11);
-      });
-    }
-
-    playHillWake(stage) {
-      if (!this.ready()) return;
-      const t = this.ctx.currentTime;
-      const boost = 1 + (stage - 1) * 0.18;
-      // Warm deep bouncy hill-boing + twinkling cue
-      this.tone(t, 0.28, 'sine', 130 * boost, 260 * boost, 0.24, 0.015);
-      this.tone(t + 0.06, 0.26, 'triangle', 195 * boost, 320 * boost, 0.14, 0.02);
-      const note = PENTATONIC[Math.min(PENTATONIC.length - 1, stage * 2)];
-      this._chimeNote(t + 0.12, note, 0.55, 0.14);
-    }
-
-    playWorldLiftoff() {
-      if (!this.ready()) return;
-      const t = this.ctx.currentTime;
-      // 1) Joyful ascending breeze swoosh through the clouds
-      this.noiseBurst(t, 2.2, 'bandpass', 280, 2100, 1.5, 0.24);
-      // 2) Warm rising bass swell
-      this.tone(t, 1.8, 'sine', 130.81, 261.63, 0.22, 0.15);
-      // 3) Sparkling two-octave pentatonic ascent!
-      const climb = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1318.51];
-      climb.forEach((f, i) => {
-        this._chimeNote(t + 0.18 + i * 0.125, f, 0.72, 0.12);
-      });
-      // 4) Bubble space-helmet pop-pop-pop!
-      [1.35, 1.52, 1.68].forEach((dt, i) => {
-        const f = 540 + i * 180;
-        this.tone(t + dt, 0.11, 'sine', f * 0.75, f * 1.4, 0.16, 0.008);
-      });
-      // 5) Lush cosmic arrival chord!
-      [523.25, 659.25, 783.99, 1046.5, 1318.51].forEach((f, i) => {
-        this._chimeNote(t + 1.9 + i * 0.05, f, 1.35, 0.11);
-      });
-    }
-
-    playWorldDescend() {
-      if (!this.ready()) return;
-      const t = this.ctx.currentTime;
-      this.noiseBurst(t, 1.7, 'bandpass', 1500, 340, 1.6, 0.2);
-      const desc = [1046.5, 880.0, 783.99, 659.25, 587.33, 523.25, 392.0];
-      desc.forEach((f, i) => {
-        this._chimeNote(t + 0.1 + i * 0.16, f, 0.55, 0.11);
-      });
-    }
-
-    playCosmicStarPing() {
-      if (!this.ready()) return;
-      const t = this.ctx.currentTime;
-      const f = this.pick([783.99, 880.0, 1046.5, 1174.66, 1318.51]);
-      this._chimeNote(t, f, 0.65, 0.12);
-      this._chimeNote(t + 0.06, f * 1.5, 0.5, 0.06);
+      const norm = Math.min(1, speed / 36);
+      this.noiseBurst(t, 0.24, 'bandpass', 380 + norm * 650, 720 + norm * 800, 2.6, 0.06 + norm * 0.1, 0.03);
     }
   }
 
-  window.Kuuki.audio = new SoundEngine();
+  window.Kuuki.audio = new RealisticSoundEngine();
 })();
