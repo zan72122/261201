@@ -73,10 +73,9 @@
   // ---------- <60s Real-World Single-Focus Spectacle (One Clear Change at a Time!) ----------
   const PRISM_CHARGE_MAX = 5;
   const PRISM_AUTO_CHARGE_SEC = 7.5; // Guaranteed <40s even with zero taps!
-  const SPECTACLE_DURATION_SEC = 14.0;
-  // 0 = Crisp Room Blackout + ONE Bright Spotlight + 2.25x Colossal Ceiling-High Shadows (zero clutter!)
-  // 1 = ONE Single Wide, Razor-Sharp Rainbow Prism Spectrum Beam from the Hanging Glass across the Wall
-  // 2 = Deep Golden Sunset + Crisp Window-Pane Light Projection + Strong Curtain Wind Gust
+  const SPECTACLE_DURATION_SEC = 28.0; // Persists >=28s so it is clearly seen past 30s!
+  // 0 (1st Big Change) = ONE Single Wide, Razor-Sharp 5-Band Rainbow Prism Beam from the Hanging Glass across Wall & Table!
+  // 1 (2nd Big Change) = Deep Golden Sunset + Crisp 4-Pane Window Light + Strong Curtain Wind Gust
   const PRISM_COLORS = ['#E8646E', '#F2A34C', '#F2D95C', '#5BC48E', '#58B4E8'];
 
   let prismCharge = 0;
@@ -89,8 +88,8 @@
   let spectacleCount = 0;
   let prismSpinVel = 0;
   let prismAngle = 0;
-  let rainbowBeamAngle = 0.28;      // Smooth controllable angle for Theme 1's single prism beam
-  let targetRainbowBeamAngle = 0.28;
+  let rainbowBeamAngle = 0.22;      // Smooth controllable angle for Theme 0's single prism beam
+  let targetRainbowBeamAngle = 0.22;
   let windGust = 0;
   let waterSplash = 0;
 
@@ -209,9 +208,7 @@
     const x = minX + (maxX - minX) * t;
     const arcLift = Math.min(H * 0.19, 145);
     const lowY = tableBackY * 0.72;
-    // Only in Theme 0 (Colossal Shadow Theater), lamp steadily lowers closer to table for towering crisp shadows!
-    const theaterDrop = (spectacleTheme === 0 ? spectacleBlend : 0) * 34;
-    const y = lowY - Math.sin(t * Math.PI) * arcLift + theaterDrop;
+    const y = lowY - Math.sin(t * Math.PI) * arcLift;
     return { x, y };
   }
 
@@ -225,19 +222,14 @@
     const distanceBoost = 0.92 + depthNorm * 0.44;
     const lowLampBoost = lerp(1.52, 0.84, Math.pow(lampAlt, 0.85));
 
-    // ONLY Theme 0 triggers the massive, unmistakable 2.25x ceiling-high Giant Shadow Theater!
-    const theaterBlend = spectacleTheme === 0 ? spectacleBlend : 0;
-    const theaterScaleY = 1 + theaterBlend * 1.25;
-    const theaterScaleX = 1 + theaterBlend * 0.88;
-
-    const scaleY = lowLampBoost * distanceBoost * e.lensScale * theaterScaleY;
-    const scaleX = lerp(1.06, 0.96, lampAlt) * distanceBoost * e.lensScale * theaterScaleX;
+    const scaleY = lowLampBoost * distanceBoost * e.lensScale;
+    const scaleX = lerp(1.06, 0.96, lampAlt) * distanceBoost * e.lensScale;
 
     // Shadow casts AWAY from lamp horizontally along the wall!
-    const shiftX = dx * (0.28 + (1 - lampAlt) * 0.24 + depthNorm * 0.16) * (1 - theaterBlend * 0.35);
+    const shiftX = dx * (0.28 + (1 - lampAlt) * 0.24 + depthNorm * 0.16);
     const wallX = clamp(e.x + shiftX, 75, W - 75);
     const wallY = layout.tableBackY + 4;
-    const skew = clamp((dx / Math.max(300, W * 0.5)) * (0.24 + (1 - lampAlt) * 0.24) * (1 - theaterBlend * 0.45), -0.45, 0.45);
+    const skew = clamp((dx / Math.max(300, W * 0.5)) * (0.24 + (1 - lampAlt) * 0.24), -0.45, 0.45);
     const lightDir = clamp((lampPos.x - e.x) / (W * 0.35), -1, 1);
 
     return { wallX, wallY, scaleX, scaleY, skew, lightDir };
@@ -335,23 +327,18 @@
     spectacleTimer = SPECTACLE_DURATION_SEC;
     spectacleReadyTimer = 0;
     prismCharge = PRISM_CHARGE_MAX;
-    spectacleTheme = spectacleCount % 3;
+    spectacleTheme = spectacleCount % 2;
     spectacleCount++;
 
-    // Activate ONLY the ONE phenomenon for this theme (never multiple at once!)
+    // Activate ONLY ONE unmistakable real-world phenomenon!
     if (spectacleTheme === 0) {
-      // Theme 0: Quiet Dark Room + Colossal Ceiling-High Shadows (zero wind/blobs!)
-      windGust = 0;
-      waterSplash = 0;
-      prismSpinVel = 0;
-    } else if (spectacleTheme === 1) {
-      // Theme 1: ONE Crisp Wide Rainbow Prism Band sweeping calmly across the wall!
-      targetRainbowBeamAngle = 0.28;
-      rainbowBeamAngle = 0.05;
+      // Theme 0 (1st Big Change!): ONE Crisp Wide Rainbow Prism Band sweeping cleanly across the quiet wall & table!
+      targetRainbowBeamAngle = -0.16;
+      rainbowBeamAngle = 0.0;
       windGust = 0;
       waterSplash = 0;
     } else {
-      // Theme 2: Deep Golden Sunset + Strong Left-to-Right Wind Gust billowing curtains!
+      // Theme 1 (2nd Big Change!): Deep Golden Sunset + Crisp 4-Pane Window Light + Strong Curtain Wind Gust!
       windGust = 1.0;
       waterSplash = 0;
     }
@@ -360,21 +347,13 @@
   }
 
   function boostSpectacle(tapX, tapY) {
+    // Keep the change around comfortably while the player is actively interacting with it
+    spectacleTimer = Math.max(spectacleTimer, 10.0);
+
     if (spectacleTheme === 0) {
-      // Gently rock the nearest object so its giant ceiling-high shadow nods cleanly!
-      if (entities.length > 0) {
-        let nearest = entities[0];
-        let best = 99999;
-        for (const e of entities) {
-          const d = Math.abs(e.x - tapX);
-          if (d < best) { best = d; nearest = e; }
-        }
-        nearest.rockVel = (nearest.x < tapX ? 1 : -1) * 6.5;
-      }
-    } else if (spectacleTheme === 1) {
-      // Cleanly aim the ONE crisp rainbow prism beam toward where the child tapped!
+      // Cleanly aim the ONE crisp rainbow prism beam right toward where the child tapped!
       const sc = getLayout().suncatcher;
-      targetRainbowBeamAngle = clamp((tapX - sc.x) / (W * 0.55), -0.58, 0.58);
+      targetRainbowBeamAngle = clamp(-(tapX - sc.x) / (W * 0.55), -0.55, 0.55);
     } else {
       // Trigger one crisp fresh gust of evening wind billowing the curtains!
       windGust = 1.0;
@@ -678,7 +657,7 @@
     // 1. Grab Movable Brass Desk Lamp (generous 68px radius)
     if (Math.hypot(pt.x - lampPos.x, pt.y - lampPos.y) <= 68) {
       drags.set(ev.pointerId, { kind: 'lamp', startX: pt.x, startY: pt.y });
-      canvas.setPointerCapture(ev.pointerId);
+      try { canvas.setPointerCapture(ev.pointerId); } catch (_) {}
       SoundEngine.playGrab();
       hasMovedLamp = true;
       return;
@@ -714,7 +693,7 @@
         startY: pt.y,
         moved: false,
       });
-      canvas.setPointerCapture(ev.pointerId);
+      try { canvas.setPointerCapture(ev.pointerId); } catch (_) {}
       SoundEngine.playGrab();
       updateDockDimState();
       return;
@@ -874,8 +853,8 @@
 
     lampT = lerp(lampT, targetLampT, 1 - Math.exp(-10 * dt));
 
-    // Real room darkness: ONLY user switch OR Theme 0 (Giant Shadow Theater)!
-    const targetDark = (roomDark || (spectacleState === 'active' && spectacleTheme === 0)) ? 1 : 0;
+    // Real room darkness is controlled solely by the user's Room Light Switch (never conflicts with big change!)
+    const targetDark = roomDark ? 1 : 0;
     darkBlend = lerp(darkBlend, targetDark, 1 - Math.exp(-5.5 * dt));
 
     // <60s Spectacle state machine
@@ -892,7 +871,7 @@
         if (spectacleReadyTimer <= 0) triggerRealSpectacle();
       } else if (spectacleState === 'active') {
         spectacleTimer -= dt;
-        if (spectacleTheme === 2) windGust = Math.max(windGust, 0.85);
+        if (spectacleTheme === 1) windGust = Math.max(windGust, 0.85);
 
         if (spectacleTimer <= 0) {
           spectacleState = 'idle';
@@ -1056,11 +1035,10 @@
 
     const layout = getLayout();
     const lampPos = getLampPos(lampT);
-    const theaterBlend = spectacleTheme === 0 ? spectacleBlend : 0;
-    const prismBeamBlend = spectacleTheme === 1 ? spectacleBlend : 0;
-    const sunsetWindBlend = spectacleTheme === 2 ? spectacleBlend : 0;
+    const prismBeamBlend = spectacleTheme === 0 ? spectacleBlend : 0;
+    const sunsetWindBlend = spectacleTheme === 1 ? spectacleBlend : 0;
 
-    // 1. Cream Plaster Living Room Wall (crisp contrast: bright daylight vs deep dark theater vs warm sunset)
+    // 1. Cream Plaster Living Room Wall (calm bright daylight / user dark room / warm sunset)
     let wallTop = lerpColor('#F5EFE4', '#1E1A24', darkBlend);
     let wallBot = lerpColor('#EAE0CF', '#15121A', darkBlend);
     if (sunsetWindBlend > 0.01) {
@@ -1084,8 +1062,8 @@
     // 3. Real Round Wooden Wall Clock (Right)
     drawWallClock(layout);
 
-    // 4. Warm Spotlight Pool on the Living Room Wall (becomes ONE crisp bright stage spotlight in Theme 0!)
-    drawLampWallGlow(lampPos, layout, theaterBlend);
+    // 4. Warm Spotlight Pool on the Living Room Wall from the Desk Lamp
+    drawLampWallGlow(lampPos, layout);
 
     // 5. Real Wooden Baseboard / Wainscot Molding along tableBackY
     const moldingCol = lerpColor('#C4A582', '#322820', darkBlend);
@@ -1094,28 +1072,28 @@
     ctx.fillStyle = 'rgba(0,0,0,0.14)';
     ctx.fillRect(0, layout.tableBackY - 13, W, 2);
 
-    // 6. Theme 1 ONLY: ONE Single Crisp Rainbow Prism Spectrum Band across the Quiet Wall (behind shadows!)
+    // 6. Theme 0 (1st Big Change!): ONE Single Crisp Rainbow Prism Spectrum Band across the Quiet Wall!
     if (prismBeamBlend > 0.02) {
       drawSinglePrismRainbowBand(layout, prismBeamBlend);
     }
 
     // 7. REAL PROJECTED OPTICAL SHADOWS ON THE LIVING ROOM WALL!
     const sortedByTableY = [...entities].sort((a, b) => a.tableY - b.tableY);
-    sortedByTableY.forEach((e) => drawWallShadow(e, lampPos, layout, theaterBlend));
+    sortedByTableY.forEach((e) => drawWallShadow(e, lampPos, layout));
 
     // 8. Subtle real water ripple caustics ONLY when an object is right in the Water Bowl station
     if (waterSplash > 0.05 || entities.some((e) => e.station === 'water')) {
       drawWaterBowlWallShimmer(layout);
     }
 
-    // 8. Hanging 5-Facet Real Glass Suncatcher Mobile (Top Center — the 5-step buildup!)
+    // 9. Hanging 5-Facet Real Glass Suncatcher Mobile (Top Center — the 5-step buildup!)
     drawGlassSuncatcher(layout);
 
-    // 9. Movable Brass Swing-Arm Desk Lamp + Rail
+    // 10. Movable Brass Swing-Arm Desk Lamp + Rail
     drawDeskLamp(lampPos, layout);
 
-    // 10. Real Warm Oak Wooden Living Room Table (Foreground!)
-    drawOakTable(layout, lampPos);
+    // 11. Real Warm Oak Wooden Living Room Table (Foreground!)
+    drawOakTable(layout, lampPos, prismBeamBlend);
 
     // 11. The 3 Real Everyday Optical Stations on the Oak Table (Fan / Magnifying Lens / Water Bowl)
     drawTableStations(layout);
@@ -1282,36 +1260,24 @@
     ctx.restore();
   }
 
-  function drawLampWallGlow(lampPos, layout, theaterBlend) {
-    // Normal mode: soft warm tungsten wall wash.
-    // Theme 0 (Giant Shadow Theater): ONE crisp, bright, high-contrast golden spotlight circle so giant shadows pop razor-sharp!
-    const targetX = W * 0.5 + (W * 0.5 - lampPos.x) * (0.30 * (1 - theaterBlend * 0.45));
-    const targetY = layout.tableBackY * (0.58 - theaterBlend * 0.08);
-    const rad = Math.max(W * 0.35, 360) * (1 + theaterBlend * 0.28);
+  function drawLampWallGlow(lampPos, layout) {
+    const targetX = W * 0.5 + (W * 0.5 - lampPos.x) * 0.30;
+    const targetY = layout.tableBackY * 0.58;
+    const rad = Math.max(W * 0.35, 360);
+    const intensity = 0.22 + darkBlend * 0.44;
 
     const glow = ctx.createRadialGradient(targetX, targetY, 20, targetX, targetY, rad);
-    if (theaterBlend > 0.05) {
-      const innerA = 0.28 + darkBlend * 0.35 + theaterBlend * 0.35;
-      glow.addColorStop(0, `rgba(255, 244, 204, ${Math.min(0.95, innerA).toFixed(2)})`);
-      glow.addColorStop(0.68, `rgba(255, 224, 152, ${(innerA * 0.65).toFixed(2)})`);
-      glow.addColorStop(0.86, `rgba(255, 206, 120, ${(innerA * 0.16).toFixed(2)})`);
-      glow.addColorStop(1, 'rgba(255, 200, 110, 0)');
-    } else {
-      const intensity = 0.22 + darkBlend * 0.42;
-      glow.addColorStop(0, `rgba(255, 232, 168, ${intensity.toFixed(2)})`);
-      glow.addColorStop(0.55, `rgba(255, 214, 134, ${(intensity * 0.42).toFixed(2)})`);
-      glow.addColorStop(1, 'rgba(255, 200, 110, 0)');
-    }
+    glow.addColorStop(0, `rgba(255, 232, 168, ${intensity.toFixed(2)})`);
+    glow.addColorStop(0.55, `rgba(255, 214, 134, ${(intensity * 0.42).toFixed(2)})`);
+    glow.addColorStop(1, 'rgba(255, 200, 110, 0)');
     ctx.fillStyle = glow;
     ctx.fillRect(0, 0, W, layout.tableBackY);
   }
 
-  function drawWallShadow(e, lampPos, layout, theaterBlend) {
+  function drawWallShadow(e, lampPos, layout) {
     const proj = getOpticalProjection(e, lampPos, layout);
     const waterWobble = e.station === 'water' ? Math.sin(time * 7 + e.phase) * 0.05 : 0;
-
-    // Razor-sharp contrast during Theme 0 Giant Shadow Theater (0.94 deep crisp umbra!)
-    const shadowAlpha = clamp(0.38 + darkBlend * 0.44 + theaterBlend * 0.14, 0.32, 0.94);
+    const shadowAlpha = clamp(0.40 + darkBlend * 0.46, 0.34, 0.88);
 
     // Render solid opaque silhouette onto offscreen shadowBuf so overlapping limbs/handles NEVER double-darken!
     shadowCtx.clearRect(0, 0, 280, 280);
@@ -1332,25 +1298,21 @@
     ctx.translate(proj.wallX, proj.wallY);
     ctx.transform(proj.scaleX, 0, proj.skew + waterWobble, proj.scaleY, 0, 0);
 
-    // Rocking & hopping physically transfers to the wall shadow!
     if (e.dropY > 0) ctx.translate(0, -e.dropY * 0.8);
     ctx.rotate(e.rock * 0.24);
 
-    // Subtle penumbra (tighter & crisper in Theater mode for razor-sharp contour!)
-    const penumbraAlpha = shadowAlpha * (0.24 - theaterBlend * 0.12);
-    if (penumbraAlpha > 0.02) {
-      ctx.globalAlpha = penumbraAlpha;
-      ctx.drawImage(shadowBuf, -143, -258, 286, 284);
-    }
+    // Subtle soft penumbra pass
+    ctx.globalAlpha = shadowAlpha * 0.22;
+    ctx.drawImage(shadowBuf, -143, -258, 286, 284);
 
     // Crisp uniform umbra pass
     ctx.globalAlpha = shadowAlpha;
     ctx.drawImage(shadowBuf, -140, -255, 280, 280);
 
-    // Punch clean bright eye pinholes for animal shadow-puppets on top
+    // Clean eye pinholes for animal shadow-puppets on top
     if (e.id.includes('+')) {
       ctx.globalAlpha = 1;
-      const wallTint = theaterBlend > 0.3 ? '#FFF0C2' : lerpColor('#F2E6D2', '#4F4658', darkBlend);
+      const wallTint = lerpColor('#F2E6D2', '#4F4658', darkBlend);
       Creatures.drawCreature(ctx, e.id, {
         time,
         phase: e.phase,
@@ -1362,7 +1324,6 @@
       });
     }
 
-    // If object is behind the Magnifying Lens station, clean bright glass caustic rim halo on wall
     if (e.station === 'lens') {
       ctx.globalAlpha = 1;
       ctx.strokeStyle = `rgba(255, 246, 208, ${(0.42 + darkBlend * 0.35).toFixed(2)})`;
@@ -1375,13 +1336,13 @@
     ctx.restore();
   }
 
-  // Theme 1 ONLY: ONE SINGLE WIDE, RAZOR-SHARP 5-BAND PRISM RAINBOW SPECTRUM BEAM!
+  // Theme 0 (1st Big Change!): ONE SINGLE WIDE, RAZOR-SHARP 5-BAND PRISM RAINBOW SPECTRUM BEAM!
   function drawSinglePrismRainbowBand(layout, blend) {
     const sc = layout.suncatcher;
     const ox = sc.x;
-    const oy = sc.y + 34;
-    const len = Math.max(W, layout.tableBackY) * 1.15;
-    const dirAng = Math.PI / 2 + rainbowBeamAngle;
+    const oy = sc.y + 36;
+    const wallSpan = layout.tableBackY - oy + 12;
+    const len = wallSpan / Math.max(0.55, Math.cos(rainbowBeamAngle));
 
     ctx.save();
     ctx.beginPath();
@@ -1389,12 +1350,12 @@
     ctx.clip();
 
     ctx.translate(ox, oy);
-    ctx.rotate(dirAng - Math.PI / 2);
+    ctx.rotate(rainbowBeamAngle);
 
-    // 5 clean, distinct, crisp prism bands fanning straight out of the hanging crystal!
-    const bands = ['#FF5964', '#FF9F43', '#FFE047', '#4CD995', '#48B5FF'];
-    const totalTopW = 28;
-    const totalBotW = Math.min(W * 0.38, 380);
+    // 5 clean, distinct, razor-sharp prism bands fanning straight out of the central crystal!
+    const bands = ['#FF5263', '#FF9B3D', '#FFE042', '#44D68E', '#42B2FF'];
+    const totalTopW = 24;
+    const totalBotW = Math.min(W * 0.42, 420);
     const bandTop = totalTopW / bands.length;
     const bandBot = totalBotW / bands.length;
 
@@ -1405,10 +1366,10 @@
       const bx1 = bx0 + bandBot;
 
       const grad = ctx.createLinearGradient(0, 0, 0, len);
-      grad.addColorStop(0, `${col}00`);
-      grad.addColorStop(0.08, `${col}${Math.round(blend * 165).toString(16).padStart(2, '0')}`);
-      grad.addColorStop(0.85, `${col}${Math.round(blend * 135).toString(16).padStart(2, '0')}`);
-      grad.addColorStop(1, `${col}00`);
+      grad.addColorStop(0, `${col}15`);
+      grad.addColorStop(0.06, `${col}${Math.round(blend * 195).toString(16).padStart(2, '0')}`);
+      grad.addColorStop(0.92, `${col}${Math.round(blend * 165).toString(16).padStart(2, '0')}`);
+      grad.addColorStop(1, `${col}${Math.round(blend * 140).toString(16).padStart(2, '0')}`);
 
       ctx.fillStyle = grad;
       ctx.beginPath();
@@ -1419,6 +1380,16 @@
       ctx.closePath();
       ctx.fill();
     });
+
+    // Crisp sunlit white refraction glint right at the crystal apex!
+    const glintR = 26 * blend;
+    const glintG = ctx.createRadialGradient(0, 0, 2, 0, 0, glintR);
+    glintG.addColorStop(0, `rgba(255, 255, 250, ${(blend * 0.95).toFixed(2)})`);
+    glintG.addColorStop(1, 'rgba(255, 255, 250, 0)');
+    ctx.fillStyle = glintG;
+    ctx.beginPath();
+    ctx.arc(0, 0, glintR, 0, Math.PI * 2);
+    ctx.fill();
 
     ctx.restore();
   }
@@ -1603,7 +1574,7 @@
     ctx.restore();
   }
 
-  function drawOakTable(layout, lampPos) {
+  function drawOakTable(layout, lampPos, prismBeamBlend) {
     // Rich warm oak wooden tabletop in subtle perspective
     ctx.save();
     ctx.fillStyle = woodPattern || '#C99E6E';
@@ -1616,6 +1587,43 @@
     tableShade.addColorStop(1, darkBlend > 0.5 ? 'rgba(18, 14, 20, 0.68)' : 'rgba(72, 46, 22, 0.24)');
     ctx.fillStyle = tableShade;
     ctx.fillRect(0, layout.tableBackY, W, H - layout.tableBackY);
+
+    // Crisp continuation of the 5 rainbow prism stripes falling forward across the oak tabletop!
+    if (prismBeamBlend > 0.02) {
+      const sc = layout.suncatcher;
+      const oy = sc.y + 36;
+      const wallDy = layout.tableBackY - oy;
+      // Where the beam's centerline hits the baseboard:
+      const hitX = sc.x - Math.tan(rainbowBeamAngle) * wallDy;
+      const topW = Math.min(W * 0.42, 420) / Math.max(0.6, Math.cos(rainbowBeamAngle));
+      const botW = topW * 1.28;
+      const tableH = H - layout.tableBackY;
+      const bands = ['#FF5263', '#FF9B3D', '#FFE042', '#44D68E', '#42B2FF'];
+      const bwTop = topW / bands.length;
+      const bwBot = botW / bands.length;
+      const driftX = -Math.tan(rainbowBeamAngle) * tableH * 0.35;
+
+      ctx.save();
+      bands.forEach((col, i) => {
+        const x0 = hitX - topW / 2 + i * bwTop;
+        const x1 = x0 + bwTop;
+        const bx0 = hitX + driftX - botW / 2 + i * bwBot;
+        const bx1 = bx0 + bwBot;
+        const g = ctx.createLinearGradient(0, layout.tableBackY, 0, H);
+        g.addColorStop(0, `${col}${Math.round(prismBeamBlend * 115).toString(16).padStart(2, '0')}`);
+        g.addColorStop(0.7, `${col}${Math.round(prismBeamBlend * 65).toString(16).padStart(2, '0')}`);
+        g.addColorStop(1, `${col}00`);
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(x0, layout.tableBackY);
+        ctx.lineTo(x1, layout.tableBackY);
+        ctx.lineTo(bx1, H);
+        ctx.lineTo(bx0, H);
+        ctx.closePath();
+        ctx.fill();
+      });
+      ctx.restore();
+    }
 
     // Warm lamp specular pool on polished oak table
     const poolG = ctx.createRadialGradient(lampPos.x, layout.tableBackY + 75, 16, lampPos.x, layout.tableBackY + 95, 260);
